@@ -1,0 +1,385 @@
+---
+title: "Audit Management, Risk, Assets & Compliance (Server-side Controllers & APIs)"
+description: "Overview of the MVC controllers that expose Audit Management, Risk, Asset sync and Compliance HTTP endpoints, and how they delegate to backend managers and tabular/DTO data contracts."
+---
+
+## Purpose
+
+This page explains how the Audit Management, Risk, Asset Sync, AMS and Compliance controllers handle HTTP requests and delegate work to backend managers such as `FlyingStarDataManager` and `FlyingDataManager_ALC`. It focuses on the presentation layer concerns: routing, validation, DTO handling and response shaping.
+
+The goal is to help you understand where to add new endpoints, how to extend existing flows, and how data moves between UI, controllers, `DataSet`/DTOs and service/facade classes. This context reduces the risk of mixing domain logic into controllers and supports consistent patterns across areas.
+
+You use this page when you add audit, risk, compliance or asset-sync features, or when you troubleshoot request flows that involve `DataSet`-based tabular exchange and JSON DTOs.
+
+## Scope
+
+In scope:
+
+- Controller responsibilities in these areas:
+  - `Areas/AMS/Controllers/AMSController.cs`
+  - `Areas/AuditManagement/Controllers/AuditMgController.cs`
+  - `Areas/Compliance/Controllers/ComplianceController.cs`
+  - `Areas/Risk/Controllers/RiskAssessmentsController.cs`
+  - `Areas/Risk/Controllers/RiskSettingsController.cs`
+  - `Areas/Assets/Controllers/SyncController.cs`
+  - `Areas/Assets/Controllers/AssetSyncController.cs`
+  - `Areas/Assets/Controllers/SummaryController.cs`
+- Interaction patterns with managers/facades:
+  - `FlyingStarDataManager`
+  - `FlyingDataManager_ALC`
+  - Compliance managers (`FlyingDataManager_Compliance` and similar)
+  - `ISync` and sync/job services
+- Data exchange formats:
+  - `DataSet` / `DataTable`
+  - JSON DTOs and view models
+  - Excel-based imports/exports
+- Cross-cutting utilities:
+  - `ErrorLog` logging
+  - `TrimmedString` and `Validations` helpers
+
+Out of scope:
+
+- Detailed business rules inside manager/service implementations
+- Database schema and repository internals
+- Front-end JavaScript or client-side frameworks
+- Full DTO class reference; only key contracts and patterns
+- Global routing configuration outside theAMS/Assets/AuditManagement/Compliance/Risk area registration classes
+
+These boundaries keep the focus on MVC controller behavior and delegation patterns without duplicating backend or UI documentation.
+
+## Quick Facts
+
+The controllers in these areas follow consistent patterns: thin MVC controllers, service/facade delegation and mixed DTO/`DataSet` data exchange. The table below summarizes important aspects for quick orientation.
+
+| Area / Controllers | Architectural Layer | Design Patterns | Typical Data Exchange | Common Utilities |
+| --- | --- | --- | --- | --- |
+| AMS (`AMSController`) | Presentation / MVC controller | MVC Controller, Service/Facade (`FlyingStarDataManager`), DTO/ViewModel | JSON DTOs (`AuditManagementSystem`), `DataSet` for tabular audit data | `ErrorLog`, `TrimmedString`, `ViewBag` |
+| Audit Management (`AuditMgController`) | Presentation / MVC controller | Thin Controller, Service/Facade (`FlyingDataManager_ALC`), Command/DTO objects | Excel → `DataTable` → XML, JSON payloads, `DataSet` | `ErrorLog`, Excel helpers (`GetDataTableFromExcelFile`), `ConvertDatatableToXML`, `SMSEmail` |
+| Compliance (`ComplianceController`) | Presentation / MVC controller | MVC Controller, Service/Facade managers, DTO/ViewModel | JSON DTOs, file uploads (evidence), `DataSet` / `DataTable` | `ErrorLog`, `Validations`, file I/O helpers, `JsonConvert` |
+| Risk (`RiskAssessmentsController`, `RiskSettingsController`) | Presentation / MVC controller | MVC Controller, Service/Facade (`FlyingStarDataManager`), DataTables server-side processing | JSON (DataTables), `DataSet` / `DataTable`, Excel export | `ErrorLog`/`LogError`, `Validations`, `JiraTicketHelper`, `SMSEmail`, `ClosedXML` |
+| Assets Sync (`SyncController`, `AssetSyncController`) | Presentation / MVC/Core controller | MVC Controller, Dependency Injection, Service/Facade (`FlyingStarDataManager`, `ISync`), Background jobs | JSON DTOs (`AssetSync`), `DataSet`/`DataTable` for summaries | `ErrorLog`, `Validations`, `TrimmedString`, `DecimalFormatConverter`, logging abstractions |
+| Assets Summary (`SummaryController`) | Presentation / MVC controller | MVC Controller, Service/Facade (`FlyingStarDataManager`), ViewModel mapping | `DataSet` / `DataTable` to views/JSON | `ErrorLog`, `Validations`, `TrimmedString`, `ViewBag` |
+
+These patterns provide a consistent mental model: controllers orchestrate HTTP, utilities handle validation/logging, and manager/facade classes encapsulate domain logic and persistence.
+
+## Controller Responsibilities & Mapping
+
+These controllers act as the HTTP-facing façade that validates input, binds models, calls manager/services and shapes responses. Understanding their mapping to backend components helps you route new operations to the right place.
+
+### Controller → Manager relationships (class diagram)
+
+```mermaid
+classDiagram
+    class AMSController
+    class ComplianceController
+    class RiskAssessmentsController
+    class SyncController
+    class AssetSyncController
+    class SummaryController
+
+    class FlyingStarDataManager
+    class FlyingDataManager_ALC
+    class ISync
+
+    AMSController --> FlyingStarDataManager
+    ComplianceController --> FlyingStarDataManager
+    ComplianceController --> FlyingDataManager_ALC : specific ops
+    RiskAssessmentsController --> FlyingStarDataManager
+    AssetSyncController --> FlyingStarDataManager
+    SummaryController --> FlyingStarDataManager
+    SyncController --> ISync
+```
+
+Controllers always delegate business and data operations to manager/facade classes instead of handling them inline. This keeps controllers small and makes backend behavior testable and reusable.
+
+### Controller → Actions → Delegation targets
+
+| Controller | Primary Actions / Endpoints (examples) | Delegates To | Response Types (View/Partial/JSON/File) |
+| --- | --- | --- | --- |
+| `AMSController` (`Areas/AMS/Controllers/AMSController.cs`) | `Index`, `AuditList`, `GetAuditDetails`, `GetQuestions`, `SaveTemplate`, `InsertAnswers` | `FlyingStarDataManager` for audit/template CRUD and lookup data | `View`, `PartialView`, `Json` (often wrapping `DataSet` tables) |
+| `AuditMgController` (`Areas/AuditManagement/Controllers/AuditMgController.cs`) | `UploadQuestionsExcel`, `ImportQuestionBankFromExcel`, `ProcessAuditApprovals`, `ProcessAuditAnswers`, `SaveQuestionBank`, `SaveChecklist`, `FetchAuditList` | `FlyingDataManager_ALC` for audit workflows, Excel/XML conversions, notifications | `Json`, `View` (for some pages), file-processing side effects |
+| `ComplianceController` (`Areas/Compliance/Controllers/ComplianceController.cs`) | `Index`, `AuditList`, `GetComplianceHistory`, `GetComplianceModules`, `ProcessComplianceChecklist`, `EditChecklistQuestion`, `UploadChecklistEvidence`, `SaveComplianceModule` | Compliance-focused manager classes (`FlyingDataManager_Compliance`, `FlyingStarDataManager`, others) | `View`, `PartialView`, `Json` (for checklist data and history), file upload responses |
+| `RiskAssessmentsController` (`Areas/Risk/Controllers/RiskAssessmentsController.cs`) | `ProcessRisk` (GET/POST/DataTables), `ProcessRisk_Ticketing`, `ViewRiskAuditHistory`, `ViewRiskDetails`, `ExportRiskToExcel` (name representative), card counters/loaders | `FlyingStarDataManager` for risk CRUD, ticketing, audit history and exports | `PartialView`, `Json`, file download (Excel via `ClosedXML`), standard `ActionResult` |
+| `RiskSettingsController` (`Areas/Risk/Controllers/RiskSettingsController.cs`) | `Index` | None (view only; domain logic lives elsewhere) | `View` |
+| `SyncController` (`Areas/Assets/Controllers/SyncController.cs`) | `Index`, start/stop/report sync actions | `ISync` implementation, EF Core `DbContext`, job scheduler | `View`, `Json`, other `IActionResult` types as needed |
+| `AssetSyncController` (`Areas/Assets/Controllers/AssetSyncController.cs`) | `Index`, `AssetSyncUpdate`, `InitiateScan`, JSON endpoints to validate/persist sync sets | `FlyingStarDataManager` for asset sync models and results | `View`, `PartialView`, `Json` (lists, validation results) |
+| `SummaryController` (`Areas/Assets/Controllers/SummaryController.cs`) | `Index`, `SummaryCounters`, `SummaryTables`, `SummaryGraphs`, `AssetComplianceMatrix` | `FlyingStarDataManager` for summary datasets and compliance matrices | `View`, `PartialView`, `Json` |
+
+When you add new endpoints, follow the pattern: keep controller methods small, delegate to the matching manager, and keep response shaping and error handling localized in the controller.
+
+## Data Contracts, DTOs & Tabular Exchange
+
+Controllers use a mix of strongly typed DTOs and generic tabular structures (`DataSet`/`DataTable`) to move data between the UI and backend managers. This section highlights the main contracts and how controllers produce and consume them.
+
+### DTO and tabular types (class overview)
+
+```mermaid
+classDiagram
+    class AuditManagementSystem
+    class AuditDto
+    class TemplateDto
+    class QuestionDto
+    class ResponseDto
+    class DataSet
+
+    AuditManagementSystem "1" *-- "*" AuditDto
+    AuditDto "1" *-- "*" TemplateDto
+    TemplateDto "1" *-- "*" QuestionDto
+    QuestionDto "1" *-- "*" ResponseDto
+```
+
+Controllers often deserialize JSON into DTOs for validation and flow control, then call managers that return `DataSet` objects. Controllers then convert these into JSON or view models.
+
+### Key DTOs / ViewModels and producers/consumers
+
+| DTO / ViewModel | Produced By (Controller/Action) | Consumed By (Manager/Service/DB) | Notes (serialization, validation) |
+| --- | --- | --- | --- |
+| `AuditManagementSystem` | `AMSController` actions such as `Index`, `AuditList`, `SaveTemplate`, `InsertAnswers` deserialize JSON strings into `AuditManagementSystem` | `FlyingStarDataManager` methods that read/write audit-related data | Uses `JsonConvert.DeserializeObject<AuditManagementSystem>()`; `AMSController` validates inputs with `TrimmedString` and logs exceptions via `ErrorLog`. |
+| Audit / Template DTOs (e.g., question banks, checklists) | `AuditMgController` actions `UploadQuestionsExcel`, `ImportQuestionBankFromExcel`, `SaveQuestionBank`, `SaveChecklist`, `SaveStandards` | `FlyingDataManager_ALC` operations that persist audit templates, questions and standards | Controllers build `DataTable` from Excel or JSON arrays, convert to XML with `ConvertDatatableToXML`, then pass XML/DTOs to manager methods. |
+| Compliance checklist DTOs (`Checklist`, modules, questions) | `ComplianceController` actions `ProcessComplianceChecklist`, `EditChecklistQuestion`, `SaveComplianceModule`, `UploadChecklistEvidence` | Compliance-related managers (`FlyingDataManager_Compliance`, `FlyingStarDataManager`) | Uses `JsonConvert` to parse request bodies, validates text with `Validations.ValidateText`, handles file streams for evidence uploads and logs via `ErrorLog`. |
+| Risk assessment DTOs (risk items, tickets) | `RiskAssessmentsController` actions `ProcessRisk` (POST/DataTables), `ProcessRisk_Ticketing`, `ViewRiskDetails` | `FlyingStarDataManager` methods handling risk CRUD and ticketing integration | Actions parse JSON arrays (`JArray`, `JToken`), run `validateRiskAssessment` and `validatePOC`, then call facade methods; export uses `DataSet` → `ClosedXML` workbook. |
+| Asset sync DTOs (`AssetSync`, `AssetBrand`, `AssetClass`, etc.) | `AssetSyncController` actions `AssetSyncUpdate`, JSON endpoints for sync set updates | `FlyingStarDataManager.UpdateAssetSync` and related asset-sync services | Actions accept JSON payloads, deserialize to `AssetSync`-related models, run `validateSyncSet`, then persist via the facade; returns JSON status payloads. |
+| Summary view models (for counters, graphs, tables) | `SummaryController` actions `SummaryCounters`, `SummaryTables`, `SummaryGraphs`, `AssetComplianceMatrix` | Views and client-side scripts; underlying data from `FlyingStarDataManager` | `SummaryController` transforms `DataSet`/`DataTable` into shape expected by partial views and JSON endpoints, with `validateSummary` guarding inputs. |
+
+When you define new DTOs, keep them serialization-friendly (no complex object graphs that are hard to represent as JSON) and prefer explicit validation either in the controller or in dedicated helper methods.
+
+## Integration Points & Request Sequences
+
+Typical request flows involve the browser, an MVC controller, a manager/facade, and the database or external systems (Excel files, Jira, email, job schedulers). Understanding these sequences helps you debug end-to-end behavior.
+
+### Audit list flow (AMS)
+
+```mermaid
+sequenceDiagram
+    participant Browser as UI/Browser
+    participant AMS as AMSController
+    participant Manager as FlyingStarDataManager
+    participant Db as Database/Repository
+    participant ViewLayer as View/PartialView
+
+    Browser->>AMS: GET /AMS/AMS/Index
+    AMS->>Manager: Fetch lookup & audit list (DataSet)
+    Manager->>Db: Query audit tables
+    Db-->>Manager: Audit data
+    Manager-->>AMS: DataSet
+    AMS-->>ViewLayer: View(model from DataSet)
+    ViewLayer-->>Browser: HTML page
+```
+
+`AMSController` keeps its role narrow: it calls `FlyingStarDataManager`, translates the returned `DataSet` into view data, and returns an MVC view or partial.
+
+### Asset sync job flow
+
+```mermaid
+sequenceDiagram
+    participant AssetCtrl as AssetSyncController
+    participant SyncService as ISync
+    participant JobSched as JobScheduler
+    participant DbCtx as EF Core DbContext
+    participant SummaryCtrl as SummaryController
+
+    AssetCtrl->>SyncService: Start sync (DTO payload)
+    SyncService->>JobSched: Enqueue background job
+    JobSched->>DbCtx: Persist sync state
+    JobSched-->>SyncService: Job scheduled
+    SyncService-->>AssetCtrl: Accepted / job id
+    SummaryCtrl->>DbCtx: Load sync/asset summary
+    SummaryCtrl-->>SummaryCtrl: Map to DataSet/DataTable
+    SummaryCtrl-->>AssetCtrl: JSON/partials for status UI
+```
+
+`SyncController` in `Areas/Assets/Controllers/SyncController.cs` exposes higher-level sync operations through `ISync` and job infrastructure, while `AssetSyncController` manages detailed sync configuration and validation.
+
+## Error Handling, Validation & Utilities
+
+Controllers share consistent patterns for input sanitation, validation and error logging. Central utilities (`ErrorLog`, `TrimmedString`, `Validations`) keep these concerns uniform and easier to maintain.
+
+### Validation and error flow
+
+```mermaid
+flowchart TD
+    req[Request/Input] --> trim[TrimmedString & basic parsing]
+    trim --> validate[ModelState / Validations helpers]
+    validate -->|Invalid| logErr[ErrorLog.Log]
+    logErr --> errResp[JsonResult/ViewResult with error]
+    validate -->|Valid| mgr[Call FlyingStarDataManager / FlyingDataManager_ALC]
+    mgr --> resp[JsonResult/ViewResult with data]
+```
+
+Controllers validate inputs early, log detailed errors, and return clear responses (JSON or views). This pattern reduces duplicate error-handling code and improves diagnostics.
+
+### Common validation and error-handling behaviors
+
+| Situation | Validation Steps | Error Handling | Logged / Notified |
+| --- | --- | --- | --- |
+| AMS audit operations (`AMSController`) | Use `TrimmedString` on request strings, ensure JSON payloads are present and parseable, optionally check required fields in `AuditManagementSystem` | Wrap manager calls in try/catch; on exception, log and return JSON with error or an empty result set that the UI understands | `ErrorLog` records the exception details; notification behavior depends on global logging configuration |
+| Compliance checklist processing (`ComplianceController`) | Validate checklist/module fields with `Validations.ValidateText` and related helpers, verify file uploads for evidence (size, type) and presence of required parameters | Catch exceptions around manager calls and file I/O; return JSON error status or redirect to error views as appropriate | `ErrorLog` logs controller/method context and exception; failures in critical flows (e.g., checklist save) surface to the UI in JSON messages |
+| Audit import/export and approvals (`AuditMgController`) | Validate uploaded files via `UploadImageHelper.isExcelFile`, check required columns in Excel-derived `DataTable`, run procedural checks before calling `FlyingDataManager_ALC` | Use try/catch around Excel parsing and XML conversion; on error, log and return JSON with error messages instead of processed data | `ErrorLog` records parsing/serialization problems; some flows also trigger `SMSEmail` notifications from the manager side |
+| Risk assessment processing and ticketing (`RiskAssessmentsController`) | Run `validateRiskAssessment` and `validatePOC` on deserialized JSON payloads; validate DataTables server-side parameters; enforce required fields before creating Jira/email tickets | Wrap calls to `FlyingStarDataManager`, `JiraTicketHelper`, and email utilities; on failure, log and return JSON or a partial with error state | `ErrorLog`/`LogError` log details; email utilities (`SMSEmail`, `EmailManager`) may send notifications depending on configuration |
+| Asset sync configuration (`AssetSyncController`) | Use `validateSyncSet` to validate sync DTOs (e.g., owners, dates, numeric ranges with `Validations` and `DecimalFormatConverter`); sanitize string inputs with `TrimmedString` | Enclose persistence calls (`FlyingStarDataManager.UpdateAssetSync`) in try/catch; on failure, return JSON error information | `ErrorLog` logs validation/persistence issues; UI receives structured validation messages |
+| Asset summaries and graphs (`SummaryController`) | Run `validateSummary` on incoming filter parameters (e.g., date ranges, asset types); ensure required fields are present before hitting `FlyingStarDataManager` | Wrap summary retrieval calls; on errors, log and return empty datasets or JSON error payloads that the UI can interpret | `ErrorLog` captures the failure and request context; no direct notifications, but logs support diagnosis |
+
+When you add new actions, reuse existing validation helpers or create narrow, private validators. Always log exceptions with enough context (controller, action, key identifiers) to support production troubleshooting.
+
+## UI Endpoints, Views & Response Types
+
+Each area exposes a small set of primary entry points plus many AJAX-style endpoints for JSON or partial views. Mapping them helps new contributors locate the right actions quickly.
+
+| Endpoint / Route | Controller.Action | Response Type | Input Payload | Output Payload |
+| --- | --- | --- | --- | --- |
+| `GET /AMS/AMS/Index` | `AMSController.Index` | `View` | Query parameters / defaults | Full AMS dashboard page that uses `ViewBag` and `DataSet` data from `FlyingStarDataManager` |
+| `POST /AMS/AMS/AuditList` (representative) | `AMSController.AuditList` | `JsonResult` or `PartialView` | JSON string (e.g., filters) deserialized to `AuditManagementSystem` | Audit list as JSON or partial view bound to `DataSet` table |
+| `GET /Compliance/Compliance/Index` | `ComplianceController.Index` | `View` | Optional filters | Compliance landing page with checklist/audit modules |
+| `POST /Compliance/Compliance/AuditList` | `ComplianceController.AuditList` | `PartialView` / `JsonResult` | Query parameters, filter DTOs | HTML partial or JSON with compliance audit list |
+| `POST /Compliance/Compliance/ProcessComplianceChecklist` | `ComplianceController.ProcessComplianceChecklist` | `JsonResult` | JSON DTO representing checklist responses and metadata | JSON status/result, including validation messages and persisted IDs |
+| `POST /Compliance/Compliance/UploadChecklistEvidence` | `ComplianceController.UploadChecklistEvidence` | `JsonResult` | Multipart file upload plus checklist identifiers | JSON result describing uploaded evidence and server path |
+| `GET /AuditManagement/AuditMg/Index` (representative) | `AuditMgController` main view action | `View` | None or filter parameters | Audit management page for question banks/checklists |
+| `POST /AuditManagement/AuditMg/UploadQuestionsExcel` | `AuditMgController.UploadQuestionsExcel` | `JsonResult` | Excel file upload | JSON summary of parsed questions or import status |
+| `POST /AuditManagement/AuditMg/ProcessAuditAnswers` | `AuditMgController.ProcessAuditAnswers` | `JsonResult` | JSON array or DTO with answers | JSON result from `FlyingDataManager_ALC` (success/errors, IDs) |
+| `GET /Risk/RiskAssessments/ProcessRisk` | `RiskAssessmentsController.ProcessRisk` | `View` / `PartialView` | Query parameters (filters) | Risk list view that loads DataTables-based partial |
+| `POST /Risk/RiskAssessments/ProcessRisk` | `RiskAssessmentsController.ProcessRisk` (DataTables POST) | `JsonResult` | DataTables parameters, filter JSON | JSON page of risk rows plus counts suited for DataTables |
+| `POST /Risk/RiskAssessments/ProcessRisk_Ticketing` | `RiskAssessmentsController.ProcessRisk_Ticketing` | `JsonResult` | JSON DTO with ticket details | JSON indicating created/updated ticket, email/Jira status |
+| `GET /Risk/RiskSettings/Index` | `RiskSettingsController.Index` | `View` | None | Risk settings UI shell |
+| `GET /Assets/Sync/Index` | `SyncController.Index` | `ViewResult` | None | Asset sync dashboard or entry page |
+| `GET /Assets/AssetSync/Index` | `AssetSyncController.Index` | `View` | Optional filters | Asset sync configuration page |
+| `POST /Assets/AssetSync/AssetSyncUpdate` | `AssetSyncController.AssetSyncUpdate` | `JsonResult` / `PartialView` | JSON payload with `AssetSync` DTO | JSON/partial summarizing validation and update results |
+| `GET /Assets/Summary/Index` | `SummaryController.Index` | `View` | Optional filter query params | Summary landing page with graphs and tables |
+| `POST /Assets/Summary/SummaryCounters` | `SummaryController.SummaryCounters` | `JsonResult` | Filters (JSON or form) | JSON counters for asset statistics |
+| `POST /Assets/Summary/SummaryTables` | `SummaryController.SummaryTables` | `PartialView` | Filters (JSON or form) | HTML partial tables bound to `DataTable` data |
+
+When you introduce new endpoints, keep naming and response types consistent with the existing patterns, and prefer `JsonResult` for AJAX data and `PartialView` for HTML fragments.
+
+## Import/Export, File Handling & Data Transformation
+
+Audit Management and Compliance controllers perform several file operations: importing questions/checklists from Excel and handling evidence uploads. They transform files into `DataTable`, XML and DTOs before delegating to manager classes.
+
+### File import and transformation flow
+
+```mermaid
+flowchart TD
+  upload[Browser file upload] --> ctrl[ComplianceController or AuditMgController]
+  ctrl --> validateFile[Validate file extension and size]
+  validateFile --> parseExcel[Excel parser to DataTable]
+  parseExcel --> toDataSet[Wrap in DataTable or DataSet]
+    toDataSet --> toXml[ConvertDatatableToXML]
+  toXml --> manager[Call FlyingDataManager_ALC or Compliance manager]
+  manager --> result[Response or import result JSON]
+```
+
+Controllers treat file handling as a short pipeline: receive the file, validate it, parse to a tabular form, convert to a backend-friendly format (often XML) and call the relevant manager.
+
+### Import/export responsibilities
+
+- `AuditMgController` (`Areas/AuditManagement/Controllers/AuditMgController.cs`):
+  - Accepts Excel uploads for question banks and checklists through actions like `UploadQuestionsExcel` and `ImportQuestionBankFromExcel`.
+  - Uses helpers such as `GetDataTableFromExcelFile` and `UploadImageHelper.isExcelFile` to load Excel into `DataTable`.
+  - Converts `DataTable` to XML string via `ConvertDatatableToXML` and passes it to `FlyingDataManager_ALC` for persistence.
+  - Handles export flows (e.g., returning lists or approvals results) as JSON where the manager already shapes data.
+
+- `ComplianceController` (`Areas/Compliance/Controllers/ComplianceController.cs`):
+  - Handles evidence uploads in `UploadChecklistEvidence` using `System.IO` streams.
+  - Validates MIME types, sizes and related checklist IDs before persisting file references.
+  - Produces JSON responses summarizing successful uploads and paths.
+
+- `RiskAssessmentsController` (`Areas/Risk/Controllers/RiskAssessmentsController.cs`):
+  - Uses `ClosedXML` (`XLWorkbook`) to export `DataSet`/`DataTable` content as Excel files for risk reports.
+  - Streams Excel files back to the browser via `FileResult`-style responses.
+
+When you add new import/export flows, reuse existing helpers and structure: validate early, use tabular structures for bulk operations and offload heavy processing to manager layers.
+
+## Purpose (Request Flow & Areas Overview)
+
+Controllers in AMS, Compliance, Risk, Assets and Audit Management share a common flow: they receive HTTP requests, validate and deserialize inputs, call backend managers (`FlyingStarDataManager`, `FlyingDataManager_ALC`, `ISync` services), and return Views, PartialViews, JSON or files. Understanding this flow helps you extend the system without breaking encapsulation.
+
+The diagram below outlines this cross-area interaction, with emphasis on AMS and the `FlyingStarDataManager` / `DataSet` data exchange pattern.
+
+### High-level request flow
+
+```mermaid
+flowchart TD
+  ui[UI browser] --> ams[AMSController]
+    ui --> comp[ComplianceController]
+    ui --> risk[RiskAssessmentsController]
+    ui --> sync[SyncController]
+
+    ams --> fsdm[FlyingStarDataManager]
+    comp --> fsdm
+    risk --> fsdm
+    sync --> isync[ISync service]
+
+    fsdm --> ds[DataSet]
+    fsdm --> view[View, PartialView, or JsonResult]
+    isync --> view
+
+    ds --> view
+```
+
+`AMSController` and other controllers rely on backend managers to provide data as `DataSet` or DTOs. Controllers then adapt these results to the specific response type expected by each UI endpoint.
+
+### Evidence from key controllers/managers
+
+- `Areas/AMS/Controllers/AMSController.cs` uses `FlyingStarDataManager` to fetch `DataSet` objects for audit lists, questions and templates.
+- `Areas/Compliance/Controllers/ComplianceController.cs` delegates checklist and module operations to compliance manager classes and sometimes to `FlyingStarDataManager`.
+- `Areas/Risk/Controllers/RiskAssessmentsController.cs` calls `FlyingStarDataManager` for risk processing, history and exports.
+- `Areas/Assets/Controllers/SyncController.cs` uses an injected `ISync`/sync service plus EF Core and job scheduling.
+- `FlyingStarDataManager` and `FlyingDataManager_ALC` return tabular structures and JSON that controllers translate into responses.
+
+## Scope (Controllers & Directories)
+
+These controllers live in MVC areas that align with business domains (AMS, AuditManagement, Compliance, Risk, Assets). Each controller owns one HTTP surface and delegates domain logic to specific managers.
+
+### Covered controllers and areas
+
+| Controller / Directory | Primary Responsibility | Primary Domains | Notes / Delegation Targets |
+| --- | --- | --- | --- |
+| `Areas/AMS/Controllers/AMSController.cs` | Handle AMS UI requests: audit list/details, questions/responses, template and answer submission | Audit management, templates, asset locations, departments | Delegates all data operations to `FlyingStarDataManager`; exchanges `AuditManagementSystem` DTOs and `DataSet` instances |
+| `Areas/AuditManagement/Controllers/AuditMgController.cs` | Provide audit-management HTTP endpoints for imports, CRUD and approval workflows | Audit question banks, checklists, standards, approvals | Delegates to `FlyingDataManager_ALC`; uses Excel → `DataTable` → XML conversions; sends notifications via utilities such as `SMSEmail` |
+| `Areas/Compliance/Controllers/ComplianceController.cs` (and directory) | Route Compliance area requests for checklists, modules, questions and evidence | Compliance checklists, modules, audit history, evidence files | Delegates to compliance manager classes (`FlyingDataManager_Compliance`, `FlyingStarDataManager`); uses `ErrorLog`, `Validations`, `JsonConvert` |
+| `Areas/Risk/Controllers/RiskAssessmentsController.cs` | Expose risk assessment UI endpoints, DataTables flows, ticketing and exports | Risk configuration, risk assessments, Jira/email ticketing, risk audit history | Delegates to `FlyingStarDataManager`, `JiraTicketHelper`, email utilities; maps `DataSet` to partial views and Excel exports |
+| `Areas/Risk/Controllers/RiskSettingsController.cs` | Serve the Risk Settings shell page | Risk UI configuration | Thin controller returning only `Index` view; business logic lives in services or client code |
+| `Areas/Assets/Controllers/SyncController.cs` | Start/stop/report asset synchronization tasks in ASP.NET Core | Asset synchronization jobs, job scheduling | Delegates to `ISync`, EF Core `DbContext`, and job schedulers via DI; returns `IActionResult` responses |
+| `Areas/Assets/Controllers/AssetSyncController.cs` | Provide detailed asset sync configuration and operations | Asset sync models, owners, classes, brands, sync runs | Delegates to `FlyingStarDataManager`; validates DTOs with `validateSyncSet`, `Validations`; returns JSON and partial views |
+| `Areas/Assets/Controllers/SummaryController.cs` | Drive asset summary dashboard, graphs, counters and compliance matrix | Asset summaries, compliance metrics | Delegates to `FlyingStarDataManager`; uses `validateSummary`, `DataSet`/`DataTable` to build views and JSON |
+
+Area registration directories (`Areas/AMS`, `Areas/Assets`, `Areas/AuditManagement`, `Areas/Compliance`, `Areas/Risk`) configure routes such as `AMS/{controller}/{action}/{id}` and keep routing concerns separate from controller implementations.
+
+## Quick Facts (Area-level)
+
+This section complements the earlier Quick Facts table by emphasizing cross-cutting conventions across all covered areas.
+
+- All controllers sit in the presentation layer and follow the MVC Controller pattern.
+- `FlyingStarDataManager` and `FlyingDataManager_ALC` act as facades: controllers call them for data and business logic and rarely hit repositories directly.
+- `DataSet` and `DataTable` remain the dominant tabular exchange mechanism, especially for grids and Excel flows.
+- Validation and logging consistently use `Validations`, `TrimmedString` and `ErrorLog`.
+
+| Area | Architectural Layer | Design Patterns | Typical Data Exchange | Common Utilities |
+| --- | --- | --- | --- | --- |
+| AMS | Presentation (MVC area) | MVC Controller, Service/Facade | JSON DTOs + `DataSet` | `ErrorLog`, `TrimmedString` |
+| AuditManagement | Presentation (MVC area) | Thin Controllers, Service/Facade, Command/DTO | Excel ↔ `DataTable`, XML, JSON | `ErrorLog`, Excel helpers, XML helpers |
+| Compliance | Presentation (MVC area) | MVC Controller, Service/Facade | JSON DTOs, file uploads, `DataSet` | `ErrorLog`, `Validations`, `JsonConvert` |
+| Risk | Presentation (MVC area) | MVC Controller, Service/Facade, DataTables server-side | JSON (DataTables), `DataSet`, Excel | `ErrorLog`, `Validations`, `JiraTicketHelper`, `ClosedXML` |
+| Assets | Presentation (MVC + MVC Core) | MVC Controller, DI, Service/Facade, Background jobs | JSON DTOs, `DataSet` | `ErrorLog`, `Validations`, `TrimmedString`, logging abstractions |
+
+Use these conventions as guidelines when you extend controllers or introduce new ones in these areas.
+
+## Recommendations & Observations
+
+The existing controllers already follow a reasonably clean thin-controller pattern. A few targeted improvements can make future work easier and reduce duplication.
+
+- Keep controllers thin:
+  - Move any remaining inline business rules into services or manager methods.
+  - Let controllers focus on HTTP concerns (model binding, validation, response shaping) only.
+- Standardize validation helpers:
+  - Centralize common validation logic (e.g., date range checks, numeric validations) into shared `Validations` methods.
+  - Reuse patterns from `validateRiskAssessment`, `validatePOC`, `validateSyncSet` and `validateSummary` when creating new validators.
+- Clarify DTO contracts:
+  - Document important DTOs (`AuditManagementSystem`, checklist/risk/asset-sync DTOs) in a dedicated reference section so both front-end and backend developers share the same understanding.
+  - Prefer explicit DTO types over loosely typed `JObject` where possible to improve safety and tooling support.
+- Manage tabular vs. DTO usage:
+  - Continue to use `DataSet`/`DataTable` for grid-heavy flows and Excel imports/exports.
+  - For new APIs, consider JSON DTOs for clearer contracts and easier testing, with conversion layers near the manager/service boundary when needed.
+- Align error responses:
+  - Return consistent JSON error structures across areas (`success`, `message`, `errors` list) so client code can reuse error-handling logic.
+  - Always log via `ErrorLog` (or standard logging abstractions in ASP.NET Core) at the controller boundary for unexpected exceptions.
+
+By following these recommendations, you maintain a clear separation between web-layer orchestration and backend logic while keeping developers confident about where to add or change functionality.

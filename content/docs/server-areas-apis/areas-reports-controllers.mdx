@@ -1,0 +1,416 @@
+---
+title: "Reports Area Controllers — MAS, Vulnerability, Risk Profile, Environment, Query Builder"
+description: "Overview and developer guide for the Reports area ASP.NET MVC controllers: responsibilities, request/export flows, integrations, and mapping to services for MAS, Vulnerability, RiskProfile, Environment (Asset Management) and QueryBuilder reporting endpoints."
+---
+
+## Purpose
+
+The Reports area controllers handle all reporting entry points in the ASP.NET MVC application. They accept HTTP requests, validate filters, orchestrate calls into reporting services, and return Views, JSON, or downloadable report files.
+
+This page explains how the controllers in `Areas/Reports/Controllers` work together, which responsibilities they own, and where they delegate to shared services. It helps maintainers understand request flows, export behavior, and controller boundaries when changing existing reports or adding new ones.
+
+The focus stays on structure and interaction patterns, not detailed business rules. Use this page as a map to locate the right controller, action, and service when you implement or troubleshoot reporting features.
+
+## Scope
+
+In scope:
+
+- `Areas/Reports/Controllers/VulnerabilityController.cs`
+- `Areas/Reports/Controllers/RiskProfileController.cs`
+- `Areas/Reports/Controllers/EnvironmentViewController.cs`
+- `Areas/Reports/Controllers/QueryBuilderController.cs`
+- `Areas/Reports/Controllers/MASController.cs`
+- `Areas/Reports/ReportsAreaRegistration.cs` routing and area registration
+- Controller responsibilities for:
+  - Receiving HTTP requests and model binding
+  - Validating inputs and building filter objects
+  - Calling reporting/facade services (`FlyingStarDataManager`, `ReportingFacade`, etc.)
+  - Mapping domain or `DataSet` results into DTOs/ViewModels
+  - Producing `ViewResult`, `JsonResult`, and `FileResult` responses
+  - Export flows for Excel (ClosedXML) and PDF (HTML-to-PDF libraries)
+
+Out of scope:
+
+- Detailed implementation of service/facade layers and repositories
+- Database schema, stored procedures, and ORM entity mappings
+- Front-end JavaScript, Razor view markup, and CSS details
+- Non-report controllers and areas outside `Areas/Reports`
+- CI/CD configuration, deployment pipelines, and infrastructure specifics
+
+These scope boundaries keep the focus on controller behavior and integration points, while relying on separate documents for deep domain or data-access details.
+
+## Quick Facts
+
+The table below summarizes each controller at a glance so you can quickly locate the right entry point for a report or export behavior.
+
+| Controller | Route prefix / area | Primary responsibility | Common returns (View/JSON/File) | Export formats / utilities | Primary services used |
+| --- | --- | --- | --- | --- | --- |
+| `VulnerabilityController` | `Reports/Vulnerability/{action}` (area `Reports`) | Orchestrates vulnerability reports: filtering, paging, merging, scheduling, and exports. | `ViewResult`, `PartialViewResult`, `JsonResult`, `FileResult` | Excel via ClosedXML (`XLWorkbook`), JSON (`JsonResult`) | `FlyingStarDataManager`, `Validations`, `ErrorLog`, `ConfigData`, `FlyingSession` |
+| `RiskProfileController` | `Reports/RiskProfile/{action}` (area `Reports`) | Builds and exports risk profile reports as views and PDFs. | `ViewResult`, `JsonResult`, `FileResult` | PDF via HiQPdf (`HtmlToPdf`, `PdfDocumentControl`), HTML preview | `FlyingStarDataManager`, `HtmlToPdf`, `XORDecryption`, `ErrorLog`, configuration services |
+| `EnvironmentViewController` | `Reports/EnvironmentView/{action}` (area `Reports`) | Handles Asset Management / environment views and DataTables-style JSON for assets. | `ViewResult`, `JsonResult` | JSON pages for DataTables, optional Excel/`DataSet` export patterns | `FlyingStarDataManager`, `Validations`, `ErrorLog`, `AssetManagement` DTOs |
+| `QueryBuilderController` | `Reports/QueryBuilder/{action}` (area `Reports`) | Hosts the query builder UI: build, validate, save, and execute ad-hoc queries. | `ViewResult`, `PartialViewResult`, `JsonResult` | JSON data sets, server-paged results | `IQueryService`, `IQueryRepository`, `ReportService`, `BaseController` context |
+| `MASController` | `Reports/MAS/{action}` (area `Reports`) | Coordinates MAS-related reporting: views, JSON results, and file exports. | `ViewResult`, `JsonResult`, `FileResult` | Excel/PDF exports using shared file utilities | MAS reporting services, repositories, mapping utilities, logging services |
+
+The `ReportsAreaRegistration` class wires these controllers under the `Reports` area and routes URLs in the format `Reports/{controller}/{action}/{id}` with a default `Index` action.
+
+## Architecture Overview
+
+The Reports area follows a classic MVC pattern: controllers in `Areas/Reports/Controllers` orchestrate calls to services, repositories, and export utilities, then shape responses for the UI or downloads.
+
+### Request and data flow
+
+```mermaid
+flowchart TD
+  http[HTTP request Reports]
+  controller[Reports controllers: Vulnerability, RiskProfile, Environment, QueryBuilder, MAS]
+  validation[Validation service and Validations helpers]
+  facade[Reporting and data facade, e.g., FlyingStarDataManager]
+  repo[Repository / Data Layer]
+  dvm[DTOs and ViewModels, DataSet and DataTable]
+  fileExport[FileExportService: ClosedXML, HtmlToPdf]
+  log[LoggingService ErrorLog]
+
+  http --> controller
+  controller --> validation
+  validation --> controller
+  controller --> facade
+  facade --> repo
+  repo --> facade --> dvm
+  controller --> dvm
+  controller --> fileExport
+  fileExport --> controller
+  controller --> log
+
+```
+
+Controllers keep domain logic in services and repositories. They validate filters, coordinate calls, then either render views, return JSON for DataTables, or trigger exports through `FileExportService` and related utilities.
+
+### Type layout
+
+```mermaid
+classDiagram
+  class BaseController
+  class VulnerabilityController
+  class RiskProfileController
+  class EnvironmentViewController
+  class QueryBuilderController
+  class MASController
+  class ReportingFacade
+  class FileExportService
+  class ValidationService
+  class DTOsViewModels
+
+  BaseController <|-- VulnerabilityController
+  BaseController <|-- RiskProfileController
+  BaseController <|-- EnvironmentViewController
+  BaseController <|-- QueryBuilderController
+  BaseController <|-- MASController
+
+  VulnerabilityController --> ReportingFacade
+  RiskProfileController --> ReportingFacade
+  EnvironmentViewController --> ReportingFacade
+  QueryBuilderController --> ReportingFacade
+  MASController --> ReportingFacade
+
+  VulnerabilityController --> FileExportService
+  RiskProfileController --> FileExportService
+  MASController --> FileExportService
+
+  VulnerabilityController --> ValidationService
+  EnvironmentViewController --> ValidationService
+
+  VulnerabilityController --> DTOsViewModels
+  RiskProfileController --> DTOsViewModels
+  EnvironmentViewController --> DTOsViewModels
+
+```
+
+This layout keeps controllers thin and focused on orchestration. Shared services like `ReportingFacade`, `FileExportService`, and `ValidationService` provide reusable behavior across multiple report types.
+
+## Request Handling Flows
+
+Controllers follow consistent patterns when they process standard views, DataTables JSON requests, and exports. Understanding these sequences helps you extend or debug a specific path without surprises.
+
+### Standard report request (e.g., Vulnerability)
+
+```mermaid
+sequenceDiagram
+  participant client as HTTP Client
+  participant vc as VulnerabilityController
+  participant val as ValidationService
+  participant facade as ReportingFacade<br/>(FlyingStarDataManager)
+  participant repo as Repository
+  participant dto as DTOs/ViewModels
+  participant result as ViewResult/JsonResult
+
+  client->>vc: GET/POST /Reports/Vulnerability/ReportByException
+  vc->>val: validateReportFilters(filters)
+  val-->>vc: validation result (ok/errors)
+  vc->>facade: GetVulnerabilityReport(validFilters)
+  facade->>repo: Query data
+  repo-->>facade: DataSet/DataTable
+  facade-->>vc: domain/DTO data
+  vc->>dto: map to view model / JSON DTO
+  dto-->>vc: mapped data
+  vc-->>client: ViewResult or JsonResult
+```
+
+`VulnerabilityController` holds several helpers such as `validateTrendReport`, `validateMergeReport`, and `validateAdvanceReport` to apply consistent validation rules before it calls into `FlyingStarDataManager`.
+
+### MAS reporting and export flow
+
+```mermaid
+sequenceDiagram
+  participant client as HTTP Client
+  participant mas as MASController
+  participant val as ValidationService
+  participant facade as ReportingFacade
+  participant repo as Repository
+  participant fe as FileExportService
+  participant pdf as HtmlToPdf / ClosedXML
+  participant file as FileResult
+
+  client->>mas: POST /Reports/MAS/Export
+  mas->>val: validate MAS filters/date ranges
+  val-->>mas: validation result
+  mas->>facade: GetMASReport(validFilters)
+  facade->>repo: Query MAS data
+  repo-->>facade: dataset/DTOs
+  facade-->>mas: report data
+  mas->>fe: Build export payload
+  fe->>pdf: Generate PDF/Excel
+  pdf-->>fe: file bytes/stream
+  fe-->>mas: file info
+  mas-->>client: FileResult
+```
+
+`MASController` coordinates MAS-specific data retrieval and then delegates export details to utilities such as ClosedXML for Excel and HTML-to-PDF for PDF generation.
+
+### Query Builder UI flow
+
+```mermaid
+sequenceDiagram
+  participant browser as HTTP (AJAX)
+  participant qb as QueryBuilderController
+  participant val as ValidationService
+  participant facade as ReportingFacade
+  participant repo as Repository
+  participant pager as DataTablesServerPagination
+  participant json as JsonResult
+
+  browser->>qb: POST /Reports/QueryBuilder/ExecuteQuery
+  qb->>val: validate query definition
+  val-->>qb: validation result
+  qb->>facade: ExecuteAdHocQuery(queryDefinition)
+  facade->>repo: Run dynamic SQL / LINQ
+  repo-->>facade: raw result set
+  facade-->>qb: result set
+  qb->>pager: apply paging/sorting
+  pager-->>qb: paged data + metadata
+  qb-->>browser: JsonResult (DataTables format)
+```
+
+`QueryBuilderController` centralizes ad-hoc query operations while `DataTablesServerPagination` keeps paging logic reusable and consistent.
+
+### Export pipeline (Excel/PDF)
+
+```mermaid
+sequenceDiagram
+  participant ctrl as Controller
+  participant facade as ReportingFacade
+  participant fe as FileExportService
+  participant xlsx as ClosedXML
+  participant pdf as HtmlToPdf
+  participant events as EventHandlers
+  participant log as LoggingService
+  participant file as FileResult
+
+  ctrl->>facade: Fetch report data
+  facade-->>ctrl: DTOs/DataSet
+  ctrl->>fe: Request export (format + data)
+  alt Excel
+    fe->>xlsx: Build XLWorkbook
+    xlsx-->>fe: MemoryStream
+  else PDF
+    fe->>pdf: Convert HTML/URL to PDF
+    pdf-->>fe: byte[]
+  end
+  fe->>events: Raise export events (onStart/onComplete/onError)
+  fe->>log: Log export details
+  fe-->>ctrl: file stream + metadata
+  ctrl-->>file: FileResult
+```
+
+The export pipeline isolates file-generation specifics in shared utilities. Controllers focus on selecting datasets and returning `FileResult` with the correct content type and filename.
+
+## Controller Responsibilities & Mapping
+
+Each controller owns a focused set of responsibilities. The table below maps controllers to their core tasks, common actions, return types, and delegated services so you can navigate quickly when changing behavior.
+
+| Controller | Responsibility summary | Common actions/endpoints | Typical return types (View/JSON/File) | Delegated services |
+| --- | --- | --- | --- | --- |
+| `VulnerabilityController` (`Areas/Reports/Controllers/VulnerabilityController.cs`) | Handles all vulnerability reports, including filtering, trend analysis, exception merging, scheduling, and Excel exports. | `Index`, `ReportByException`, merged/unique exception reports, `PendingExceptionReport`, `ExportPitagoraReport`, `ExportAdvanceReport`, `ExportApplicationVulnerabilityReport`, `ProcessScheduleReport`, schedule partial rendering. | Views and partial views for report pages, `JsonResult` for DataTables-style grids, `FileResult` for Excel exports (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`). | `FlyingStarDataManager`, DTOs such as `Reporting`, `ReportingPE`, `ReportingFilters`, `PitagoraReport`, `ScheduleReport`, `ReportPreference`; `Validations`; `ClosedXML` (`XLWorkbook`); `Newtonsoft.Json`; `ErrorLog`; `ConfigData`; `FlyingSession`. |
+| `RiskProfileController` (`Areas/Reports/Controllers/RiskProfileController.cs`) | Orchestrates risk profile report preview and PDF export. Controls PDF headers/footers via an event handler. | `Index`, `PreviewRiskProfileReport`, PDF export action (builds preview URL, encrypt/decrypt parameters, converts to PDF). | `ViewResult` for HTML preview, `JsonResult` when returning model data, `FileResult` for PDF (`application/pdf`). | `FlyingStarDataManager`; `HtmlToPdf` and related HiQPdf types (`PdfDocumentControl`, `PdfImage`, `PdfRectangle`, `PdfPageCreatingParams`); `XORDecryption`; `FlyingSession`; `ErrorLog`; `ConfigurationManager`/`ConfigData`; `Newtonsoft.Json`. |
+| `EnvironmentViewController` (`Areas/Reports/Controllers/EnvironmentViewController.cs`) | Serves Asset Management / environment reports and DataTables-backed JSON for asset lists. Validates complex filter objects. | `Index` (environment view), `FetchAssetsEV` and related POST endpoint that accepts DataTables parameters and `AssetManagement` filter JSON. | `ViewResult` for the landing page, `JsonResult` for paginated grid data and filter validation feedback. | `FlyingStarDataManager`; `AssetManagement` DTO; `Validations` utility and enums; `ErrorLog`; `Newtonsoft.Json`; `System.Data` (`DataSet`, `DataTable`). |
+| `QueryBuilderController` (`Areas/Reports/Controllers/QueryBuilderController.cs`) | Hosts the query builder UI and actions to build, validate, save, and execute ad-hoc queries. | `Index`, actions for saving query definitions, executing queries, returning partials with results, and server-paged JSON for the UI. | `ViewResult` for the main UI, `PartialViewResult` for fragments, `JsonResult` for query results and validation responses. | `IQueryService` for query lifecycle logic, `IQueryRepository` for persistence, `ReportService` for execution, `BaseController` for user context and authorization, logging abstractions. |
+| `MASController` (`Areas/Reports/Controllers/MASController.cs`) | Coordinates MAS report views, data retrieval, and exports. Provides entry points for MAS-specific filters and date ranges. | `Index` plus actions that fetch MAS reports, return JSON grids, and trigger exports. | `ViewResult` for pages, `JsonResult` for MAS data, `FileResult` for Excel/PDF exports. | MAS-specific reporting services and repositories; mapping utilities (e.g., AutoMapper); `FileExportService` for Excel/PDF; logging and configuration services. |
+
+When you add a new endpoint, align it with the controller’s responsibility. Use existing patterns for validation, service delegation, and response types to keep behavior predictable.
+
+## Integration Points & External Services
+
+The Reports controllers rely on several shared utilities and external services. Understanding these dependencies helps you reuse them correctly and avoid cross-cutting bugs.
+
+### Integration flow overview
+
+```mermaid
+flowchart LR
+  vc[VulnerabilityController]
+  rc[RiskProfileController]
+  ec[EnvironmentViewController]
+  qb[QueryBuilderController]
+  mas[MASController]
+
+  facade[ReportingFacade or FlyingStarDataManager]
+  repo[Repository Layer]
+  xlsx[ClosedXML Excel]
+  pdf[HtmlToPdf PDF]
+  dt[DataTablesServerPagination]
+  fe[FileExportService]
+
+  vc --> facade
+  rc --> facade
+  ec --> facade
+  qb --> facade
+  mas --> facade
+
+  facade --> repo
+
+  vc --> xlsx
+  mas --> xlsx
+  vc --> fe
+  mas --> fe
+  rc --> pdf
+  fe --> pdf
+
+  ec --> dt
+  qb --> dt
+
+```
+
+Controllers share these integrations to keep export and paging behavior consistent across different report types.
+
+### Integration points and usage notes
+
+| Service/Utility | Purpose | Used by controllers | Notes/constraints |
+| --- | --- | --- | --- |
+| `ReportingFacade` / `FlyingStarDataManager` | Central facade for report data retrieval and processing. Wraps repository calls and domain logic. | `VulnerabilityController`, `RiskProfileController`, `EnvironmentViewController`, `QueryBuilderController`, `MASController`. | Always validate filters before calling. Expect `DataSet`, JSON, or DTO responses depending on method. Catch and log facade exceptions at controller level. |
+| Repository layer | Executes queries against the underlying data store for report data. | Indirectly by all controllers via `ReportingFacade` or MAS-specific services. | Keep query composition in services or repositories, not in controllers. Ensure repository APIs support paging where needed. |
+| ClosedXML (`XLWorkbook`) | Builds Excel workbooks for exports. | `VulnerabilityController`, `MASController` (and other controllers using file exports). | Use in-memory `MemoryStream` and return `FileResult` with appropriate MIME type. Dispose workbooks/streams to avoid leaks. |
+| HTML-to-PDF (`HtmlToPdf`, HiQPdf) | Converts report HTML or URLs to PDF files. | `RiskProfileController`, `MASController` (PDF exports). | Configure headers/footers via `SetHeader`/`SetFooter` and event handlers (e.g., `PdfPageCreating`). Ensure URLs used for conversion include the correct authentication/query parameters. |
+| `DataTablesServerPagination` | Provides server-side paging/sorting for DataTables-based grids. | `EnvironmentViewController`, `QueryBuilderController`, `VulnerabilityController` (DataTables endpoints). | Expect `start`, `length`, `order` parameters in `Request.Form`. Return JSON with `draw`, `recordsTotal`, `recordsFiltered`, and data array. |
+| `FileExportService` | Encapsulates export pipeline (Excel, PDF) and logging/events. | `VulnerabilityController`, `MASController`, other controllers that export. | Use for common export patterns to avoid duplicating stream handling and logging. Hook events for observability and error handling. |
+| `ValidationService` / `Validations` utilities | Centralizes validation for complex filter objects and date ranges. | `VulnerabilityController`, `EnvironmentViewController`, `MASController`, `QueryBuilderController`. | Use shared helpers (e.g., `validateTrendReport`, `validateAssetManagementFilter`) to keep validation rules consistent. Return aggregated error messages to the UI. |
+
+Reusing these utilities keeps controller logic thin and reduces the chance of divergent behavior between reports.
+
+## Validation, Pagination & Security
+
+Reports often process large datasets and sensitive information. Controllers apply centralized validation, pagination, and authorization to keep interactions safe and efficient.
+
+### Cross-cutting processing order
+
+```mermaid
+flowchart TD
+  http[HTTP Request]
+  auth[Authentication and identity]
+  authorize[Authorization and policies]
+  bind[Model binding and parameter parsing]
+  validate[ValidationService and Validations]
+  paginate[DataTablesServerPagination]
+  ctrl[Reports Controller Action]
+  log[LoggingService ErrorLog]
+
+  http --> auth --> authorize --> bind --> validate --> paginate --> ctrl --> log
+```
+
+Most controllers follow this pattern: they rely on framework authentication, check authorization in `BaseController` or attributes, validate request models and filters, optionally apply server-side paging, and log important operations or errors.
+
+Key points:
+
+- **Validation**
+  - `VulnerabilityController` uses helpers like `validateTrendReport`, `validateMergeReport`, and `validateAdvanceReport` to validate complex criteria.
+  - `EnvironmentViewController` uses `validateAssetManagementFilter` to inspect `AssetManagement` filters and aggregate messages.
+  - Controllers return descriptive error messages so UI code can show clear feedback rather than generic failures.
+
+- **Pagination**
+  - DataTables endpoints read paging and sort fields from `Request.Form` and rely on `DataTablesServerPagination` to apply them.
+  - Controllers pass page size and index through to services when the underlying query supports paging.
+
+- **Security**
+  - Controllers inherit from a shared `BaseController` that centralizes user context and likely enforces authentication.
+  - Risk profile and MAS exports use encrypted query parameters (`XORDecryption`) to protect report URLs from tampering.
+  - Always validate that the current user can access the requested report data before returning it or generating an export.
+
+## Error Handling, Exports & Edge Cases
+
+Exports and large reports introduce more failure modes than simple views. Controllers handle these errors explicitly to protect user experience and keep logs actionable.
+
+### Export operation states
+
+```mermaid
+stateDiagram-v2
+  [*] --> Preparing
+  Preparing --> Streaming: file ready
+  Preparing --> Failed: validation error / service error
+  Streaming --> Completed: stream finished
+  Streaming --> Failed: IO error / client disconnect
+  Failed --> Cleanup
+  Completed --> Cleanup
+  Cleanup --> [*]
+
+  state Preparing {
+    [*] --> ValidateFilters
+    ValidateFilters --> FetchData
+    FetchData --> BuildDocument
+  }
+
+  note right of BuildDocument
+    FileExportService
+    HtmlToPdf / ClosedXML
+    EventHandlers fire
+  end note
+```
+
+`FileExportService` and related utilities raise events at key points (start, per-page for PDFs, completion) so controllers or observers can log and react to failures.
+
+### Common error cases and handling patterns
+
+| Error case | Where it occurs | Recommended handling / user feedback | Logging/metrics to capture |
+| --- | --- | --- | --- |
+| Invalid or missing filters (dates, IDs, required fields) | Validation helpers such as `validateReportFilters`, `validateTrendReport`, `validateAssetManagementFilter`. | Return `JsonResult` with validation errors or re-render the view with model state messages. Avoid running the report with partial filters. | Log validation failures with controller/action, user id, and filter snapshot (excluding sensitive fields). Track counts for frequent validation issues. |
+| No results for given filters | After facade/repository returns an empty dataset. | Return an empty grid with a clear message (“No data found for the selected filters.”). For exports, optionally return a small file with headers only or block export with a message. | Log filter combinations that produce no data when this indicates unusual usage. Monitor rates for specific reports. |
+| DataSet/DataTable shape mismatch | During JSON mapping or Excel generation in `VulnerabilityController` and similar controllers. | Catch exceptions, log details, and return a friendly error page or JSON error. Include a reference ID so support can trace the log. | Log table names, column counts, and stack trace. Add metrics on export failures by report type. |
+| PDF generation errors (layout, image loading, timeouts) | Inside `RiskProfileController` during HTML-to-PDF conversion or in PDF page creation event handlers. | Wrap PDF generation in try/catch. On failure, show a concise message and suggest the user retry or download a simplified version. | Log converter settings, target URL, elapsed time, and exception details. Track PDF error rate per report. |
+| IO or file system issues (path, permissions) | When saving or streaming Excel/PDF files. | Use in-memory streams where possible. When file system access fails, log the issue and return a generic export failure message. | Log path, user, action, and error. Raise alerts for repeated permission or disk-space problems. |
+| Client disconnect during streaming | While sending large Excel/PDF downloads. | Let the framework handle disconnect detection. Avoid throwing user-visible errors; consider logging as a warning only. | Log disconnect counts and file sizes to tune timeouts and chunk sizes. |
+
+When you add new export endpoints, follow these patterns: validate early, catch and log export-specific errors, and send concise but clear feedback to the user.
+
+## Observability, Testing & Maintenance Tips
+
+Reports evolve often, and they can fail in subtle ways. Good logging, metrics, and tests around controllers make changes safer and help you respond faster when issues appear.
+
+### Observability and test checklist
+
+| Area | What to check / test | Reference source to inspect |
+| --- | --- | --- |
+| Logging coverage | Ensure controllers log at key points: validation failures, facade errors, export start/end, and unexpected exceptions. | `VulnerabilityController` and `EnvironmentViewController` usage of `ErrorLog`; logging hooks in `RiskProfileController` around PDF generation; any shared `LoggingService`. |
+| Validation behavior | Unit test validation helpers (`validateTrendReport`, `validateMergeReport`, `validateAdvanceReport`, `validateAssetManagementFilter`) with valid and invalid inputs. | Private helper methods in `VulnerabilityController.cs` and `EnvironmentViewController.cs`; `Validations` utility classes. |
+| DTO/ViewModel mapping | Verify mapping from `DataSet`/JSON to DTOs/ViewModels, and that column or property changes don’t break controllers. | Mapping code inside `VulnerabilityController` (DataTable to DTO), JSON deserialization in `RiskProfileController`, and any mapping utilities used by `MASController`. |
+| Export correctness | Integration tests that run full export paths (Excel/PDF) and validate content type, filename, and non-empty payload. | Export actions in `VulnerabilityController` (`ExportPitagoraReport`, `ExportAdvanceReport`, `ExportApplicationVulnerabilityReport`), PDF export in `RiskProfileController`, MAS export actions. |
+| Pagination and performance | Check that DataTables endpoints respect paging parameters and avoid loading unbounded datasets. | DataTables POST actions in `VulnerabilityController` and `EnvironmentViewController`; `DataTablesServerPagination` helper. |
+| Facade/repository integration | Integration tests that call facade methods from controllers with realistic filters and assert expected record counts and shapes. | `FlyingStarDataManager` usage in `VulnerabilityController`, `RiskProfileController`, `EnvironmentViewController`; MAS reporting services and `ReportingFacade` tests. |
+| Security and encryption | Verify controllers validate user permissions and correctly decrypt/encrypt query parameters for exports. | Encryption helpers in `RiskProfileController` (XOR decryption), route and area configuration in `ReportsAreaRegistration`, authorization logic in `BaseController`. |
+
+When you implement new reports, use existing controllers as templates. Keep responsibilities narrow, reuse shared services, and add tests that cover validation, mapping, and export behavior to maintain confidence as the Reports area grows.

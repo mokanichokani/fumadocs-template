@@ -1,0 +1,436 @@
+---
+title: "Settings Area Controllers — Administration & Configuration APIs"
+description: "Overview of the ASP.NET MVC Settings area controllers, their responsibilities, request flows, integrations, and operational considerations for administrative configuration features."
+---
+
+## Purpose
+
+Settings-area controllers under `Areas/Settings/Controllers` implement the administrative and configuration surface of the application. They expose ASP.NET MVC Views, PartialViews and JSON APIs for system configuration, user and role administration, asset and vendor management, risk masters, policy exceptions, projects and related master data.
+
+Each controller handles HTTP requests, runs input validation, coordinates with `FlyingStarDataManager` for business logic and persistence, and returns views, JSON, or file exports. Centralized routing, common base-controller behavior and shared validation/logging utilities keep the controllers consistent and easier to maintain.
+
+These endpoints matter because they govern who can access the system, which assets and vendors exist, how risks and exceptions are modeled, and how external tools such as LDAP, Nessus, Qualys and JIRA integrate into the platform.
+
+## Scope
+
+In scope:
+
+- Controllers under `Areas/Settings/Controllers` that implement admin/config features
+- Responsibilities and interaction patterns of:
+  - `AssetController`
+  - `AssesmentToolsController`
+  - `UserManagementController`
+  - `GeneralController`
+  - `Squad1SetupController`
+  - `RiskMasterController`
+  - `PolicyExceptionController`
+  - `PolicyExceptionMasterController`
+  - `ProjectController`
+  - `SecurityRolesController`
+  - Rules, Vendor management, Audit, CISA controllers
+- Usage of `FlyingStarDataManager` as the primary service/facade
+- High-level request handling, validation, logging, and error-handling flows
+- External integrations: LDAP, Nessus, Qualys, JIRA
+- Import/export flows and bulk operations in the Settings area
+
+Out of scope:
+
+- Detailed implementation of `FlyingStarDataManager` and repositories
+- Frontend JavaScript/DataTables implementation details
+- Non-Settings controllers and APIs in other areas
+- Deep schema documentation for every DTO/entity type
+- Deployment topologies and infrastructure beyond what affects controller behavior
+
+The goal is to enable maintainers and engineers to understand how Settings-area controllers behave, where to extend them, and which integrations and validations they rely on.
+
+## Quick Facts
+
+The Settings area uses the standard MVC area registration (`SettingsAreaRegistration`) with the route template `Settings/{controller}/{action}/{id}` and default action `Index`.
+
+| Controller | Responsibility | Primary Routes | Integration Points |
+| --- | --- | --- | --- |
+| `AssetController` | Asset/location/class/environment management, asset master exports, search/autocomplete | `Settings/Asset/Index`, `Settings/Asset/ProcessAssetManagement`, `Settings/Asset/ExportAssetMaster` | `FlyingStarDataManager`, ClosedXML, ConfigData, file I/O |
+| `AssesmentToolsController` | Assessment tools, scans, tool-asset mapping and synchronization | `Settings/AssesmentTools/CategoryComponentMapping`, `Settings/AssesmentTools/ScanAssesment` | `FlyingStarDataManager`, XML loading, `Validations` |
+| `UserManagementController` | Users, departments, hierarchy, vendors/employees, XLSX exports | `Settings/UserManagement/Index`, `Settings/UserManagement/Departments`, `Settings/UserManagement/ExportReportEmployee` | `FlyingStarDataManager`, ClosedXML, ASP.NET Identity, ConfigData |
+| `GeneralController` | Company and email settings, tags, prefixes, durations, templates | `Settings/General/Company`, `Settings/General/EmailConfig`, `Settings/General/ImageUpload` | `FlyingStarDataManager`, ConfigData cache, `Common.EncryptForDB` |
+| `Squad1SetupController` | Squad1 setup pages, masters, external tool tests, asset config | `Settings/Squad1Setup/Index`, tool test actions | `FlyingStarDataManager`, LDAP/Nessus/Qualys helpers, `Validations` |
+| `RiskMasterController` | Risk, domain and assessment masters, DataTables and exports | `Settings/RiskMaster/Index`, `Settings/RiskMaster/ExportRiskMaster` | `FlyingStarDataManager`, ClosedXML, `ConfigurationManager.AppSettings` |
+| `PolicyExceptionController` | Policy exception CRUD, historic views, evidence ZIP and Excel | `Settings/PolicyException/Index`, download/export actions | `FlyingStarDataManager`, ClosedXML, `System.IO.Compression`, SMSEmail |
+| `PolicyExceptionMasterController` | Policy exception master data (severity, questions, mitigations) | `Settings/PolicyExceptionMaster/SeverityMaster` and related | `FlyingStarDataManager`, `ValidateHeaderAntiForgeryToken` |
+| `ProjectController` | Projects, project types, approvals and JIRA integration | `Settings/Project/Index`, `Settings/Project/ProjectType` | `FlyingStarDataManager`, JIRA integration, `Validations` |
+| `SecurityRolesController` | Roles/user groups, approval hierarchies, user-module access | `Settings/SecurityRoles/UserGroup`, `Settings/SecurityRoles/UserModuleAccess` | `FlyingStarDataManager`, ConfigData, Cryptography |
+
+These controllers share patterns: they deserialize input (JSON or form), validate it, call the data manager, and then render views or push JSON responses back to the client.
+
+## Architecture Overview
+
+Settings controllers sit in the presentation layer. They accept HTTP requests, rely on MVC model binding, run validation, then delegate to `FlyingStarDataManager` which encapsulates business logic, repositories and integrations.
+
+External systems such as LDAP, Nessus, Qualys and JIRA sit behind dedicated helpers or manager calls, so controllers stay thin and mostly orchestrate flows.
+
+```mermaid
+flowchart TD
+  browser[Browser and client] --> routing[ASP.NET MVC routing]
+  routing --> controller[Settings Controller]
+  controller --> modelBinding[Model Binding]
+  modelBinding --> validation[Validation ModelState and helpers]
+  validation -->|valid| dataManager[FlyingStarDataManager]
+  validation -->|invalid| viewRendering[ViewRendering]
+  dataManager --> repository[Repository and DB layer]
+  dataManager --> ldap[LDAP integration]
+  dataManager --> nessus[Nessus integration]
+  dataManager --> qualys[Qualys integration]
+  dataManager --> jira[JIRA integration]
+  dataManager --> controller
+  controller --> viewRendering
+  controller --> jsonResult[JsonResult]
+```
+
+This layering keeps HTTP concerns and view composition in controllers, while persistence and external integration logic reside in services and helper components.
+
+## Controller Patterns & Shared Concerns
+
+Most Settings controllers subclass a shared base (for example `BaseController` or `SettingsBaseController`) that centralizes common behavior such as session access, authorization, logging helpers and sometimes anti-forgery enforcement.
+
+Controllers use `JsonConvert` for JSON (de)serialization, `Validations` helper methods for field-level checks, and `ErrorLog` for exception recording. They use attributes such as `HttpPost`, `Authorize` and `ValidateHeaderAntiForgeryToken` to secure state-changing endpoints.
+
+```mermaid
+classDiagram
+  class BaseController {
+    +UserInfo
+    +ErrorLog()
+    +JsonError()
+  }
+  class SettingsBaseController {
+    +OnActionExecuting()
+    +CommonViewBags()
+  }
+  class AssetController
+  class UserManagementController
+  class ProjectController
+  class SecurityRolesController
+
+  BaseController <|-- SettingsBaseController
+  SettingsBaseController <|-- AssetController
+  SettingsBaseController <|-- UserManagementController
+  SettingsBaseController <|-- ProjectController
+  SettingsBaseController <|-- SecurityRolesController
+```
+
+### Common attributes and utilities
+
+Controllers use a consistent set of attributes and helpers to control access, validate CSRF tokens and record errors.
+
+| Attribute/Utility | Purpose | Implemented As | Example Controllers |
+| --- | --- | --- | --- |
+| `Authorize` | Enforce authenticated/authorized access to admin routes | ASP.NET MVC attribute on controllers/actions | `UserManagementController`, `SecurityRolesController`, `ProjectController` |
+| `ValidateAntiForgeryToken` / `ValidateHeaderAntiForgeryToken` | Prevent CSRF on POST/JSON endpoints | MVC/Custom attribute on POST actions | `GeneralController`, `AssetController`, `PolicyExceptionMasterController` |
+| `ErrorLog.LogError` | Record exceptions with context | Static logging utility called in `catch` blocks | `AssetController`, `RiskMasterController`, `PolicyExceptionController` |
+| `Validations.ValidateText` and similar | Perform field-level required/format checks | Static helper class used in private validators | `Squad1SetupController`, `UserManagementController`, `CISAController`, Rules controller |
+| `ConfigData` | Access and refresh in-memory configuration (company, email, menus) | Static configuration/cache utility | `GeneralController`, `SecurityRolesController`, `PolicyExceptionController` |
+
+Centralizing these concerns keeps controllers consistent and reduces the chance of missing critical security or logging behavior on new endpoints.
+
+## Request Handling Flow
+
+All Settings controllers follow a similar request lifecycle: routing, model binding, validation, delegation to `FlyingStarDataManager`, then rendering a View/PartialView or returning a JSON/file result.
+
+```mermaid
+flowchart TD
+  routing[Routing Settings controller action] --> action[Controller action]
+  action --> modelBinding[Model binding]
+  modelBinding --> modelValidation[Model validation and helpers]
+  modelValidation -->|invalid| errorHandling[Error handling and ModelState]
+  modelValidation -->|valid| dataManager[FlyingStarDataManager]
+  dataManager --> businessRules[BusinessRules]
+  businessRules --> repository[Repository and DB]
+  businessRules --> dataManager
+  dataManager --> action
+  action --> viewRendering[View or PartialView]
+  action --> jsonResult[JsonResult or FileResult]
+  action --> errorHandling
+```
+
+Controllers usually include small private `validate*` methods that check DTOs and return aggregated error strings. When validation fails, actions either return a JSON error payload or re-render the same view/partial with `ModelState` errors.
+
+## Integrations & External Workflows
+
+Several Settings controllers trigger external workflows and integrations. Controllers do not talk to external systems directly; they rely on `FlyingStarDataManager` or dedicated helper classes (especially in `Squad1SetupController`, `ProjectController`, vendor and user-management flows).
+
+### LDAP synchronization
+
+LDAP synchronization typically runs from a Settings UI action that triggers a sync of users or groups from an enterprise directory.
+
+```mermaid
+sequenceDiagram
+  participant Controller as Settings Controller
+  participant Manager as FlyingStarDataManager
+  participant LDAP as LDAPClient
+  participant Parser as Parser
+  participant Repo as Repository
+
+  Controller->>Manager: Sync LDAP users/groups
+  Manager->>LDAP: Query LDAP
+  LDAP-->>Manager: Raw LDAP records
+  Manager->>Parser: Normalize/transform
+  Parser-->>Manager: DTO collection
+  Manager->>Repo: Upsert users/groups
+  Repo-->>Manager: Success/row counts
+  Manager-->>Controller: Result DTO/status
+  Controller-->>Controller: Build View/JSON response
+```
+
+### Vulnerability imports (Nessus/Qualys)
+
+Controllers such as `AssesmentToolsController` and `Squad1SetupController` accept uploads or trigger pulls from Nessus/Qualys for vulnerability assessments.
+
+```mermaid
+sequenceDiagram
+  participant Controller as Settings Controller
+  participant Manager as FlyingStarDataManager
+  participant Nessus as NessusIntegration
+  participant Qualys as QualysIntegration
+  participant Parser as Parser
+  participant Repo as Repository
+
+  Controller->>Manager: Start vulnerability import
+  Manager->>Nessus: Fetch/receive scan (optional)
+  Manager->>Qualys: Fetch/receive scan (optional)
+  Nessus-->>Manager: Scan data
+  Qualys-->>Manager: Scan data
+  Manager->>Parser: Parse and map findings
+  Parser-->>Manager: Vulnerability DTOs
+  Manager->>Repo: Persist findings and mappings
+  Repo-->>Manager: Persist result
+  Manager-->>Controller: Summary/status
+  Controller-->>Controller: Show import report/JSON
+```
+
+### JIRA integration
+
+`ProjectController` uses JIRA integration when users create or update projects and related tickets.
+
+```mermaid
+sequenceDiagram
+  participant Controller as ProjectController
+  participant Manager as FlyingStarDataManager
+  participant JIRA as JIRAIntegration
+  participant Repo as Repository
+
+  Controller->>Manager: Create/Update project with JIRA option
+  Manager->>JIRA: Create/Update JIRA issue
+  JIRA-->>Manager: Issue key/status
+  Manager->>Repo: Persist project + JIRA link
+  Repo-->>Manager: Success/ID
+  Manager-->>Controller: Project DTO with JIRA details
+  Controller-->>Controller: Return view/JSON with link
+```
+
+Integration endpoints rely on configuration keys and secrets from `ConfigurationManager.AppSettings` or `ConfigData`, and controllers treat integration failures as logged errors with user-facing messages.
+
+### Integration endpoints and configuration
+
+| Integration | Initiated By | Controller(s) | Config Keys / Secrets | Data Flow Direction |
+| --- | --- | --- | --- | --- |
+| LDAP | User sync from Settings UI | `Squad1SetupController`, `UserManagementController` | LDAP server/port/bind account in `AppSettings` | LDAP → app (users/groups) |
+| Nessus | Vulnerability scan import | `AssesmentToolsController`, `Squad1SetupController` | Nessus URL, credentials, scan IDs | Nessus → app (findings) |
+| Qualys | Vulnerability scan import | `AssesmentToolsController`, `Squad1SetupController` | Qualys API endpoint, credentials | Qualys → app (findings) |
+| JIRA | Project and ticket management | `ProjectController`, `PolicyExceptionController` (linking) | JIRA URL, project keys, credentials/token | App ↔ JIRA (issues) |
+
+Controllers remain responsible for gathering parameters, triggering the manager and reporting results to users, while integration details live in lower layers.
+
+## Endpoint Reference (Actions & Routes)
+
+The Settings area exposes many actions. The following table summarizes typical patterns and representative endpoints; refer to controller files for full signatures.
+
+| Controller | Action / Route | HTTP Verb | Request Model / Query Params | Response (View/JSON/Redirect) |
+| --- | --- | --- | --- | --- |
+| `AssetController` | `Settings/Asset/Index` | GET | Optional filters via query string | View with asset lists and filters |
+| `AssetController` | `Settings/Asset/ProcessAssetManagement` | POST | JSON payload deserialized to `AssetManagement` DTO(s) | `JsonResult` for DataTables/CRUD status |
+| `AssetController` | `Settings/Asset/ExportAssetMaster` | GET/POST | Filter parameters, DataTable filters | `FileResult` (Excel via ClosedXML) |
+| `UserManagementController` | `Settings/UserManagement/Departments` | GET | None | View/PartialView with departments list |
+| `UserManagementController` | `Settings/UserManagement/ProcessTeam` | POST | JSON `Team` DTO | `JsonResult` (success/errors) |
+| `UserManagementController` | `Settings/UserManagement/ExportReportEmployee` | GET/POST | Filter parameters | `FileResult` (XLSX) |
+| `GeneralController` | `Settings/General/Company` | GET/POST | `Company` model or JSON | View or `JsonResult` (validation and save result) |
+| `GeneralController` | `Settings/General/EmailConfig` | POST | `EmailConfig` DTO | `JsonResult` and `ConfigData` cache refresh |
+| `RiskMasterController` | `Settings/RiskMaster/Index` | GET | Optional query | View for risk/domain masters |
+| `RiskMasterController` | `Settings/RiskMaster/ExportRiskMaster` | GET/POST | Filter parameters | `FileResult` (Excel) |
+| `PolicyExceptionController` | `Settings/PolicyException/Index` | GET | Filter parameters | View with policy exception search and actions |
+| `PolicyExceptionController` | Evidence ZIP download | GET | Policy exception ID | `FileResult` (ZIP from in-memory stream) |
+| `ProjectController` | `Settings/Project/Index` | GET | None | View with projects list and forms |
+| `ProjectController` | `Settings/Project/ProjectType` | POST | `ProjectType` DTO | `JsonResult` (validation + save) |
+| `SecurityRolesController` | `Settings/SecurityRoles/UserGroup` | GET/POST | `UserGroup` DTO | View or `JsonResult` |
+| `SecurityRolesController` | `Settings/SecurityRoles/UpdateUserRoleBasedAccess` | POST | JSON mapping `UserRoleBasedAccess` | `JsonResult` |
+
+Controllers also expose numerous partial-view endpoints (for modal dialogs, tabs and inner grids), and JSON endpoints for autocomplete/search and DataTables server-side processing.
+
+## Data Models & View-Model Mapping
+
+Controllers operate with a mix of view-models, DTOs and persistence entities. They rely on JSON (via `JsonConvert`) or model binding to populate DTOs, then pass them to `FlyingStarDataManager` which interacts with repositories and database entities.
+
+```mermaid
+classDiagram
+  class ViewModel {
+    <<MVC View Model>>
+  }
+  class DTO {
+    <<Service DTO>>
+  }
+  class Entity {
+    <<DB Entity/Table>>
+  }
+  class Repository
+  class Mapper {
+    +Map(viewModel, dto)
+    +Map(dto, entity)
+  }
+
+  ViewModel --> DTO
+  DTO --> Entity
+  Entity --> Repository
+  Mapper .. ViewModel
+  Mapper .. DTO
+```
+
+Typical patterns:
+
+- Controllers receive JSON into DTO classes directly (e.g. `AssetManagement`, `Policy_Exception`, `Project`) and do minimal mapping.
+- `UserManagementController` and `AssetController` often receive collections of DTOs for bulk operations.
+- Mapping from DTO to entity usually happens in `FlyingStarDataManager` or repository layer, not in controllers.
+
+### Mapping responsibilities
+
+| ViewModel | DTO | Entity | Mapped By (Controller/Service/Mapper) |
+| --- | --- | --- | --- |
+| Asset grid/filter model | `AssetManagement` | Asset table/entity | Controller binds view-model, then passes DTO to service; service maps to entity |
+| User edit form model | `Employee` / `UserGroup` DTOs | User/Group entities | Controller binds form to DTO; service maps to entities |
+| Company settings view model | `Company` DTO | Company configuration entity | Controller binds to DTO; `GeneralController` calls service which maps and persists |
+| Policy exception edit model | `Policy_Exception` DTO | PolicyException entity and related tables | Controller deserializes JSON; manager maps DTO to multiple entities |
+| Risk masters forms | `RiskMasters_RIsk`, `RiskMasters_Domain` DTOs | Risk master tables | Controller passes DTO to data manager; mapping occurs in service/repository |
+
+Keeping mapping logic out of controllers keeps them focused on HTTP concerns and reduces duplication.
+
+## Validation, Error Handling & Logging
+
+Controllers use a combination of MVC model validation (`ModelState`) and procedural helper methods like `validateDepartment`, `validateProject`, `validateRiskMaster` or `validateVendor` to enforce business rules.
+
+When validation fails, actions aggregate error messages (often as HTML strings) and return them to the client in `JsonResult` payloads or as `ModelState` errors on views. Exceptions go through `try/catch` blocks with `ErrorLog.LogError` calls.
+
+```mermaid
+flowchart TD
+  controller[Controller Action] --> tryCatch[Try/Catch Block]
+  tryCatch --> validation[Custom validate* helpers]
+  validation -->|valid| callService[Call FlyingStarDataManager]
+  validation -->|invalid| userFeedback[Return validation errors]
+  callService --> logging[Optional: Log success/diagnostics]
+  callService --> userFeedback
+  tryCatch -->|exception| logging[ErrorLog.LogError]
+  logging --> telemetry[Telemetry/Logs]
+  logging --> userFeedback
+  userFeedback --> rollback[Rollback or compensation in service layer]
+```
+
+### Common error types and handling
+
+| Error Type | Typical Cause | Controller Response | Logged Context |
+| --- | --- | --- | --- |
+| Validation error | Missing/invalid field in DTO (e.g. blank project name, invalid duration) | Return JSON `{ success: false, message: errorHtml }` or re-render view with `ModelState` errors | DTO data, user info, validation key names |
+| Authorization/session error | Invalid session or insufficient role | Redirect to login or show access denied view | User identity, controller/action, route data |
+| Service/data error | Failure in `FlyingStarDataManager` or repository (e.g. DB error) | Catch exception, return generic error message or status flag | Exception message/stack, serialized request DTO, service method name |
+| Integration error | Failure contacting LDAP/Nessus/Qualys/JIRA | Log error, show integration-specific status to user | Integration type, endpoint, payload/ID, exception details |
+| File/IO error | Excel export, ZIP build, path access issues | Catch and return download error message | File path, filters used, export type |
+
+Consistent logging and error messages help operators investigate failures while keeping end-user messages clear and concise.
+
+## Security & Authorization
+
+Settings controllers handle sensitive operations (user and role management, configuration, policy exceptions), so they enforce multiple security controls at the attribute and code levels.
+
+| Control | Description | Implemented By (Attribute/Code) | Evidence (Controller / Config) |
+| --- | --- | --- | --- |
+| Authentication & role checks | Restrict access to Settings routes to authorized admins | `Authorize` attributes, base controller checks | `SecurityRolesController`, `UserManagementController` |
+| Anti-forgery protection | Protect state-changing actions from CSRF | `ValidateAntiForgeryToken`, `ValidateHeaderAntiForgeryToken` on POST/JSON actions | `GeneralController`, `AssetController`, `PolicyExceptionMasterController` |
+| Input sanitization | Trim and sanitize incoming strings; validate lengths and formats | `TrimmedString` extension, `Validations.ValidateText`, `HttpUtility.HtmlEncode` | `AssetController`, `RiskMasterController`, `CISAController` |
+| Sensitive data protection | Encrypt/decrypt passwords, tokens, and IDs | `Common.EncryptForDB`, `Cryptography.XORDecryption`, random password helpers | Vendor management, `SecurityRolesController`, LDAP/tool tests |
+| Config-driven access | Enable/disable features and menus via config and role menus | `ConfigData.jArrayRoleMenu`, app settings | `SecurityRolesController`, `GeneralController` |
+
+When adding new actions, apply the same attributes and helper patterns to maintain a consistent security posture.
+
+## Import/Export & Bulk Operations
+
+Several controllers implement bulk operations for large datasets such as assets, employees, risks and policy exceptions. They often use ClosedXML (`XLWorkbook`) and `MemoryStream` to generate Excel files in memory and return them as `FileResult`.
+
+Bulk imports use uploaded files or JSON arrays, run server-side validation, then delegate to background-like operations in `FlyingStarDataManager` or synchronous persistence routines.
+
+```mermaid
+sequenceDiagram
+  participant Controller as Settings Controller
+  participant Validator as Validator(helpers)
+  participant JobQueue as JobQueue/Manager
+  participant Worker as BackgroundWorker
+  participant Repo as Repository
+  participant Notifier as Notifier/SMSEmail
+
+  Controller->>Validator: Validate uploaded/import data
+  Validator-->>Controller: Validation result
+  alt valid
+    Controller->>JobQueue: Enqueue bulk import job
+    JobQueue->>Worker: Process job
+    Worker->>Repo: Persist records
+    Repo-->>Worker: Result summary
+    Worker->>Notifier: Send completion notification
+  else invalid
+    Controller-->>Controller: Return validation errors to user
+  end
+```
+
+### Import/export formats and controllers
+
+| Format | Controller(s) | Validation Step | Background/Sync | Failure Handling |
+| --- | --- | --- | --- | --- |
+| XLSX export (assets, employees, risks, exceptions) | `AssetController`, `UserManagementController`, `RiskMasterController`, `PolicyExceptionController` | Filters validated before data fetch | Synchronous export via ClosedXML | Catch exceptions, log and return error/empty file response |
+| CSV/Excel import (assessment tools, category mappings) | `AssesmentToolsController` | `validateCategoryMapping`, XML/CSV validation before save | Synchronous, may delegate heavy work to manager | Return error messages in JSON/partial; log parsing errors |
+| Bulk JSON operations (assets, users, vendors, rules) | `AssetController`, `UserManagementController`, Vendor, Rules controller | `validate*` helpers and `ModelState` | Synchronous, `FlyingStarDataManager` processes collections | Return JSON status with aggregated messages; log failures |
+
+Design bulk operations so that validations stay in controllers/helpers, while heavy lifting remains in the service/facade layer.
+
+## Testing & Maintenance Guidance
+
+Controllers in the Settings area contain orchestration and validation logic which benefits from unit tests and integration tests. Mock out `FlyingStarDataManager` and integration clients to test controller behavior without external side effects.
+
+When maintaining these controllers, keep helper methods small, reuse existing validators, and avoid embedding business rules that belong in the service layer.
+
+### Test and mock checklist
+
+| Test Type | Target | Mock/Stubbable Component | Notes |
+| --- | --- | --- | --- |
+| Unit test | Validation helpers (`validateDepartment`, `validateProject`, `validateRiskMaster`, etc.) | None (pure helper methods) | Assert that invalid inputs yield correct messages and valid inputs pass |
+| Unit test | Controller action branching on validation | `FlyingStarDataManager` via interface or wrapper | Simulate success/failure responses and assert View/JSON result contents |
+| Integration test | End-to-end Settings route (`Settings/Asset/Index`, `Settings/UserManagement/Index`) | Real `FlyingStarDataManager` against test DB | Validate routing, model binding, basic view rendering |
+| Integration test | Import/export flows | File system/streams, ClosedXML usage | Use in-memory files; assert correct MIME type and content headers |
+| Integration test | LDAP/Nessus/Qualys/JIRA workflows | Stub integration clients or use test endpoints | Verify that controllers handle integration errors and propagate user-friendly messages |
+
+For maintenance, review shared base-controller behavior before making broad changes, and ensure new actions follow existing security, logging and validation patterns.
+
+## File-level Summaries
+
+The following table maps each Settings controller file to its main responsibilities and noteworthy actions to support quick navigation and onboarding.
+
+| File / Controller | Primary Responsibility | Notable Actions | Related Services/Integrations |
+| --- | --- | --- | --- |
+| `AssetController.cs` / `AssetController` | Asset and related master data management, exports and searches | `Index`, `ProcessAssetLocation`, `ProcessAssetManagement`, `ExportAssetMaster`, `ProcessApplications` | `FlyingStarDataManager`, ClosedXML, ConfigData, `Validations`, `ErrorLog` |
+| `AssesmentToolsController.cs` / `AssesmentToolsController` | Assessment tools and scan configuration, category/component mapping | `CategoryComponentMapping`, `SaveCategoryMapping`, `ScanAssesment`, `ToolAssetSync`, `SaveToolAsset` | `FlyingStarDataManager`, XML loaders, `Validations`, `ErrorLog` |
+| `UserManagementController.cs` / `UserManagementController` | User, department, hierarchy and vendor/employee admin; exports | `Index`, `Departments`, `Heirarchy`, `FetchTeam`, `ProcessTeam`, `ExportReportEmployee` | `FlyingStarDataManager`, ClosedXML, ASP.NET Identity, `Validations`, `ErrorLog` |
+| `GeneralController.cs` / `GeneralController` | General/company/email settings, tags, prefixes, durations, templates | `Company`, `EmailConfig`, `ImageUpload`, `Tags`, duration/prefix actions | `FlyingStarDataManager`, ConfigData cache, `Common.EncryptForDB`, `Validations` |
+| `Squad1SetupController.cs` / `Squad1SetupController` | Squad1 setup UI, masters, tool tests, asset setup | Partial-view actions for location/department/designation/class/env, tool test actions, save Squad1 setup | `FlyingStarDataManager`, LDAP/Nessus/Qualys helpers, `Validations`, `SMSEmail`, `ErrorLog` |
+| `RiskMasterController.cs` / `RiskMasterController` | Risk/domain/assessment masters, DataTables endpoints, exports | `Index`, CRUD endpoints for risk/domain/assessment, `ExportRiskMaster` | `FlyingStarDataManager`, ClosedXML, `ConfigurationManager.AppSettings`, `Validations` |
+| `PolicyExceptionController.cs` / `PolicyExceptionController` | Policy exception lifecycle, history, evidence download/export | Main index/search, DataTables-style list actions, evidence ZIP download, Excel export | `FlyingStarDataManager`, ClosedXML, `System.IO.Compression`, ConfigData, SMSEmail, `ErrorLog` |
+| `PolicyExceptionMasterController.cs` / `PolicyExceptionMasterController` | Masters for policy exception severity, questions, mitigations, hardening parameters | `SeverityMaster`, `QuestionMaster`, `MitigationMaster`, `Hardening_Parameter_Master`, `Fetch*`/`Process*` actions | `FlyingStarDataManager`, `ValidateHeaderAntiForgeryToken`, `Validations` |
+| `ProjectController.cs` / `ProjectController` | Projects and project types, approvals, JIRA linkage | `Index`, `ProjectType`, approval actions, project CRUD POST endpoints | `FlyingStarDataManager`, JIRA integration, `Validations`, `ErrorLog` |
+| `SecurityRolesController.cs` / `SecurityRolesController` | Role/user-group management, module access, approval hierarchies | `UserGroup`, `UserModuleAccess`, `ProcessUserGroup`, `UpdateUserRoleBasedAccess`, `SaveApprovalHierarchy` | `FlyingStarDataManager`, ConfigData, Cryptography, `Validations`, `ErrorLog` |
+| Rules controller file | Rules configuration and reporting for assessments | `Index`, rules processing JSON endpoints, `FetchRulesDetails`, rule details/audit views | `FlyingStarDataManager`, `Validations`, `ErrorLog` |
+| Vendor management controller file | Vendor CRUD and security/third-party vendor setup | Security/third party vendor views, fetch/save vendor actions | `FlyingStarDataManager`, `Common` password helpers, Cryptography, SMSEmail, `Validations` |
+| `AuditController.cs` / `AuditController` | Audit/assessment list UI and processing | `Index`, `AssessmentList` GET/POST, processing actions | `FlyingStarDataManager`, `Validations`, `ErrorLog` |
+| `CISAController.cs` / `CISAController` | CISA-related data management and views | Main CISA view, JSON processing and save actions | `FlyingStarDataManager`, `Validations`, `ErrorLog` |
+
+Use these mappings, together with the architectural and pattern sections above, to locate the right controller when adding features or debugging behavior in the Settings area.

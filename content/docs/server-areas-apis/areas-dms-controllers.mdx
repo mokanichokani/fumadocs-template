@@ -1,0 +1,477 @@
+---
+title: "Document Management (DMS) — Controllers & APIs (DocumentsController)"
+description: "Technical reference and design guide for the DMS `DocumentsController`: endpoints, flows, DTOs, PDF export/encryption, and integrations with managers and utilities."
+---
+
+## Purpose
+
+`DocumentsController` in `Areas/DMS/Controllers/DocumentsController.cs` exposes the HTTP surface for document and template management in the DMS area. It handles listing, fetching, creating, updating, deleting, searching, and exporting document content as encrypted PDFs.
+
+This page explains what the controller does, how it interacts with `FlyingDataManager_DMS` and utilities, and how requests flow through validation, mapping, and response generation. Engineers can use it to understand, maintain, and extend the controller without diving directly into the full source.
+
+## Scope
+
+This documentation focuses on the controller as part of the ASP.NET MVC presentation layer and its immediate integrations.
+
+**In scope:**
+
+- Responsibilities of `DocumentsController`
+- Public action methods and their HTTP behavior
+- Interaction with `FlyingDataManager_DMS`
+- Use of DTOs and view-models for JSON binding and responses
+- HTML-to-PDF export and encryption behavior
+- Integration with `SMSEmail`, `ErrorLog`, `ConfigData`, file system APIs
+- Validation, authorization checks, and high-level error handling
+- DMS area routing (`DMSAreaRegistration`) and route patterns
+
+**Out of scope:**
+
+- Internal implementation of `FlyingDataManager_DMS` and data repositories
+- Detailed SMTP server configuration and network-level email behavior
+- Under-the-hood implementation of `iTextSharp` and PDF internals
+- Global exception filters and cross-area routing not specific to DMS
+- Front-end JavaScript and UI markup outside `DocumentsController`
+
+The goal is to explain how the controller behaves and integrates, not to document every downstream service or infrastructure component.
+
+## Quick Facts
+
+`DocumentsController` sits at the edge of the DMS area and coordinates several utilities and services. The table below gives a quick operational summary.
+
+| Fact | Value |
+| --- | --- |
+| Area | `DMS` |
+| Namespace | `TKGRC.Areas.DMS.Controllers` |
+| Primary file | `Areas/DMS/Controllers/DocumentsController.cs` |
+| Base type | `System.Web.Mvc.Controller` |
+| Main responsibilities | Manage documents and templates; list, fetch, create/update, delete, search, export HTML to encrypted PDF; email or save PDFs |
+| Primary collaborators | `FlyingDataManager_DMS`, `SMSEmail`, `ErrorLog`, `ConfigData`, `Validations` |
+| Key libraries | ASP.NET MVC, `iTextSharp`, `Newtonsoft.Json`, `System.Net.Mail`, `System.Data` |
+| Return types | `ActionResult`, `JsonResult`, `FileResult` (PDF streams) |
+| Auth model | Standard ASP.NET MVC auth filters plus in-method authorization checks |
+| Routing | `DMS/{controller}/{action}/{id}` (area route), plus conventional action names |
+
+These facts give a fast orientation before diving into the details of each action and integration.
+
+## Controller Overview
+
+`DocumentsController` implements the MVC controller pattern for document management endpoints. It stays relatively thin and delegates core business operations to `FlyingDataManager_DMS` and several helper utilities.
+
+Key responsibilities:
+
+- Accept HTTP requests for document and template actions
+- Validate incoming parameters and JSON payloads
+- Map payloads into DTOs and view-models
+- Delegate work to `FlyingDataManager_DMS`
+- Generate HTML-to-PDF output, apply encryption, and return files
+- Trigger side effects such as saving PDFs to disk or emailing them
+- Log errors and relevant context using `ErrorLog`
+
+Primary collaborators:
+
+- `FlyingDataManager_DMS` for document/template CRUD and search
+- `Validations` helper and private `validateDocument` method for sanity checks
+- `ConfigData` for paths and configuration values
+- `SMSEmail` and `System.Net.Mail` for email delivery
+- `iTextSharp` (XMLWorker, `PdfReader`, `PdfEncryptor`) for PDF generation and encryption
+- `System.Text.RegularExpressions` for base64 image extraction
+
+### Class diagram (conceptual)
+
+```mermaid
+classDiagram
+    class DocumentsController {
+      +Index()
+      +FetchDocuments(...)
+      +ProcessDocument(...)
+      +ProcessTemplates(...)
+      +GetTemplates(...)
+      +GetParentFolders(...)
+      +ExportHtmlToPdf(...)
+      +SendPdf(...)
+    }
+
+    class DocumentDto
+    class TemplateDto
+    class SearchParams
+    class ExportOptions
+
+    class FlyingDataManager_DMS
+    class EmailUtility
+    class Logging
+
+    DocumentsController --> DocumentDto
+    DocumentsController --> TemplateDto
+    DocumentsController --> SearchParams
+    DocumentsController --> ExportOptions
+    DocumentsController --> FlyingDataManager_DMS
+    DocumentsController --> EmailUtility
+    DocumentsController --> Logging
+```
+
+### Top-level actions
+
+The controller exposes multiple actions that cover document lifecycle and export workflows.
+
+| Action (example) | Route (within DMS area) | HTTP Verb | Purpose |
+| --- | --- | --- | --- |
+| `Index` | `DMS/Documents/Index` | `GET` | Render main DMS documents view or landing page |
+| `FetchDocuments` | `DMS/Documents/FetchDocuments` | `POST` (or `GET` when query-based) | Retrieve documents list, often paged or filtered |
+| `ProcessDocument` | `DMS/Documents/ProcessDocument` | `POST` | Create or update a document based on JSON payload |
+| `ProcessTemplates` | `DMS/Documents/ProcessTemplates` | `POST` | Create or update templates via JSON payload |
+| `GetTemplates` | `DMS/Documents/GetTemplates` | `POST`/`GET` | Retrieve templates for document generation |
+| `GetParentFolders` | `DMS/Documents/GetParentFolders` | `POST`/`GET` | Retrieve folder tree or parent folder metadata |
+| `ExportHtmlToPdf` | `DMS/Documents/ExportHtmlToPdf` | `POST` | Convert HTML to encrypted PDF and return/save/email |
+| `SendPdf` | `DMS/Documents/SendPdf` | `POST` | Send generated PDF via email (attachment) |
+| `SearchEmployees` (example lookup) | `DMS/Documents/SearchEmployees` | `GET`/`POST` | Perform auxiliary search (e.g., employee lookup) |
+
+The exact action set depends on the current code, but these represent the common categories that appear in the controller.
+
+## Endpoints & Actions
+
+`DocumentsController` exposes endpoints that follow the DMS area routing conventions. Each endpoint validates input, maps payloads to models, and orchestrates downstream calls before shaping HTTP responses.
+
+### Request handling flow
+
+```mermaid
+flowchart TD
+    client[Client] --> ctrl[DocumentsController]
+    ctrl --> validate[Validation]
+    validate -->|valid| map[DTO Mapping]
+    validate -->|invalid| error[Return HTTP Error]
+    map --> manager[FlyingDataManager_DMS]
+    manager --> dbResult[Data / Status]
+    dbResult --> sideEffects{Needs file/email?}
+    sideEffects -->|yes| fs[FileSystem]
+    sideEffects -->|yes| email[EmailUtility]
+    sideEffects -->|no| response[HTTP Response]
+    fs --> response
+    email --> response
+```
+
+The controller keeps authorization and validation close to the entry point, then delegates to `FlyingDataManager_DMS` for domain work.
+
+### Endpoint reference
+
+This table summarizes typical endpoint behavior. Use it as a guide when adding or modifying actions.
+
+| Route (DMS area) | HTTP Verb | Parameters (shape) | Response | Auth Required |
+| --- | --- | --- | --- | --- |
+| `DMS/Documents/Index` | `GET` | Query string (filters, optional) | `ViewResult` with documents UI | Yes (standard auth) |
+| `DMS/Documents/FetchDocuments` | `POST` | JSON `SearchParams`, paging and filter fields | `JsonResult` with documents list (often DataTable-like) | Yes |
+| `DMS/Documents/ProcessDocument` | `POST` | JSON `DocumentDto`; may include HTML body and metadata | `JsonResult` with success flag and IDs | Yes, plus per-document authorization checks |
+| `DMS/Documents/ProcessTemplates` | `POST` | JSON `TemplateDto` payload | `JsonResult` with template operation result | Yes |
+| `DMS/Documents/GetTemplates` | `POST`/`GET` | JSON or query `SearchParams` | `JsonResult` with template collection | Yes |
+| `DMS/Documents/GetParentFolders` | `POST`/`GET` | Folder context, maybe ID/path | `JsonResult` with folder tree data | Yes |
+| `DMS/Documents/ExportHtmlToPdf` | `POST` | JSON `ExportOptions` + HTML content; includes save/email flags | `FileResult` for PDF, plus optional side effects (save/email) | Yes, including permission to export |
+| `DMS/Documents/SendPdf` | `POST` | Document ID or file path + email details | `JsonResult` with send status | Yes, including permission to email |
+| `DMS/Documents/SearchEmployees` | `POST`/`GET` | Search string and paging | `JsonResult` with matching employees | Yes |
+
+When adding new endpoints, follow consistent patterns for verbs, JSON shapes, and auth checks.
+
+## Request & Response Models
+
+The controller relies on a small set of DTO and view-model types to decouple HTTP payloads from internal service models. This helps maintain clear contracts and reduces coupling to view or database schemas.
+
+### Model relationships
+
+```mermaid
+classDiagram
+    class DocumentDto {
+      +int DocumentId
+      +string Title
+      +string HtmlBody
+      +string FolderId
+      +bool IsActive
+    }
+
+    class TemplateDto {
+      +int TemplateId
+      +string Name
+      +string HtmlContent
+    }
+
+    class SearchParams {
+      +string Query
+      +int Page
+      +int PageSize
+      +string SortBy
+    }
+
+    class ExportOptions {
+      +int DocumentId
+      +string Html
+      +bool SaveToFile
+      +bool SendEmail
+      +string Password
+    }
+
+    class ResponseWrapper {
+      +bool Success
+      +string Message
+      +object Data
+    }
+
+    DocumentsController --> DocumentDto
+    DocumentsController --> TemplateDto
+    DocumentsController --> SearchParams
+    DocumentsController --> ExportOptions
+    DocumentsController --> ResponseWrapper
+```
+
+These types represent the conceptual structure the controller expects, even if property names differ slightly in the actual code.
+
+### Model reference
+
+| Model | Primary Fields (examples) | Used By (actions) |
+| --- | --- | --- |
+| `DocumentDto` | `DocumentId`, `Title`, `HtmlBody`, `FolderId`, `IsActive`, audit fields | `ProcessDocument`, `FetchDocuments`, export-related actions |
+| `TemplateDto` | `TemplateId`, `Name`, `HtmlContent`, `Category`, `IsActive` | `ProcessTemplates`, `GetTemplates` |
+| `SearchParams` | `Query`, `Page`, `PageSize`, `SortBy`, filter-specific fields | `FetchDocuments`, `GetTemplates`, `SearchEmployees` |
+| `ExportOptions` | `DocumentId`, `Html`, `SaveToFile`, `SendEmail`, `Password`, `OutputFileName` | `ExportHtmlToPdf`, `SendPdf` |
+| Response wrappers (e.g., anonymous or `ResponseWrapper`) | `Success`, `Message`, `Data` | Most JSON-returning actions (`ProcessDocument`, searches, lookups) |
+
+The controller typically uses `Newtonsoft.Json` to deserialize incoming JSON bodies into these models and then passes them to `FlyingDataManager_DMS`.
+
+## Data & Control Flow (Common operations)
+
+Common controller actions follow similar patterns: validate input, map to DTOs, invoke `FlyingDataManager_DMS`, handle side effects, and return a view, JSON, or file result. Understanding these flows helps you keep new features consistent.
+
+### Create / update / export flow
+
+```mermaid
+flowchart TD
+    client[Client] --> ctrl[DocumentsController]
+    ctrl --> validate[Validation + validateDocument]
+    validate -->|invalid| error[Return 400/422 JSON]
+    validate -->|valid| dto[Map to DTOs]
+    dto --> manager[FlyingDataManager_DMS]
+    manager --> db[Persist / Update]
+    db --> postCheck{Export / Email requested?}
+    postCheck -->|no| jsonOk[Return success JSON]
+    postCheck -->|export| export[HTML->PDF via iTextSharp]
+    export --> fileOps[Save to FileSystem?]
+    fileOps --> emailCheck{Send email?}
+    emailCheck -->|yes| email[SMSEmail]
+    emailCheck -->|no| done[Return FileResult]
+    email --> done
+```
+
+The controller ensures validation before hitting the manager or PDF pipeline and centralizes error reporting for downstream failures.
+
+### Search / list flow (sequence)
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Controller as DocumentsController
+    participant Manager as FlyingDataManager_DMS
+    participant Db as Database
+
+    Client->>Controller: POST /DMS/Documents/FetchDocuments (SearchParams)
+    Controller->>Controller: Validate SearchParams
+    Controller->>Manager: FetchDocuments(SearchParams)
+    Manager->>Db: Query documents with paging
+    Db-->>Manager: Result set (DataTable)
+    Manager-->>Controller: DataTable / DTO list
+    Controller->>Controller: Convert DataTable to JSON/XML if needed
+    Controller-->>Client: JsonResult (paged list)
+```
+
+Search and list operations remain thin in the controller, with most logic living in `FlyingDataManager_DMS` and database procedures.
+
+## PDF Export & Encryption (HTML -> Encrypted PDF)
+
+The controller contains a focused HTML-to-PDF pipeline that converts HTML content (including base64 images) into an encrypted PDF using `iTextSharp`. It may also save the file and/or email it through `SMSEmail`.
+
+### Export sequence
+
+```mermaid
+sequenceDiagram
+    participant Controller as DocumentsController
+    participant Regex as RegexImageExtractor
+    participant IText as iTextSharp
+    participant Encryptor as PdfEncryptor
+    participant FS as FileSystem
+    participant Email as EmailUtility
+
+    Controller->>Controller: Receive ExportOptions + HTML
+    Controller->>Regex: Extract base64 images and replace with file refs
+    Regex-->>Controller: Clean HTML + image files
+    Controller->>IText: Generate PDF from HTML (XMLWorkerHelper)
+    IText-->>Controller: Raw PDF bytes
+    Controller->>Encryptor: Apply encryption (passwords/permissions)
+    Encryptor-->>Controller: Encrypted PDF bytes
+    Controller->>FS: Save PDF (if SaveToFile)
+    Controller->>Email: Send PDF via SMTP (if SendEmail)
+    Email-->>Controller: Send status
+    Controller-->>Client: FileResult or JsonResult
+```
+
+The controller coordinates extraction, generation, encryption, and side effects while maintaining clear separation between each step.
+
+### Export pipeline steps and configuration
+
+| Step | Tool/Library | Config Keys / Considerations |
+| --- | --- | --- |
+| Extract base64 images from HTML | `System.Text.RegularExpressions` (`Regex`) | Image temp path from `ConfigData` (e.g., `PdfImageTempPath`) |
+| Convert HTML to PDF | `iTextSharp.text`, `iTextSharp.tool.xml.XMLWorkerHelper` | PDF page size, fonts path, default encoding; `ConfigData` for template paths |
+| Encrypt PDF | `iTextSharp.text.pdf.PdfReader`, `PdfEncryptor` | Encryption password, user/owner permissions, `ConfigData` keys such as `PdfPassword` or role-based settings |
+| Save PDF to disk | `System.IO.File`, `Directory` | Output directory from `ConfigData` (e.g., `PdfOutputPath`), access rights, file naming conventions |
+| Email PDF attachment | `SMSEmail` wrapper over `System.Net.Mail` | SMTP configuration (host, port, credentials) usually loaded from `web.config`/`ConfigData`; from/to addresses and subject templates |
+
+The controller logs failures in any of these steps with `ErrorLog` and returns a suitable HTTP or JSON error to callers.
+
+## Validation, Authorization & Error Handling
+
+`DocumentsController` protects downstream services by validating input early, enforcing authorization, and handling errors consistently. This keeps the controller robust and predictable for callers.
+
+### Validation and authorization flow
+
+```mermaid
+flowchart TD
+    client[Client] --> ctrl[DocumentsController]
+    ctrl --> validate[Validations + validateDocument]
+    validate -->|fail| logErr[Logging.ErrorLog]
+    logErr --> errorResp[Return 400/401/403]
+    validate -->|pass| auth[Authorization checks]
+    auth -->|denied| logAuth[Logging.ErrorLog]
+    logAuth --> authErr[Return 401/403]
+    auth -->|granted| proceed[Call manager / export]
+```
+
+The controller often pairs input validation with per-document or per-template authorization checks before invoking `FlyingDataManager_DMS`.
+
+### Common failure modes and responses
+
+| Condition | Action (controller behavior) | HTTP Status |
+| --- | --- | --- |
+| Missing or malformed JSON body | Log validation error; return JSON with error message | `400 Bad Request` |
+| Required fields missing for `ProcessDocument` | Use `validateDocument`; return validation messages | `400 Bad Request` or `422 Unprocessable Entity` (depending on implementation) |
+| User not authenticated | Rely on MVC auth filters; redirect to login or return unauthorized JSON | `401 Unauthorized` |
+| User lacks permission for document | Log authorization failure; return access denied message | `403 Forbidden` |
+| Document not found during fetch/update | Log context; return not-found message | `404 Not Found` |
+| PDF generation failure (`iTextSharp` exception) | Log details including doc ID; return generic export failure | `500 Internal Server Error` |
+| Email sending failure (`SMSEmail`/SMTP) | Log email parameters and error; return JSON with send failure | `500 Internal Server Error` (or `200` with `Success=false` flag) |
+
+When adding new actions, reuse existing validation helpers and logging patterns to keep behavior consistent.
+
+## Integration Points & Utilities
+
+`DocumentsController` depends heavily on manager and utility classes. Understanding these integration points helps you avoid leaking infrastructure concerns into the controller and vice versa.
+
+### Integration sequence example
+
+```mermaid
+sequenceDiagram
+    participant Controller as DocumentsController
+    participant Manager as FlyingDataManager_DMS
+    participant FS as FileSystem
+    participant Email as EmailUtility
+    participant Log as Logging
+
+    Controller->>Manager: ProcessDocument(DocumentDto)
+    Manager-->>Controller: Result (success/failed)
+    alt Success and requires export
+        Controller->>FS: Save PDF
+        FS-->>Controller: File path
+        Controller->>Email: Send email with PDF
+        Email-->>Controller: Send status
+    else Failure
+        Controller->>Log: Log error + context
+    end
+```
+
+The controller orchestrates these calls but does not implement storage, SMTP, or business rules itself.
+
+### Integration matrix
+
+| Component | Interface/Method Called (examples) | Responsibility |
+| --- | --- | --- |
+| `FlyingDataManager_DMS` | `ProcessDocument`, `ProcessTemplates`, `GetTemplates`, `GetParentFolders`, `FetchDocuments`, lookup methods | Execute document/template CRUD operations, searches, and lookups against database or services |
+| `SMSEmail` / Email utility | `SendMail` or equivalent wrapper | Send emails with PDF attachments or notification messages |
+| File system (`System.IO`) | `File.WriteAllBytes`, `Directory.CreateDirectory`, path combination helpers | Persist exported PDFs and referenced image files to disk |
+| `ConfigData` | `GetConfigValue` (keys like paths, SMTP, passwords) | Centralize configuration of paths, passwords, feature flags, and connection data |
+| `Validations` helper | Methods for field-level validation, string checks, numeric checks | Enforce format and required field rules before calling services |
+| `ErrorLog` or logging wrapper | `WriteError` or similar method | Record exceptions, failed operations, and key context like user, document ID, and route |
+
+Try to invoke utilities through narrow interfaces and avoid spreading configuration logic across the controller.
+
+## Routes & Area Registration
+
+The DMS area registration defines how ASP.NET MVC routes map to `DocumentsController` and other controllers under `TKGRC.Areas.DMS`. This wiring determines how URLs reach the controller.
+
+### DMS area routing
+
+The `DMSAreaRegistration` class configures the route pattern:
+
+- Area name: `"DMS"`
+- Route template: `"DMS/{controller}/{action}/{id}"`
+- Defaults: `{ controller = "Documents", action = "Index", id = UrlParameter.Optional }`
+
+### Route patterns and mappings
+
+| Route Pattern | Controller Action | Notes |
+| --- | --- | --- |
+| `DMS/Documents` | `DocumentsController.Index` (default) | Landing page for document management UI |
+| `DMS/Documents/Index` | `DocumentsController.Index` | Explicit route to index action |
+| `DMS/Documents/FetchDocuments` | `DocumentsController.FetchDocuments` | API endpoint for listing documents, usually JSON |
+| `DMS/Documents/ProcessDocument` | `DocumentsController.ProcessDocument` | Create/update document endpoint |
+| `DMS/Documents/ProcessTemplates` | `DocumentsController.ProcessTemplates` | Template CRUD endpoint |
+| `DMS/Documents/GetTemplates` | `DocumentsController.GetTemplates` | Template retrieval endpoint |
+| `DMS/Documents/GetParentFolders` | `DocumentsController.GetParentFolders` | Folder tree retrieval endpoint |
+| `DMS/Documents/ExportHtmlToPdf` | `DocumentsController.ExportHtmlToPdf` | HTML-to-PDF export endpoint |
+| `DMS/Documents/SendPdf` | `DocumentsController.SendPdf` | Email PDF endpoint |
+
+Use these patterns when integrating front-end code or external systems with the DMS APIs.
+
+## Observability & Logging Guidance
+
+Good logging makes DMS operations diagnosable in production. `DocumentsController` uses `ErrorLog` and similar utilities; you should follow consistent patterns for new code.
+
+### Suggested log events
+
+| Event | Log Level | Context / Fields |
+| --- | --- | --- |
+| Document fetch request | `Info` | User ID, route, search parameters (`Query`, `Page`, `PageSize`) |
+| Document create/update success | `Info` | User ID, `DocumentId`, action type (create/update), timings |
+| Validation failure | `Warn` | User ID, route, field errors, raw payload size (not sensitive content) |
+| Authorization failure | `Warn` | User ID, `DocumentId` or resource, requested action |
+| PDF export start | `Info` | User ID, `DocumentId`, export options (save/email flags) |
+| PDF export failure | `Error` | User ID, `DocumentId`, exception details, output path if relevant |
+| Email send failure | `Error` | User ID, recipient addresses, subject, exception details |
+| Unhandled exception in action | `Error` or `Fatal` | Route data, correlation ID, stack trace |
+
+Include correlation identifiers (request ID, document ID, template ID) so you can trace a single operation across logs from controller, manager, and utilities.
+
+## Extension & Maintenance Notes
+
+`DocumentsController` follows a thin-controller, service-oriented style. Maintain this structure when adding new behavior so the controller remains simple and testable.
+
+Recommended practices:
+
+- Keep heavy logic in `FlyingDataManager_DMS` or a dedicated service, not in controller methods
+- Create new DTOs or view-models when adding endpoints instead of reusing unrelated models
+- Reuse `validateDocument` or create similar private helpers for new validation rules
+- Use consistent JSON response structure (`Success`, `Message`, `Data`) for new APIs
+- Call `ErrorLog` for any unexpected exceptions and include document/template identifiers
+- Add unit tests for controller actions using mocks or fakes for `FlyingDataManager_DMS` and utilities
+- Respect existing route and verb conventions (e.g., `POST` for mutating operations)
+
+When introducing a new integration (e.g., another external system), wrap it in a utility or service class and call that from the controller instead of inlining SDK calls.
+
+## Troubleshooting & Common Issues
+
+Several failure scenarios recur in DMS operations, especially around PDF generation, email delivery, and file system access. The table below summarizes common issues and how to address them.
+
+| Problem | Likely Cause | Remedy |
+| --- | --- | --- |
+| PDF generation fails with `iTextSharp` exception | Invalid or unsupported HTML, missing fonts, or corrupt base64 images | Simplify HTML, ensure required fonts exist, validate and clean base64 images before export |
+| Images missing in generated PDFs | Regex fails to extract or rewrite base64 images, or image files not saved to path `ConfigData` expects | Verify regex pattern, check image temp path configuration, ensure write permissions and correct URL mapping |
+| Encrypted PDF cannot open with provided password | Wrong encryption settings or mismatch between password sent to client and password used in `PdfEncryptor` | Check `ConfigData` for password configuration, align UI and server-side password values, log encryption parameters (not passwords) for debugging |
+| Email with PDF does not arrive | SMTP configuration error, blocked port, invalid recipient address, or attachment too large | Verify SMTP settings in `web.config`/`ConfigData`, confirm network access, validate email addresses, and log send attempts and failures |
+| Access denied when exporting document | User lacks required permission for that document or folder | Review authorization checks in `DocumentsController` and related filters, update role/permission mapping |
+| File write exceptions when saving PDFs | Output directory missing or application pool lacks write permission | Ensure directory exists (create if needed), grant appropriate file system permissions, validate path from `ConfigData` |
+| JSON deserialization errors on `ProcessDocument` | Mismatched JSON shape or property names vs. `DocumentDto` | Update client payload to match DTO structure, or adjust DTO/binding attributes; log raw payload length for context |
+
+Use controller logs and correlation IDs to link these symptoms to specific requests, then trace into `FlyingDataManager_DMS`, file system, email, or PDF utilities as needed.

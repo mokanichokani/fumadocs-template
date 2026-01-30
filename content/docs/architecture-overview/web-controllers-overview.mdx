@@ -1,0 +1,307 @@
+---
+title: "Web Controllers Layer (MVC Presentation)"
+description: "Overview of the ASP.NET MVC Controllers layer: responsibilities, request flows, and guidance for contributors working on presentation/controllers and Excel upload paths."
+---
+
+## Purpose
+
+The web Controllers layer hosts the primary HTTP entry points for the application. Controllers translate incoming ASP.NET MVC requests into calls to internal services and helpers, then compose views or JSON responses.
+
+Controllers stay intentionally thin. They handle request parsing, validation, orchestration, session/auth flows, and I/O like Excel parsing or ADO.NET calls, while delegating business and data logic to `FlyingStarDataManager` and related helpers.
+
+This page matters because most user-visible behavior starts here: home dashboards, login and MFA, welcome/setup flows, bulk Excel upload, infra/appsec dashboards, and support/error pages all route through these controllers.
+
+## Scope
+
+In scope:
+
+- ASP.NET MVC controllers in `Controllers/`:
+  - `BaseController.cs`
+  - `HomeController`
+  - `LoginController`
+  - `WelcomeController.cs`
+  - `InfrahomeController`
+  - `AppsechomeController`
+  - `BulkUploadController`
+  - `SupportController`
+  - `SetupController`
+  - `ErrorController`
+  - `InitController`
+- Presentation concerns for these controllers:
+  - HTTP routing and action methods
+  - Request parsing and input validation
+  - Session, auth, and pre-action hooks (`OnActionExecuting`)
+  - File and Excel handling (ClosedXML, ADO.NET `DataTable`)
+  - JSON and view/partial rendering
+  - Coordination with `FlyingStarDataManager` and helpers
+
+Out of scope:
+
+- Detailed business rules and database schema
+- Internal implementation of `FlyingStarDataManager` or repositories
+- Non-MVC pipeline components (e.g., OWIN startup, HTTP modules/handlers) beyond how controllers use them
+- Detailed front-end JavaScript, CSS, or Razor view layout
+- Third-party MFA, mail, or SMS provider internals
+
+The scope focuses on how controllers behave as the presentation boundary and how contributors should extend them safely.
+
+## Quick Facts
+
+The table below gives a fast overview of the Controllers layer and its key traits.
+
+| Fact | Details |
+| --- | --- |
+| Primary role | Presentation and orchestration for HTTP requests in the MVC layer |
+| Core base class | `Controllers/BaseController.cs` (common JSON, pre-action checks, helpers) |
+| Key services used | `FlyingStarDataManager`, `FlyingSession`, `ConfigData`, `ErrorLog`, `Validations` |
+| Major feature controllers | `HomeController`, `LoginController`, `WelcomeController`, `InfrahomeController`, `AppsechomeController`, `BulkUploadController`, `SupportController`, `SetupController`, `ErrorController`, `InitController` |
+| Dominant patterns | MVC Controller/Action, DTO/ViewModel, facade-style data manager, template-method via `OnActionExecuting` |
+| I/O focus | Excel via ClosedXML, ADO.NET `DataSet`/`DataTable`, file uploads/downloads, JSON serialization |
+| Error handling | Per-action `try/catch` with `ErrorLog.LogError`, support/error views via `SupportController` and `ErrorController` |
+| Cross-cutting concerns | Session and auth checks, antiforgery attributes, JSON formatting, basic RBAC lookup in `BaseController` |
+
+These facts help orient new contributors before they dive into individual controller files.
+
+## Responsibilities & Design Patterns
+
+Controllers in this layer act as thin coordinators. They connect HTTP requests to services, helpers, and DTOs while avoiding embedded business rules.
+
+Core responsibilities:
+
+- **HTTP entry points**
+  - Define routes and actions for login, welcome/setup, dashboards, uploads, support, and error pages.
+  - Accept query strings, form posts, and JSON bodies.
+- **Request parsing & validation**
+  - Use model binding for simple types and DTOs.
+  - Call validators like `validateDashboardFilter`, `validateInfracDashboardFilter`, `validateAppsecDashboardFilter`, `validateAssets`, and `validateToolManager`.
+  - Use `Validations` utility and custom helpers to normalize inputs.
+- **Orchestration & delegation**
+  - Delegate business/data work to `FlyingStarDataManager` and other helpers.
+  - Use `FlyingSession` and `ConfigData` for context and configuration.
+  - Compose `JsonResult`, `ViewResult`, and `PartialViewResult` from service responses.
+- **I/O and formatting**
+  - Parse Excel files using ClosedXML and OpenXML (`BulkUploadController`, `BaseController` upload helpers, infra/appsec exports).
+  - Work with ADO.NET `DataSet`/`DataTable` and convert to JSON.
+  - Stream exported Excel files and file downloads.
+- **Cross-cutting hooks**
+  - Centralize pre-action logic in `BaseController.OnActionExecuting` (session, rights, audit, common checks).
+  - Override `Json` to standardize JSON serialization.
+
+Observed design patterns:
+
+- **MVC Controller/Action** for HTTP endpoints.
+- **DTO/ViewModel** to move structured data between controllers, views, and services.
+- **Facade/service** via `FlyingStarDataManager` as a central data and business access point.
+- **Template Method** via `OnActionExecuting` in `BaseController`.
+- **Configuration-driven branching** in controllers like `LoginController` for MFA and authentication strategies.
+
+These patterns keep controllers focused on HTTP and orchestration, while the data manager and helpers encapsulate detailed logic.
+
+```mermaid
+classDiagram
+    class BaseController {
+      +OnActionExecuting()
+      +Json()
+      +UploadFiles()
+      +GetUserRights()
+    }
+    class HomeController
+    class LoginController
+    class WelcomeController
+    class InfrahomeController
+    class AppsechomeController
+    class SupportController
+    class SetupController
+    class BulkUploadController
+    class FlyingStarDataManager
+    class DTOs_ViewModels
+
+    BaseController <|-- HomeController
+    BaseController <|-- LoginController
+    BaseController <|-- WelcomeController
+    BaseController <|-- InfrahomeController
+    BaseController <|-- AppsechomeController
+    BaseController <|-- SupportController
+    BaseController <|-- SetupController
+    BaseController <|-- BulkUploadController
+
+    HomeController --> FlyingStarDataManager
+    LoginController --> FlyingStarDataManager
+    WelcomeController --> FlyingStarDataManager
+    InfrahomeController --> FlyingStarDataManager
+    AppsechomeController --> FlyingStarDataManager
+    BulkUploadController --> FlyingStarDataManager
+    WelcomeController --> DTOs_ViewModels
+```
+
+This structure keeps a clear separation between common controller behavior, concrete controllers, and the data manager facade.
+
+## Typical Request Handling (Sequence)
+
+A standard request flows from the MVC router into a controller action, through shared hooks in `BaseController`, and then down into services. Controllers validate inputs, call `FlyingStarDataManager`, and format responses.
+
+High-level flow:
+
+- Client sends HTTP request.
+- MVC routing selects the controller and action.
+- `BaseController.OnActionExecuting` runs shared checks.
+- Action parses and validates inputs.
+- Action calls `FlyingStarDataManager` or helpers.
+- Action converts results and returns view/JSON.
+
+```mermaid
+sequenceDiagram
+    participant client as Client
+    participant router as MVC Router
+    participant action as Controller Action
+    participant base as BaseController
+    participant validate as Input Validation
+    participant fdm as FlyingStarDataManager
+    participant render as View/JSON Renderer
+
+    client->>router: HTTP GET/POST
+    router->>action: Route to action
+    activate action
+    action->>base: OnActionExecuting()
+    base-->>action: Pre-action checks
+    action->>validate: Validate & normalize inputs
+    validate-->>action: Validated parameters
+    action->>fdm: Fetch/process data
+    fdm-->>action: DataSet/DTOs/Status
+    action->>render: Map to view/JSON
+    render-->>client: HTML/JSON response
+```
+
+This sequence keeps validation and pre-action concerns explicit and helps contributors understand where to insert new checks or delegations.
+
+## Bulk Excel Upload & Server-Side Processing Flow
+
+`BulkUploadController` and some dashboard controllers handle Excel uploads and exports. They accept posted files, parse worksheets, validate rows, delegate processing, and return JSON or downloads.
+
+Key responsibilities during uploads:
+
+- Accept `HttpPostedFileBase` from `HTTP POST`.
+- Check extensions using helpers like `IsXSLFile` and `IsDisallowedFileType`.
+- Use ClosedXML or OpenXML to read Excel data into `DataTable`.
+- Normalize and validate data (`VerifyAssetData`, `VerifyExelData`, mapping columns).
+- Delegate to `BulkUploadComponent` or `FlyingStarDataManager` for persistence and business rules.
+- Generate result Excel files or JSON and stream them back via MVC responses.
+
+```mermaid
+flowchart TD
+    http[HTTP POST /BulkUpload] --> ctrl[ExcelUploadController / BulkUploadController]
+    ctrl --> fileCheck[Validate file type & size]
+    fileCheck --> tempStore[Save to temp path or stream]
+    tempStore --> closedxml[Read workbook via ClosedXML/OpenXML]
+    closedxml --> datatable[Convert to DataTable]
+    datatable --> validate[Validation Helpers]
+    validate --> fdm[Delegate to FlyingStarDataManager / BulkUploadComponent]
+    fdm --> result[Result Data / File Path]
+    result --> export[Export/Download or JSON]
+    result --> error[Error Handler]
+```
+
+These flows centralize heavy I/O in controllers while keeping transformation and persistence logic in dedicated components.
+
+### Upload Controllers & I/O Summary
+
+| Controller | Primary I/O/Libs | Primary Delegation Target | Typical Outputs |
+| --- | --- | --- | --- |
+| `BulkUploadController` | `HttpPostedFileBase`, ClosedXML `XLWorkbook`, `DataTable`, `System.IO` streams | `BulkUploadComponent`, `FlyingStarDataManager`, `Validations` | JSON status/results, generated Excel download, error messages |
+| `BaseController` (upload helpers) | File uploads, OpenXML cell parsing, `Guid`-based filenames | `UploadImageHelper`, `ConfigData`, `FlyingStarDataManager` | Uploaded file paths, JSON with upload info |
+| `InfrahomeController` exports | ClosedXML `XLWorkbook`, `DataSet` to Excel, file system paths | `FlyingStarDataManager`, `ConfigData.ExportFilesPath` | Excel export file for infra dashboards |
+| `AppsechomeController` exports | ClosedXML `XLWorkbook`, `DataSet` to Excel | `FlyingStarDataManager`, `ConfigData` | Excel export file for appsec dashboards |
+| `SupportController.FileUploadSupport` | `HttpPostedFileBase`, `System.IO`, image compression | `UploadImageHelper`, `SMSEmail` | Stored support image, JSON confirmation |
+
+Understanding these I/O paths helps you avoid duplicating parsing logic and keeps file handling consistent.
+
+## Error Handling, Support Pages & Background Tasks
+
+Controllers centralize user-facing error surfaces and support actions. They log exceptions, route users to appropriate views, and sometimes trigger background tasks for notifications or asynchronous work.
+
+Key behaviors:
+
+- **Error logging**
+  - Controllers catch exceptions and call `ErrorLog.LogError` with contextual information.
+  - `BaseController` and individual controllers use try/catch around service calls.
+- **Error pages**
+  - `ErrorController` returns `Index`, `NoAPI`, and `Unauthorized` views.
+  - It populates branding and company info via `ConfigData`, `FlyingSession`, `FlyingStarDataManager`, and `Company` DTOs.
+- **Support endpoints**
+  - `SupportController.Index` renders the support page.
+  - `FileUploadSupport` validates and uploads support images.
+  - `InsertSupportQuery` validates support queries, persists them through `FlyingStarDataManager`, and sends emails via `SMSEmail`.
+- **Background and fire-and-forget tasks**
+  - `WelcomeController` sometimes uses `Task.Run` to kick off background work after returning a response.
+  - Support and notifications can trigger asynchronous mail/SMS flows.
+
+```mermaid
+flowchart TD
+    action[Controller Action] --> tryBlock[Service call & processing]
+    tryBlock --> ok[Success]
+    ok --> userPage[Normal View/JSON]
+    tryBlock --> ex[Exception]
+    ex --> base[ExceptionFilter / BaseController]
+    base --> log[ErrorLog.LogError]
+    log --> support[SupportController/Support Views]
+    support --> userError[User-facing Error Page/JSON]
+    log --> bgTask[Background Notification Task]
+```
+
+This pattern ensures that controllers always log failures and route users to predictable support or error experiences.
+
+## Controller Surface & Index (Reference Table)
+
+The table below lists the main controllers, their responsibilities, and the helpers/services they rely on. Use it to find the right starting point when adding or debugging features.
+
+| Controller | Responsibility | Primary Delegates/Helpers | Related Files |
+| --- | --- | --- | --- |
+| `BaseController` | Common pre-action checks, JSON behavior, generic uploads, notifications, rights lookup | `FlyingStarDataManager`, `FlyingSession`, `ConfigData`, `UploadImageHelper`, `Validations`, `ErrorLog` | `Controllers/BaseController.cs` |
+| `HomeController` | Home/landing pages and dashboards; graphs, ticket and risk matrices; JSON/partial responses | `FlyingStarDataManager`, `DecimalFormatConverter`, `IsoDateTimeConverter`, `Validations`, `ErrorLog` | `Controllers/HomeController.cs` |
+| `LoginController` | Login, AD/Azure auth, MFA, password change, company switching, session creation | `FlyingStarDataManager`, `FlyingSession`, MFA helpers, `SMSEmail`, crypto helpers, `Validations`, `ErrorLog` | `Controllers/LoginController.cs` |
+| `WelcomeController` | Welcome and entry workflows; asset search/management; dashboard and tool-manager orchestration | `FlyingStarDataManager`, domain DTOs, encryption helpers, `Validations`, `ErrorLog`, `Task` | `Controllers/WelcomeController.cs` |
+| `InfrahomeController` | Infra dashboards, graphs, summaries, and Excel exports | `FlyingStarDataManager`, `ConfigData`, ClosedXML, `Validations`, `DecimalFormatConverter`, `IsoDateTimeConverter`, `ErrorLog` | `Controllers/InfrahomeController.cs` |
+| `AppsechomeController` | Appsec dashboards, OWASP views, exception reopen summaries, Excel exports | `FlyingStarDataManager`, `ConfigData`, ClosedXML, `Validations`, `DecimalFormatConverter`, `IsoDateTimeConverter`, `ErrorLog` | `Controllers/AppsechomeController.cs` |
+| `BulkUploadController` | Bulk Excel upload flows, DataTable normalization, InfraVA/template expansion, file generation | `BulkUploadComponent`, `BulkUploadMappings`, ClosedXML, `ConfigData`, `Validations`, `ErrorLog` | `Controllers/BulkUploadController.cs` |
+| `SupportController` | Support index, file uploads for support, support query submission | `UploadImageHelper`, `FlyingStarDataManager`, `SMSEmail`, `Validations`, `ErrorLog`, `FlyingSession` | `Controllers/SupportController.cs` |
+| `SetupController` | Initial setup, registration view, change-password email, pending registrations | `ConfigData`, `FlyingStarDataManager`, `SMSEmail`, `NewRegistration` DTOs, crypto helpers, `ErrorLog` | `Controllers/SetupController.cs` |
+| `ErrorController` | Error, NoAPI, Unauthorized views with branding and company context | `ConfigData`, `FlyingSession`, `FlyingStarDataManager`, `Company` DTOs, `JsonConvert` | `Controllers/ErrorController.cs` |
+| `InitController` | Initial configuration validation and DB bootstrap, connection string return | ADO.NET (`SqlConnection`), `ConfigData`, crypto helpers, `DecimalFormatConverter`, `ErrorLog` | `Controllers/InitController.cs` |
+
+This index helps maintainers quickly locate where a given HTTP behavior lives and which services to inspect.
+
+## Guidance for Contributors
+
+When extending controllers, aim to keep them thin and predictable. Push complex logic into services, helpers, or `FlyingStarDataManager` and reuse existing validation and I/O utilities.
+
+### Contributor Checklist
+
+| Checklist Item | Why it matters | How to verify |
+| --- | --- | --- |
+| Keep controllers thin; delegate business logic to `FlyingStarDataManager` or dedicated services | Simplifies testing and makes business rules reusable | Check that actions call services and helpers instead of embedding multi-step domain logic |
+| Reuse `BaseController` helpers for JSON, uploads, and parameter reading | Avoids duplicate logic and keeps behavior consistent | Search for `ReadParameter`, `UploadFiles`, `Json` overrides, and use them rather than ad-hoc code |
+| Validate inputs using shared validators (`Validations`, `validate*` helpers) | Reduces security and data quality issues | Confirm every action path validates user input before calling `FlyingStarDataManager` |
+| Prefer DTOs/ViewModels over raw `DataTable` in public API shapes | Makes responses stable and self-describing | Define DTO classes and map from `DataTable` before returning JSON when feasible |
+| Avoid new static dependencies; favor DI and injectable services where possible | Enables unit testing and reduces coupling | Introduce constructor-injected services instead of new static helpers in new code paths |
+| Centralize error handling and log via `ErrorLog.LogError` | Ensures diagnosable failures | Wrap service calls in try/catch and log with meaningful context (controller, action, parameters) |
+| Use async/background tasks carefully and only where safe | Prevents hidden concurrency and resource issues | Confirm that background `Task.Run` work does not depend on HTTP context after response completion |
+| Secure endpoints with appropriate auth and antiforgery attributes | Protects sensitive data and actions | Check for `[Authorize]`, anti-forgery validation, and consistent session checks in `OnActionExecuting` |
+| For Excel/file handling, reuse ClosedXML/OpenXML helpers and shared paths | Prevents inconsistent file formats and temp file leaks | Use `ConfigData.ExportFilesPath` and existing read/write patterns from `BulkUploadController` and infra/appsec controllers |
+
+Following this checklist helps keep the controller layer coherent and limits the spread of technical debt.
+
+## Maintenance Risks & Remediations
+
+Some patterns in the current controllers add maintenance risk. This section highlights common issues and practical remediation steps.
+
+| Risk | Impact | Suggested Remediation |
+| --- | --- | --- |
+| Tight coupling to `FlyingStarDataManager` with static calls | Hard to test and change; single large facade hides domain boundaries | Introduce interfaces and DI; split `FlyingStarDataManager` into smaller domain services over time and inject them into controllers |
+| Controllers performing direct ADO.NET and Excel parsing | Duplicated I/O logic and harder monitoring of performance and failures | Extract dedicated data access and Excel services; keep controllers as simple orchestrators |
+| Mixed concerns inside `BaseController` (uploads, notifications, rights, JSON, misc actions) | Increases complexity and coupling for every controller that inherits it | Incrementally move unrelated features out of `BaseController` into separate services or specialized base classes |
+| Fire-and-forget background tasks in controllers (`Task.Run`) | Hidden behavior, potential use of disposed HTTP context, harder error tracking | Replace with queue-based or scheduler-based background processing; ensure logging and retries |
+| Lack of strong DTOs for some JSON responses (relying on raw `DataTable`) | Fragile client contracts and implicit schemas | Define typed DTOs and mapping layers, then phase out direct `DataTable` serialization |
+| Minimal DI and reliance on static helpers/config singletons | Limits testability and configuration flexibility | Introduce DI container usage for new services and gradually wrap static helpers behind interfaces |
+| Repeated validation logic across controllers | Inconsistent rules and duplicated bug fixes | Consolidate shared validation into `Validations` or dedicated validator classes and reuse them |
+
+Addressing these risks gradually, starting with new features and high-churn controllers, improves the long-term health of the Controllers layer without requiring a full rewrite.

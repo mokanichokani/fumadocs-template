@@ -1,0 +1,475 @@
+---
+title: "Welcome Page UI — Assessments, Approvals & Tickets"
+description: "Overview and developer guide for the procedural Welcome-page UI scripts that implement assessments, approvals, ticketing and asset search workflows. Focuses on control/data flows, key globals/DOM, AJAX endpoints, and recommended refactor targets."
+---
+
+## Purpose
+
+The Welcome page scripts in `Content/js/Welcome` orchestrate core workflows for assessments, approvals, ticketing, and asset search. They sit in the presentation/controller layer and connect DOM widgets, global state, and backend endpoints under `FlyingStarRootPath`.
+
+This page gives engineers a working map of those scripts: what each file does, how they share data, and how user actions travel through the code into backend APIs. It highlights tight coupling, global state, and synchronous AJAX so you can maintain the current implementation safely.
+
+The guide also outlines a refactor direction toward clearer module boundaries, separated state handling, and a dedicated AJAX layer. It aims to support incremental improvements while you keep the existing workflows operational.
+
+## Scope
+
+The scope focuses on the large procedural controllers that drive the Welcome page UX.
+
+In scope:
+
+- `Content/js/Welcome/WelcomePage.js` (main UI controller; mapped in this doc as `main.js`)
+- `Content/js/Welcome/WelcomeApproveAssessments.js` (approvals/assessments controller)
+- Conceptual modules referenced in the plan:
+  - `Content/js/Welcome/assessments.js`
+  - `Content/js/Welcome/approvals.js`
+  - `Content/js/Welcome/tickets.js`
+  - `Content/js/Welcome/assetSearch.js`
+  - `Content/js/Welcome/uiHelpers.js`
+  - `Content/js/Welcome/domBuilders.js`
+  - `Content/js/Welcome/ajaxClient.js`
+- Global state and constants used by these files
+  - `jsonAssets`
+  - `FlyingStarRootPath`
+- Front-end architecture on the Welcome page
+  - Event handlers, modals, and widget wiring (Select2, date/daterange pickers)
+  - StringBuilder-based HTML construction
+  - jQuery AJAX flows and DTO creation
+
+Out of scope:
+
+- Backend controller and service implementations
+  - `/Welcome`, `/Audit`, `/Home` server code
+  - Database schemas and stored procedures
+- Other pages and global utilities
+  - JS for non-Welcome pages
+  - Shared layout scripts not directly referenced by Welcome code
+- Visual design and CSS
+  - Styling and layout details
+  - Accessibility and design system guidelines
+- Browser compatibility and polyfills
+
+This separation keeps the focus on client-side behavior and its integration points, without diving into backend internals.
+
+## Quick Facts
+
+The table below summarizes the most important technical facts for fast onboarding.
+
+| Aspect | Value / Location | Notes |
+| --- | --- | --- |
+| Main controller | `Content/js/Welcome/WelcomePage.js` | Manages most assessments, tickets, asset selection, and modal flows in a single large procedural file. |
+| Approvals controller | `Content/js/Welcome/WelcomeApproveAssessments.js` | Handles approval/rejection logic, approval assessments, and related date picker and modal behavior. |
+| Architectural role | Presentation/controller layer | Directly manipulates DOM, builds HTML, and calls backend endpoints; no formal MVC separation on the client. |
+| Programming style | Function-based, global-scope helpers | Many top-level functions, no classes or modules; relies heavily on jQuery and implicit globals. |
+| Key globals | `jsonAssets`, `FlyingStarRootPath` | `jsonAssets` stores selected assets and drives multiple flows; `FlyingStarRootPath` prefixes AJAX URLs. |
+| AJAX mechanism | `$.ajax`, `$.get`, `$.post` | Some calls run synchronously and block the UI; DTOs are built by manually reading form fields. |
+| Widgets | Select2, `daterangepicker`, `multiDatesPicker` | Controllers initialize widgets, attach events, and re-init them when content reloads. |
+| HTML construction | StringBuilder-style concatenation | Functions build large HTML strings and inject them via jQuery selectors. |
+| State handling | Global mutable objects + DOM `data-*` | Functions mix in-memory state with data stored in attributes and hidden fields. |
+| Main risks | Synchronous AJAX, global state coupling, fragile selectors | Small changes in DOM or globals can impact many workflows and introduce race conditions. |
+
+These facts frame the rest of the documentation and point to the most sensitive areas for maintenance and refactoring.
+
+## Architecture Overview
+
+The Welcome page architecture centers on a small set of large controller files that coordinate DOM, widgets, and backend AJAX calls. The code relies on procedural functions, globals, and jQuery selectors instead of explicit modules.
+
+The high-level responsibilities and relationships look like this:
+
+```mermaid
+flowchart TD
+  dom["DOM (Welcome page)"]
+  domBuilders["domBuilders.js\n(StringBuilder + HTML)"]
+  uiHelpers["uiHelpers.js\n(generic UI helpers)"]
+  jsonAssets["global jsonAssets"]
+  ajax["AJAX layer\n(jQuery $.ajax)"]
+  backend["Backend/API endpoints"]
+
+  domBuilders --> dom
+  uiHelpers --> dom
+  dom --> uiHelpers
+
+  jsonAssets <--> dom
+  jsonAssets <--> domBuilders
+
+  uiHelpers --> ajax
+  domBuilders --> ajax
+  ajax --> backend
+```
+
+This structure tightly couples DOM, data, and backend calls. Refactors should aim to separate rendering, state, and network concerns so changes in one area do not ripple across the entire file set.
+
+### Primary responsibilities by file/module
+
+This table maps conceptual modules to their main duties and the functions that deserve special attention. Some modules live inside the large `WelcomePage.js` and `WelcomeApproveAssessments.js` files but are described here as logical units.
+
+| File / Module | Primary responsibilities | Key functions to inspect |
+| --- | --- | --- |
+| `Content/js/Welcome/WelcomePage.js` (main.js) | Entry-point controller for the Welcome page: wires events, manages assessment/ticket modals, handles asset search and selection, and orchestrates Save/Reject flows. | `populateAssessmentEditForm`, `showAddAssessments`, `Rejectticket`, `TicketStatusChanged`, `findAssets`, `LoadAssetsSelected_New`, `setProjectDatesW`, `loadCredentials`, `CloseModals`, `ProcessGroup`. |
+| `Content/js/Welcome/WelcomeApproveAssessments.js` (assessments.js + approvals.js) | Coordinates approval and assessment workflows: validation, DTO building, calling approval-related endpoints, and refreshing partial views. | `isValidAuditAssessment`, `AddAuditAssessment`, `RejectAssessment`, `buildApprovalFrequency`, `clearAuditAssessment_Approval`, `bindPartial_View_Assessment`, `loadApproval`. |
+| `tickets.js` | Manages ticket creation and status changes from the Welcome page, including file uploads and comment flows. | `ProcessTicketing`, `initUploaderTicketing`, `TicketStatusChanged`, ticket modal open/save handlers. |
+| `assetSearch.js` | Handles asset search inputs, date filters, Select2 initialization, and synchronizes selection into `jsonAssets`. | `findAssets`, `LoadAssetsSelected_New`, `initDropDownSelect2`, project/date filter handlers. |
+| `uiHelpers.js` | Provides cross-cutting utilities for messages, validation, and widget initialization. | `ShowMessage`, `ValidateValue`, `GetDate`, `initDropDownSelect2`, `initDropDownSelect2_Modal`, generic error handlers. |
+| `domBuilders.js` | Builds HTML for asset lists, assessment rows, approval lists, and ticket sections using a StringBuilder pattern. | `ProcessGroup`, asset/assessment row builders, list renderers. |
+| `ajaxClient.js` | Wraps raw `$.ajax` calls into reusable helpers, including some synchronous calls for initial loads or blocking flows. | Generic `callService`/`ajaxGet`/`ajaxPost` wrappers, sync vs async configuration, error callbacks. |
+
+Understanding these responsibilities helps you locate the relevant code path quickly when you debug or add new behavior.
+
+### High-level responsibility map
+
+The following diagram shows how the major modules and globals connect around the main controller.
+
+```mermaid
+flowchart TD
+  main["main.js\n(WelcomePage.js)"]
+  assessments["assessments.js\n(assessment flows)"]
+  approvals["approvals.js\n(approval flows)"]
+  tickets["tickets.js\n(ticket flows)"]
+  assetSearch["assetSearch.js\n(asset search)"]
+  uiHelpers["uiHelpers.js"]
+  backend["Backend/API endpoints"]
+  jsonAssets["global jsonAssets"]
+  rootPath["global FlyingStarRootPath"]
+
+  main --> assessments
+  main --> approvals
+  main --> tickets
+  main --> assetSearch
+  main --> uiHelpers
+
+  assetSearch <--> jsonAssets
+  assessments <--> jsonAssets
+
+  main --> backend
+  assessments --> backend
+  approvals --> backend
+  tickets --> backend
+
+  rootPath --> main
+  rootPath --> assessments
+  rootPath --> approvals
+  rootPath --> tickets
+```
+
+This view emphasizes how many modules share `jsonAssets` and `FlyingStarRootPath`, which increases coupling and makes changes to those globals high-risk.
+
+## User Interaction Flows
+
+The Welcome page handles multiple complex user flows. Each flow combines DOM events, validation, AJAX calls, and subsequent DOM updates. The diagrams below give a step-by-step view so you can trace issues and log points.
+
+### Assessment workflow
+
+User interaction with assessments typically starts from a modal that the controllers populate and submit.
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant modal as DOM (assessment modal)
+  participant assessJs as assessments.js
+  participant helpers as uiHelpers.js
+  participant ajax as AJAX (jQuery $.ajax)
+  participant api as Backend/Assessments API
+  participant assets as global jsonAssets
+
+  user->>modal: Open assessment modal
+  modal->>assessJs: onShow => populateAssessmentEditForm
+  assessJs->>assets: Read selected assets
+  assessJs->>modal: Fill form fields
+
+  user->>modal: Click Save / Submit
+  modal->>assessJs: submit handler => isValidAuditAssessment
+  assessJs->>helpers: Validate fields (dates, required)
+  helpers-->>assessJs: Validation result
+  alt Validation ok
+    assessJs->>ajax: $.ajax({ url: FlyingStarRootPath + '/Audit/AddAuditAssessment', data: DTO })
+    ajax->>api: POST assessment DTO
+    api-->>ajax: Success response (HTML/JSON)
+    ajax-->>assessJs: Success callback
+    assessJs->>modal: Update list / close modal
+  else Validation fails
+    assessJs->>helpers: ShowMessage(validation errors)
+  end
+```
+
+This flow shows where input validation, DTO construction, and DOM updates occur, which helps you place tests and logging around assessment submissions.
+
+### Approval workflow
+
+Approval flows follow a similar pattern but often use additional partial views and status updates.
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant controls as DOM (approval controls)
+  participant approvalsJs as approvals.js
+  participant domBuilders as domBuilders.js
+  participant ajax as AJAX (jQuery $.ajax)
+  participant api as Backend/Approvals API
+
+  user->>controls: Click Approve / Reject
+  controls->>approvalsJs: Handler (e.g., RejectAssessment)
+  approvalsJs->>ajax: $.ajax({ url: '/Audit/ProcessApproval', data: DTO })
+  ajax->>api: POST approval decision
+  api-->>ajax: HTML for updated approval list
+  ajax-->>approvalsJs: Success callback
+  approvalsJs->>domBuilders: Build updated HTML
+  domBuilders-->>controls: Replace approval list DOM
+```
+
+The key point is that approvals controllers both call the backend and refresh partial views; changes to server responses can break DOM assumptions.
+
+### Ticket creation flow
+
+Ticket creation runs through modal forms and ticket-specific helpers.
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant ticketModal as DOM (ticket modal)
+  participant ticketsJs as tickets.js
+  participant ajax as AJAX (jQuery $.ajax)
+  participant api as Backend/Tickets API
+
+  user->>ticketModal: Open ticket modal
+  ticketModal->>ticketsJs: init handlers, initUploaderTicketing
+
+  user->>ticketModal: Fill fields, attach files
+  user->>ticketModal: Click Create Ticket
+  ticketModal->>ticketsJs: Save handler => build DTO
+  ticketsJs->>ajax: $.ajax({ url: '/Welcome/CreateTicket', data: DTO })
+  ajax->>api: POST ticket data
+  api-->>ajax: Success response (ticket id, status, HTML)
+  ajax-->>ticketsJs: Success callback
+  ticketsJs->>ticketModal: Show success, update ticket list, close modal
+```
+
+Ticket flow often ties into upload widgets, so test around file handling and large payloads especially.
+
+### Asset search & selection
+
+Asset search powers many other flows and feeds `jsonAssets`.
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant select2 as Select2 widget
+  participant daterange as Date/daterange picker
+  participant assetJs as assetSearch.js
+  participant domBuilders as domBuilders.js
+  participant assets as global jsonAssets
+
+  user->>select2: Type search text
+  select2->>assetJs: onChange => findAssets
+  assetJs->>domBuilders: Build search request/filter UI
+  assetJs->>assets: Update current filter state
+  assetJs->>domBuilders: Render result list
+
+  user->>domBuilders: Click asset checkbox/row
+  domBuilders->>assetJs: Selection handler
+  assetJs->>assets: Add/remove asset from jsonAssets
+  assets-->>assetJs: Updated selection
+  assetJs->>domBuilders: Refresh selected assets panel
+```
+
+Because many workflows rely on `jsonAssets`, changes in the search and selection logic ripple into assessments and tickets. Keep the data contract of `jsonAssets` stable when you modify this area.
+
+## DOM & State Management
+
+The Welcome page code blends global variables, DOM attributes, and transient JSON objects to manage state. This approach works but introduces coupling and makes code harder to reason about.
+
+### Globals, DOM selectors and key stateful functions
+
+This table highlights important state-related elements and where the code manages them.
+
+| Name | Type (global var / function / DOM selector) | Location (file) | Purpose / how it's used |
+| --- | --- | --- | --- |
+| `jsonAssets` | global var | `WelcomePage.js`, asset search logic | Holds the list of selected assets as an in-memory JSON structure; asset search, assessment creation, and ticketing read and update it. |
+| `FlyingStarRootPath` | global var | `WelcomePage.js`, `WelcomeApproveAssessments.js` | Prefixes all backend URLs (e.g., `FlyingStarRootPath + '/Audit/AddAuditAssessment'`). Value must be set before any AJAX calls. |
+| `populateAssessmentEditForm` | function | `WelcomePage.js` | Reads current assessment data from DOM or AJAX response and writes it into modal form fields. |
+| `showAddAssessments` | function | `WelcomePage.js` | Opens the assessment modal and initializes controls, including date pickers and Select2. |
+| `Rejectticket` | function | `WelcomePage.js` | Reads ticket id and reason from DOM, sends a rejection request, then refreshes ticket UI. |
+| `TicketStatusChanged` | function | `WelcomePage.js` | Reacts to ticket status dropdown changes and synchronizes status to backend or local state. |
+| `findAssets` | function | `WelcomePage.js` / `assetSearch.js` | Reads search filters (project, date, text) from DOM and triggers asset search and UI refresh. |
+| `LoadAssetsSelected_New` | function | `WelcomePage.js` / `assetSearch.js` | Parses `jsonAssets` and builds HTML for the “selected assets” section using a StringBuilder. |
+| `setProjectDatesW` | function | `WelcomePage.js` | Reads project-related dates and binds them to date pickers on the Welcome page. |
+| `loadCredentials` | function | `WelcomePage.js` | Loads user or asset credentials using AJAX and updates related DOM fields. |
+| `CloseModals` | function | `WelcomePage.js` | Closes one or more modals and optionally resets their contents and state. |
+| `isValidAuditAssessment` | function | `WelcomeApproveAssessments.js` | Validates assessment fields (dates, required fields) before AJAX submission. |
+| `AddAuditAssessment` | function | `WelcomeApproveAssessments.js` | Builds DTO from DOM, calls backend to save assessment, and updates UI on success. |
+| `.modal(...)` selectors | DOM selector | Various | Controls Bootstrap modals for assessments, approvals, and tickets; often targeted by id selectors. |
+
+When you refactor, treat these global functions and variables as initial migration candidates to a local module or state store, because they anchor many code paths.
+
+## AJAX & Backend Endpoints
+
+The Welcome page code uses raw jQuery AJAX for all server interactions. Some calls run synchronously and block the UI thread, which creates user-perceived stalls and potential race conditions.
+
+### Blocking and race-prone flows
+
+The diagram below illustrates how a synchronous approval call can block the UI and interfere with state updates.
+
+```mermaid
+flowchart TD
+  user["User action"] --> approvals["approvals.js\n(approval handler)"]
+  approvals --> syncAjax["AJAX layer\n($.ajax sync)"]
+  syncAjax --> uiBlocked["UI thread blocked"]
+  approvals --> jsonAssets["global jsonAssets mutation"]
+  uiBlocked --> updates["Subsequent UI updates\n(delayed or queued)"]
+```
+
+Synchronous requests hold the main thread until the server responds, so any DOM updates or timers wait. Prefer asynchronous calls with clear loading states.
+
+### AJAX endpoints, callers and purpose
+
+This table summarizes typical endpoints and who calls them. Exact URLs follow the patterns in the existing files and use `FlyingStarRootPath`.
+
+| Endpoint (path) | Purpose | HTTP Method | Caller functions / files |
+| --- | --- | --- | --- |
+| `FlyingStarRootPath + '/Audit/AddAuditAssessment'` | Create or update an audit assessment from the Welcome page. | POST | `AddAuditAssessment` in `WelcomeApproveAssessments.js`. |
+| `FlyingStarRootPath + '/Audit/RejectAssessment'` | Reject a pending assessment with comments. | POST | `RejectAssessment` in `WelcomeApproveAssessments.js`. |
+| `FlyingStarRootPath + '/Audit/LoadApproval'` | Load approval lists and partial views. | GET | `loadApproval`, `bindPartial_View_Assessment` in `WelcomeApproveAssessments.js`. |
+| `FlyingStarRootPath + '/Welcome/FindAssets'` | Search assets by filter criteria on Welcome page. | GET/POST | `findAssets` in `WelcomePage.js` / `assetSearch.js`. |
+| `FlyingStarRootPath + '/Welcome/LoadSelectedAssets'` | Return HTML/JSON for selected assets. | GET | `LoadAssetsSelected_New` in `WelcomePage.js`. |
+| `FlyingStarRootPath + '/Welcome/CreateTicket'` | Create a new ticket, often with attachments. | POST | Ticket creation handler in `WelcomePage.js` / `tickets.js`. |
+| `FlyingStarRootPath + '/Welcome/RejectTicket'` | Reject a ticket. | POST | `Rejectticket` in `WelcomePage.js`. |
+| `FlyingStarRootPath + '/Home/LoadCredentials'` | Load credential-related data. | GET | `loadCredentials` in `WelcomePage.js`. |
+
+Review these endpoints when you change backend contracts, and avoid embedding URL strings in many places; centralize them in an `ajaxClient.js` or config object.
+
+## Widgets & Third-party Integrations
+
+The Welcome page heavily relies on third-party widgets for selection and date handling. The controller code must initialize them correctly and re-initialize them when it replaces HTML.
+
+### Third-party widgets usage and initialization points
+
+| Widget | Usage / place on page | Init code location | Notes (teardown, re-init risks) |
+| --- | --- | --- | --- |
+| Select2 | Enhances dropdowns for assets, projects, and filters. | `initDropDownSelect2`, `initDropDownSelect2_Modal` in `WelcomePage.js` / `uiHelpers.js`. | After partial view reloads, code must re-run Select2 initialization or the dropdowns fall back to plain `<select>` elements. |
+| `daterangepicker` | Handles project and assessment date ranges. | Date init logic in `WelcomePage.js` and `WelcomeApproveAssessments.js` (e.g., `setProjectDatesW`). | When code sets values via jQuery, it also needs to update the picker instance to keep UI and underlying value in sync. |
+| `multiDatesPicker` | Supports multiple date selection for recurring assessments. | Assessment/approval date handlers in `WelcomeApproveAssessments.js`. | Removing or rebuilding DOM must destroy and recreate the widget; leaks or stale handlers appear otherwise. |
+| File uploader (plugin) | Attachment upload for tickets. | `initUploaderTicketing` in `WelcomePage.js` / `tickets.js`. | Uploader setup depends on correct element ids; DOM replacement without re-init breaks uploads. |
+| Bootstrap modals | Assessment, approval, and ticket dialogs. | Multiple `$('.modal').modal('show/hide')` calls across controllers. | Always unbind or guard event handlers on `show.bs.modal` / `hide.bs.modal` to avoid duplicate handlers on repeated open/close cycles. |
+
+When you refactor, consider extracting widget init logic into dedicated modules to reduce duplication and make lifecycle management explicit.
+
+## Migration & Refactor Guidance
+
+The current structure works but makes change risky and testing difficult. A small set of incremental steps can move the code toward a more modular, testable design.
+
+### Proposed module boundaries
+
+The following class-style diagram shows target modules after refactor. These may be ES modules or simple JS objects, but they represent logical boundaries.
+
+```mermaid
+classDiagram
+  class WelcomeController {
+    +init()
+    +bindEvents()
+  }
+
+  class AssessmentService {
+    +create(dto)
+    +update(dto)
+    +reject(id, reason)
+  }
+
+  class ApprovalService {
+    +loadList(filter)
+    +approve(id)
+    +reject(id, reason)
+  }
+
+  class TicketService {
+    +create(dto)
+    +changeStatus(id, status)
+  }
+
+  class AssetStore {
+    +getAll()
+    +setAll(list)
+    +add(asset)
+    +remove(assetId)
+  }
+
+  class DOMRenderer {
+    +renderAssets(list)
+    +renderAssessments(list)
+    +renderApprovals(list)
+    +renderTickets(list)
+  }
+
+  WelcomeController --> AssessmentService
+  WelcomeController --> ApprovalService
+  WelcomeController --> TicketService
+  WelcomeController --> AssetStore
+  WelcomeController --> DOMRenderer
+```
+
+This layout separates concerns: controllers orchestrate, services call APIs, the store manages state, and renderers focus on DOM updates.
+
+### Incremental refactor checklist
+
+The table below suggests a sequence of small, testable steps and their relative risk.
+
+| Step | What to change | Approx. risk/effort | Files affected |
+| --- | --- | --- | --- |
+| 1 | Extract a dedicated `ajaxClient` wrapper around `$.ajax` (async-only) and route all new calls through it. | Low / Medium | `WelcomePage.js`, `WelcomeApproveAssessments.js`, `ajaxClient.js`. |
+| 2 | Replace synchronous AJAX calls with asynchronous calls and explicit loading indicators. | Medium | `WelcomeApproveAssessments.js`, any approval/assessment blocking flows. |
+| 3 | Introduce `AssetStore` as a thin wrapper around `jsonAssets` and update callers to use its methods instead of direct mutations. | Medium | `WelcomePage.js`, `assetSearch.js`, assessment-related functions. |
+| 4 | Move StringBuilder-based HTML construction into `domBuilders.js` and keep controllers limited to calling render functions. | Medium | `WelcomePage.js`, `domBuilders.js`. |
+| 5 | Group assessment-related functions into an `assessments` namespace/module; do the same for approvals and tickets. | Medium / High | `WelcomePage.js`, `WelcomeApproveAssessments.js`. |
+| 6 | Add unit tests for `isValidAuditAssessment`, DTO builders, and `AssetStore` to protect behavior during further refactors. | Medium | New test files; depends on chosen test framework. |
+| 7 | Replace direct `$('#id')` selectors in controllers with DOMRenderer methods or centralized selector maps. | High | `WelcomePage.js`, `WelcomeApproveAssessments.js`, `domBuilders.js`. |
+
+Follow these steps in order where possible so that each change has focused blast radius and clear rollback options.
+
+## Testing & Observability
+
+The Welcome page workflows benefit from targeted tests and logging around key transitions, especially where state and network behavior intersect.
+
+### Suggested tests and instrumentation points
+
+| Test / Metric | Target code / selector | Purpose | Priority |
+| --- | --- | --- | --- |
+| Validation unit tests | `isValidAuditAssessment` in `WelcomeApproveAssessments.js` | Ensure assessments reject invalid dates and missing required fields before AJAX calls. | High |
+| Assessment DTO construction test | `AddAuditAssessment` DTO-building logic | Verify DTO shape and field mapping stay consistent when DOM changes. | High |
+| Asset selection integrity test | `jsonAssets` operations + `LoadAssetsSelected_New` | Confirm that selection and UI stay in sync across add/remove cycles and page reloads. | High |
+| Ticket status change flow test | `TicketStatusChanged` in `WelcomePage.js` | Ensure UI and backend both reflect the new ticket status after a status change. | Medium |
+| Approval decision logging | Handlers like `RejectAssessment` | Capture audit logs (client-side or server-side) for approvals and rejections, including ids and timestamps. | Medium |
+| AJAX error handling checks | Shared error callbacks in `ajaxClient.js` | Confirm failures display user-friendly messages and do not leave inconsistent DOM state. | High |
+| Widget initialization sanity test | `initDropDownSelect2`, date range initializers | Verify widgets initialize after partial render and do not double-bind. | Medium |
+| Performance metric on initial load | Main `init`/document-ready handlers | Track time from page load to widgets ready and content rendered. | Low |
+
+Add small amounts of logging around form submission boundaries and error branches so you can correlate user reports with concrete events.
+
+## Risks & Anti-patterns
+
+The current implementation carries several notable risks that increase maintenance cost and runtime issues. Addressing these incrementally will improve reliability and make refactors safer.
+
+```mermaid
+flowchart TD
+  action["User action\n(e.g., click Approve)"] --> handler["WelcomeApproveAssessments.js\n(approval handler)"]
+  handler --> syncCall["Synchronous $.ajax call"]
+  syncCall --> uiBlocked["UI thread blocked"]
+  handler --> mutateAssets["global jsonAssets mutation"]
+  uiBlocked --> uiUpdate["Subsequent UI updates\n(out-of-order or delayed)"]
+```
+
+### Key risks and immediate mitigations
+
+- Synchronous AJAX calls
+  - Risk: Block the UI thread and delay any follow-up handlers or animations.
+  - Mitigation: Switch to async requests with explicit loading indicators and consistent success/error handling.
+- Global mutable state (`jsonAssets`, `FlyingStarRootPath`)
+  - Risk: Multiple modules read and write shared objects, which causes hidden dependencies and makes bugs hard to trace.
+  - Mitigation: Wrap globals in accessor functions or a dedicated store and centralize mutations.
+- HTML string builders and fragile selectors
+  - Risk: StringBuilder logic depends on exact HTML structure; selectors like `$('#someId')` or deep descendant chains break easily when markup changes.
+  - Mitigation: Encapsulate DOM creation in `domBuilders.js` and expose small, reusable render functions. Prefer data attributes and stable ids/classes.
+- Mixed concerns in large files
+  - Risk: Functions for assets, assessments, approvals, and tickets live in the same file, which blurs boundaries and complicates testing.
+  - Mitigation: Group related functions into namespaces/modules and slowly move them into dedicated files.
+- Inconsistent error handling
+  - Risk: Some AJAX calls show user messages, others fail silently, leaving users unsure what happened.
+  - Mitigation: Standardize error handling via `ajaxClient.js` and `ShowMessage`, and log details for debugging.
+
+Addressing these issues methodically will make the Welcome page easier to extend and reduce the chance that small UI changes cause system-wide regressions.

@@ -1,0 +1,385 @@
+---
+title: "Bootstrap v4.5.3 — JavaScript Components"
+description: "Reference and architecture guide for the bundled Bootstrap 4.5.3 JavaScript runtime, covering components, lifecycles, DOM integration, dependencies (jQuery/Popper), and common usage patterns."
+---
+
+## Purpose
+
+Bootstrap v4.5.3’s JavaScript bundle provides the behavior layer for Bootstrap UI components in this codebase. It connects HTML markup and CSS styling to runtime behavior through jQuery plugins, custom events, and Popper-based positioning.
+
+This page explains how the bundled runtime in `Content/vendors/Squad1/bootstrap-4.5.3/js` fits into the frontend stack, what components it exposes, and how it integrates with platform APIs. Engineers can use this as a reference when wiring application code to Bootstrap widgets, debugging lifecycle issues, or planning upgrades.
+
+```mermaid
+flowchart LR
+  AppCode[Application Code]
+  BootstrapBundle[Bootstrap 4.5.3 JS Bundle]
+  jQuery[jQuery]
+  Popper[Popper.js]
+  BrowserDOM[Browser DOM]
+  WindowAPIs[Window / Browser APIs]
+
+  AppCode --> BootstrapBundle
+  BootstrapBundle --> jQuery
+  BootstrapBundle --> Popper
+  BootstrapBundle --> BrowserDOM
+  BrowserDOM --> WindowAPIs
+```
+
+## Scope
+
+This section clarifies what this documentation covers so engineers know when to rely on it and when to consult other references.
+
+In scope:
+
+- Bootstrap v4.5.3 JavaScript bundles in `Content/vendors/Squad1/bootstrap-4.5.3/js`
+- Component behavior: `Modal`, `Tooltip`, `Dropdown`, `Carousel`, `Alert`, `Collapse`, `Toast`, `Popover`, `Tab`, `ScrollSpy`, `Button`
+- Data-API wiring via `data-*` attributes and delegated event handlers
+- jQuery plugin integration (`$.fn.modal`, `$.fn.tooltip`, etc.)
+- Popper.js usage for positioning tooltips, popovers, and dropdown menus
+- Event lifecycles, custom events, and per-element instance management
+- File-level artifacts: readable vs minified bundles and source maps
+
+Out of scope:
+
+- Bootstrap CSS internals, SASS variables, and theming pipeline
+- Server-side rendering specifics or Node-only environments
+- Application-specific wrappers around Bootstrap components
+- Non-Bootstrap vendor libraries in `third-party-assets` that do not belong to Bootstrap
+- Detailed Popper.js internals beyond how Bootstrap configures it
+
+Bootstrap’s JavaScript sits in the presentation layer, so this guide focuses on runtime behavior, integration, and constraints rather than visual design or application business logic.
+
+## Quick Facts
+
+The table below summarizes the main technical facts about the Bootstrap 4.5.3 JavaScript bundle in this repository.
+
+| Property | Value |
+| --- | --- |
+| Bootstrap JS version | 4.5.3 |
+| Files | `bootstrap.js`, `bootstrap.min.js`, `bootstrap.bundle.js`, `bootstrap.bundle.min.js`, optional `.map` files |
+| Location | `Content/vendors/Squad1/bootstrap-4.5.3/js/` |
+| Dependencies | `jQuery`, `Popper.js`, standard browser DOM/Window APIs |
+| Primary export style | jQuery plugins + global `bootstrap` namespace helpers (depending on build) |
+| Components | Alert, Button, Carousel, Collapse, Dropdown, Modal, Popover, ScrollSpy, Tab, Toast, Tooltip |
+| Data-API | `data-toggle`, `data-target`, `data-*` attributes with delegated listeners on `document` |
+| Positioning engine | Popper.js for Tooltip, Popover, Dropdown |
+| Supported environment | Modern browsers with ES5 features (and IE11 with polyfills) |
+
+These facts help you decide whether this bundle matches your required browser support, dependency stack, and integration style.
+
+## Components Overview
+
+Bootstrap 4.5.3 exposes each UI widget as a class-like constructor with a jQuery plugin wrapper and a Data-API. The table maps major components to their responsibilities and primary entry points.
+
+| Component | Purpose | Core Class/Module | Key Methods / Events |
+| --- | --- | --- | --- |
+| Alert | Dismissible messages that auto-remove from the DOM | `Alert` | Methods: `close`, `dispose`. Events: `close.bs.alert`, `closed.bs.alert` |
+| Button | Toggleable button states and `active` styles | `Button` | Methods: `toggle`, `dispose`. No custom events by default |
+| Carousel | Slideshow of items with controls and indicators | `Carousel` | Methods: `cycle`, `pause`, `next`, `prev`, `to`, `dispose`. Events: `slide.bs.carousel`, `slid.bs.carousel` |
+| Collapse | Expand/collapse content regions, accordion patterns | `Collapse` | Methods: `show`, `hide`, `toggle`, `dispose`. Events: `show.bs.collapse`, `shown.bs.collapse`, `hide.bs.collapse`, `hidden.bs.collapse` |
+| Dropdown | Toggle dropdown menus anchored to triggers | `Dropdown` | Methods: `toggle`, `show`, `hide`, `update`, `dispose`. Events: `show.bs.dropdown`, `shown.bs.dropdown`, `hide.bs.dropdown`, `hidden.bs.dropdown` |
+| Modal | Overlaid dialog windows with backdrop and focus trap | `Modal` | Methods: `show`, `hide`, `toggle`, `handleUpdate`, `dispose`. Events: `show.bs.modal`, `shown.bs.modal`, `hide.bs.modal`, `hidden.bs.modal`, `loaded.bs.modal` |
+| Popover | Floating rich-content popups built on Tooltip | `Popover` | Methods: `show`, `hide`, `toggle`, `dispose`. Events reuse tooltip events with `.bs.popover` namespace |
+| ScrollSpy | Track scroll position and update navigation links | `ScrollSpy` | Methods: `refresh`, `dispose`. Events: `activate.bs.scrollspy` |
+| Tab | Tabbed navigation between panels | `Tab` | Methods: `show`, `dispose`. Events: `show.bs.tab`, `shown.bs.tab`, `hide.bs.tab`, `hidden.bs.tab` |
+| Toast | Lightweight notification toasts | `Toast` | Methods: `show`, `hide`, `dispose`. Events: `show.bs.toast`, `shown.bs.toast`, `hide.bs.toast`, `hidden.bs.toast` |
+| Tooltip | Small hover/focus prompts for elements | `Tooltip` | Methods: `show`, `hide`, `toggle`, `dispose`, `enable`, `disable`, `toggleEnabled`, `update`. Events: `show.bs.tooltip`, `shown.bs.tooltip`, `hide.bs.tooltip`, `hidden.bs.tooltip`, `inserted.bs.tooltip` |
+
+Each component manages its own DOM state and ARIA attributes but follows shared patterns for configuration, lifecycle, and event naming, which simplifies learning and debugging across the library.
+
+## Architecture & Design Patterns
+
+Bootstrap’s JavaScript architecture combines shared base utilities with per-component classes, all wrapped as jQuery plugins and Data-API handlers. This design keeps component behavior consistent while still allowing flexible configuration.
+
+```mermaid
+classDiagram
+  class BaseComponent {
+    +_element
+    +dispose()
+  }
+
+  class Util {
+    +getSelectorFromElement()
+    +typeCheckConfig()
+    +getUID(prefix)
+  }
+
+  class EventHandler {
+    +on()
+    +off()
+    +trigger()
+  }
+
+  class Modal
+  class Tooltip
+  class Dropdown
+  class Popover
+  class Toast
+
+  BaseComponent <|-- Modal
+  BaseComponent <|-- Tooltip
+  BaseComponent <|-- Dropdown
+  BaseComponent <|-- Popover
+  BaseComponent <|-- Toast
+
+  Modal ..> Util
+  Tooltip ..> Util
+  Dropdown ..> Util
+  Popover ..> Util
+  Toast ..> Util
+  Modal ..> EventHandler
+  Tooltip ..> EventHandler
+  Dropdown ..> EventHandler
+  Popover ..> EventHandler
+  Toast ..> EventHandler
+```
+
+```mermaid
+erDiagram
+  DOMElement ||--o{ ComponentInstance : "has"
+  DataRegistry ||--o{ ComponentInstance : "stores"
+
+  DOMElement {
+    string id
+    string dataAttributes
+  }
+
+  ComponentInstance {
+    string type
+    string uid
+  }
+
+  DataRegistry {
+    string key
+  }
+```
+
+| Pattern | How it's implemented | Relevant Files/Functions |
+| --- | --- | --- |
+| Observer / Publish–Subscribe | Components trigger namespaced DOM events (e.g., `show.bs.modal`) and listen to native events via delegated handlers | `bootstrap.js` `EventHandler` helpers, `P.trigger`-style wrappers inside the bundle |
+| Factory | Static `jQueryInterface` functions and internal helpers create component instances for elements and options | Component class definitions in `bootstrap.js`, per-component `DATA_KEY` + `getInstance` helpers |
+| Per-element Singleton / Data registry | Each DOM element stores a single component instance in an internal data store keyed by component name | Data registry utilities inside `bootstrap.js` (internal `Data` helper) |
+| Adapter / Bridge (jQuery ↔ DOM) | Each plugin registers as `$.fn.componentName` and forwards calls to the underlying class, mapping jQuery collections to raw DOM nodes | jQuery plugin bridge near bottom of each component module in `bootstrap.js` / `bootstrap.bundle.js` |
+| Plugin / Strategy (Popper modifiers) | Tooltip/Popover/Dropdown configure Popper with a modifiers array, which acts like a strategy pipeline for placement, offset, and flipping | Popper factory integration in `bootstrap.bundle.js` (`Popper` configuration inside Tooltip/Popover/Dropdown code) |
+| Module / Closure encapsulation | UMD/IIFE wrap all component definitions and private helpers, exposing only public plugin APIs | Top-level wrapper in `bootstrap.js` / `bootstrap.bundle.js` |
+
+These patterns keep behavior discoverable and consistent while still allowing you to hook into events, replace factories, or layer your own abstractions on top of Bootstrap.
+
+## Component Lifecycle & Events
+
+Bootstrap components follow a predictable lifecycle with init, show/hide transitions, and disposal. Components broadcast events at key points so application code can observe or cancel actions.
+
+```mermaid
+sequenceDiagram
+  participant AppCode
+  participant EventSystem as Event System
+  participant Modal
+  participant DOM
+  participant Popper
+
+  AppCode->>Modal: `$('#myModal').modal('show')`
+  Modal->>EventSystem: trigger `show.bs.modal`
+  EventSystem-->>AppCode: handlers run (can preventDefault)
+  alt not canceled
+    Modal->>DOM: add classes, inject backdrop
+    Modal->>Popper: (if needed) create/update instance
+    Modal->>EventSystem: trigger `shown.bs.modal`
+  end
+```
+
+```mermaid
+flowchart TD
+  Trigger[Trigger click or Data API] --> ShowCall[Component show]
+  ShowCall --> BeforeShow[Trigger beforeShowEvent]
+  BeforeShow -->|canceled| StopShow[Stop]
+  BeforeShow -->|not canceled| Animation[Run CSS transition]
+  Animation --> ShownEvent[Trigger shownEvent]
+  ShownEvent --> WaitHide[Later: trigger hide]
+
+  WaitHide --> HideCall[Component hide]
+  HideCall --> BeforeHide[Trigger beforeHideEvent]
+  BeforeHide -->|canceled| StopHide[Stop]
+  BeforeHide -->|not canceled| HideAnimation[Run hide transition]
+  HideAnimation --> HiddenEvent[Trigger hiddenEvent]
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> hidden
+  hidden --> showing
+  showing --> shown
+  shown --> hiding
+  hiding --> hidden
+```
+
+| Component | Event | When fired | Cancelable? |
+| --- | --- | --- | --- |
+| Modal | `show.bs.modal` | Before a modal starts showing | Yes (prevent default) |
+| Modal | `shown.bs.modal` | After the modal finishes showing and focus moves | No |
+| Modal | `hide.bs.modal` | Before a modal hides (includes backdrop click or ESC) | Yes |
+| Modal | `hidden.bs.modal` | After the modal hides and DOM classes update | No |
+| Tooltip | `show.bs.tooltip` | Before tooltip shows | Yes |
+| Tooltip | `shown.bs.tooltip` | After tooltip positions and inserts into DOM | No |
+| Tooltip | `hide.bs.tooltip` | Before tooltip hides | Yes |
+| Tooltip | `hidden.bs.tooltip` | After tooltip detaches from DOM | No |
+| Dropdown | `show.bs.dropdown` | Before dropdown menu opens | Yes |
+| Dropdown | `shown.bs.dropdown` | After dropdown menu opens and positions | No |
+| Dropdown | `hide.bs.dropdown` | Before dropdown menu closes | Yes |
+| Dropdown | `hidden.bs.dropdown` | After dropdown menu closes | No |
+
+You should subscribe to these events when you need to synchronize other UI, cancel default behavior, or instrument analytics around user interactions.
+
+## DOM Interaction & Positioning (Popper Integration)
+
+Components like Tooltip, Popover, and Dropdown interact heavily with the DOM and rely on Popper.js for placement. Bootstrap wraps Popper configuration so you work mainly with simple options like `placement` and `offset`.
+
+```mermaid
+flowchart TD
+  ComponentInit[Component init] --> createPopper[createPopper reference popper options]
+  createPopper --> PopperInstance[PopperInstance]
+  PopperInstance --> updatePosition[update position]
+  windowResize[window resize] --> updatePosition
+  scrollEvent[scroll] --> updatePosition
+  PopperInstance --> destroyPopper[destroyPopper]
+```
+
+```mermaid
+sequenceDiagram
+  participant jQueryAPI as jQuery API
+  participant AdapterBridge as Plugin Bridge
+  participant NativeDOM as Native DOM
+  participant Component
+
+  jQueryAPI->>AdapterBridge: `$('.btn').dropdown('toggle')`
+  AdapterBridge->>NativeDOM: iterate elements
+  NativeDOM->>Component: `Dropdown.getOrCreateInstance(element)`
+  Component->>NativeDOM: update classes, ARIA attributes
+```
+
+| Component | Default Placement | Common Modifiers | Override Points |
+| --- | --- | --- | --- |
+| Tooltip | `top` | `offset`, `flip`, `preventOverflow` | Options: `placement`, `offset`, `container`, `boundary` |
+| Popover | `right` | `offset`, `flip`, `preventOverflow` | Options: `placement`, `offset`, `container`, `boundary`, `fallbackPlacement` |
+| Dropdown | `bottom-start` | `offset`, `flip`, `preventOverflow` | Options: `popperConfig` (function or object), `offset`, `display` |
+
+For advanced positioning, pass a `popperConfig` function to components that expose it so you can customize modifiers without forking Bootstrap.
+
+## Integration & Dependencies
+
+Bootstrap’s JavaScript relies on jQuery for its plugin and event APIs, and on Popper.js for correct placement of floating UI. You must load these dependencies in the right order.
+
+| Dependency | Role | Required Version / Range | Notes |
+| --- | --- | --- | --- |
+| jQuery | Core DOM selection, event handling, plugin surface (`$.fn`) | ~1.9.1, 2.x, or 3.x (Bootstrap 4 officially recommends 1.9.1+ with 3.x preferred) | Load before `bootstrap.js` or `bootstrap.bundle.js` |
+| Popper.js | Positioning engine for Tooltip, Popover, Dropdown | `^1.16.0` for Bootstrap 4.5.3 | Required unless you only use components that do not depend on Popper; already included in `bootstrap.bundle.js` |
+| Browser DOM / Window APIs | DOM manipulation, events, `getComputedStyle`, `CustomEvent` | Modern browsers; IE11 requires polyfills | Required by all components |
+
+Use `bootstrap.bundle.js` when you want a single script that includes Popper, and `bootstrap.js` when you prefer to manage Popper separately (for example via your own bundler).
+
+## API Reference Summary
+
+Bootstrap exposes a compact public API per component: constructor options, instance methods, and events. This section highlights common entry points so you can wire components quickly.
+
+| Component | Options (key) | Important Methods | Notable Events |
+| --- | --- | --- | --- |
+| Modal | `backdrop`, `keyboard`, `focus`, `show` | `show`, `hide`, `toggle`, `handleUpdate`, `dispose` | `show.bs.modal`, `shown.bs.modal`, `hide.bs.modal`, `hidden.bs.modal`, `loaded.bs.modal` |
+| Tooltip | `animation`, `placement`, `template`, `trigger`, `title`, `delay`, `html`, `container`, `boundary`, `offset` | `show`, `hide`, `toggle`, `update`, `enable`, `disable`, `dispose` | `show.bs.tooltip`, `shown.bs.tooltip`, `hide.bs.tooltip`, `hidden.bs.tooltip`, `inserted.bs.tooltip` |
+| Dropdown | `offset`, `flip`, `boundary`, `display`, `reference`, `popperConfig` | `toggle`, `show`, `hide`, `update`, `dispose` | `show.bs.dropdown`, `shown.bs.dropdown`, `hide.bs.dropdown`, `hidden.bs.dropdown` |
+| Collapse | `toggle`, `parent` | `show`, `hide`, `toggle`, `dispose` | `show.bs.collapse`, `shown.bs.collapse`, `hide.bs.collapse`, `hidden.bs.collapse` |
+| Carousel | `interval`, `keyboard`, `pause`, `wrap`, `ride` | `cycle`, `pause`, `next`, `prev`, `to`, `dispose` | `slide.bs.carousel`, `slid.bs.carousel` |
+| Toast | `animation`, `autohide`, `delay` | `show`, `hide`, `dispose` | `show.bs.toast`, `shown.bs.toast`, `hide.bs.toast`, `hidden.bs.toast` |
+
+You typically configure options via `data-*` attributes or by passing an options object to the jQuery plugin, then rely on events and methods for dynamic behavior.
+
+## Files, Builds & Artifacts
+
+This directory contains multiple Bootstrap JavaScript builds for different usage scenarios. Choose the build that matches your packaging and debugging needs.
+
+| File | Purpose | Minified? | Notes |
+| --- | --- | --- | --- |
+| `bootstrap.js` | Core Bootstrap JS without bundled Popper; readable source | No | Use when you manage Popper separately (e.g., via your bundler); best for debugging |
+| `bootstrap.min.js` | Minified core Bootstrap JS without Popper | Yes | Use in production with external Popper |
+| `bootstrap.bundle.js` | Bootstrap JS with Popper.js bundled; readable source | No | Simplest drop-in for pages that require tooltips, popovers, and dropdowns |
+| `bootstrap.bundle.min.js` | Minified Bootstrap + Popper bundle | Yes | Recommended for production when you do not use your own bundler |
+| `bootstrap.js.map` / `bootstrap.bundle.js.map` | Source maps for debugging | N/A | Enable when you need to step through original sources in devtools |
+
+For development, prefer non-minified files with source maps. For production, prefer minified files and rely on bundler or cache-control settings for performance.
+
+## Migration & Compatibility Notes
+
+Bootstrap 4.5.3 maintains the Bootstrap 4 plugin model but introduces behavioral tweaks and compatibility constraints compared to older releases. Understand these changes before upgrading or integrating.
+
+| Issue / Breaking Change | Impact | Migration Advice |
+| --- | --- | --- |
+| jQuery version expectations | Older jQuery &lt;1.9 or very old 1.x releases do not support required APIs | Upgrade to a supported jQuery version (prefer 3.x) before adopting the bundle |
+| Popper.js dependency | Components that rely on Popper fail (wrong placement, errors) if Popper does not load | Use `bootstrap.bundle.js` or ensure you load compatible Popper.js v1 before `bootstrap.js` |
+| Event namespacing (`.bs.*`) | Applications that listened to un-namespaced events break | Update listeners to use namespaced events like `shown.bs.modal` instead of raw DOM events |
+| Tooltip / Popover default options | Some defaults (e.g., `sanitize`, `boundary`) changed between Bootstrap minor versions | Review current options and set explicit values for security-sensitive behavior |
+| Removed or deprecated options in minor 4.x updates | Deprecated configuration may no longer take effect | Check the official 4.5.3 changelog and remove or replace deprecated options in initializers |
+
+Check upstream Bootstrap 4.5.3 release notes when you plan major upgrades, especially from Bootstrap 3 or from very early 4.x betas.
+
+## Testing, Debugging & Observability
+
+Bootstrap components integrate well with standard browser devtools and JavaScript test frameworks. The following practices help validate behavior and troubleshoot issues.
+
+```mermaid
+flowchart TD
+  Reproduce[Reproduce issue] --> InspectEvents[Inspect events in DevTools]
+  InspectEvents --> CheckDOM[Check DOM classes and ARIA]
+  CheckDOM --> VerifyPopper[Verify Popper instance and placement]
+  VerifyPopper --> Fix[Apply fix JS CSS config]
+```
+
+| Task | Command / Tool | Purpose |
+| --- | --- | --- |
+| Unit test plugin initialization | Jest/Mocha + JSDOM + jQuery | Verify methods like `.modal()`, `.collapse()` and check DOM side effects |
+| Integration test user flows | Cypress / Playwright | Simulate clicks, keyboard events, and assertions on visible state |
+| Inspect events | Browser DevTools console (`$(el).on('show.bs.modal', ...)`) | Confirm that lifecycle events fire in expected order and detect unexpected cancellations |
+| Check Popper configuration | DevTools console (`tooltip._popper`, `dropdown._popper`) | Inspect placement, modifiers, and update it during debugging |
+| Monitor performance | Performance tab, `console.time` around show/hide | Detect expensive layouts or too many Popper instances |
+| Log observability hooks | Custom handlers for `.on('shown.bs.*')` events | Track component usage in analytics or custom telemetry |
+
+Add small, targeted event listeners during development to gain insight into how components behave without permanently polluting production code.
+
+## Common Usage Patterns & Examples
+
+Most integration tasks boil down to a few recurring patterns: Data-API usage, programmatic control, and configuration via options. Use these examples as starting points.
+
+| Scenario | Minimal Example | Notes |
+| --- | --- | --- |
+| Data-API modal trigger | `<button type="button" class="btn btn-primary" data-toggle="modal" data-target="#myModal">Open</button>`<br />`<div id="myModal" class="modal" tabindex="-1" role="dialog">...</div>` | Bootstrap wires click handlers on elements with `data-toggle="modal"` and reads `data-target` to find the modal element |
+| Programmatic modal control | `$('#myModal').modal('show');`<br />`$('#myModal').on('hidden.bs.modal', () => console.log('Modal closed'));` | Use the jQuery plugin to show/hide and attach event listeners for lifecycle hooks |
+| Tooltip initialization | `$('[data-toggle="tooltip"]').tooltip({ placement: 'top', html: false });` | Call once on DOM ready; Bootstrap reads `title` attribute or `data-original-title` for content |
+| Dropdown toggle | `<button class="btn btn-secondary dropdown-toggle" data-toggle="dropdown">Menu</button>`<br />`<div class="dropdown-menu">...</div>` | Data-API attaches the `click` listener; you can also call `$('.dropdown-toggle').dropdown('toggle')` in code |
+| Destroy component instances | `$('#myToast').toast('dispose');`<br />`$('[data-toggle="tooltip"]').tooltip('dispose');` | Dispose when you remove elements dynamically to avoid memory leaks and orphaned event handlers |
+
+Prefer Data-API for simple markup-only behaviors and switch to programmatic control in more dynamic or stateful UIs.
+
+## Security & Performance Considerations
+
+Bootstrap’s JavaScript touches HTML content and manages many event listeners, so you must consider both security and performance when configuring components.
+
+| Concern | Recommendation | Where to inspect in code |
+| --- | --- | --- |
+| XSS via Tooltip/Popover HTML | Avoid untrusted HTML in `title`/`content`; keep `html: false` or enable `sanitize` with allowed tags/attributes | Tooltip/Popover options handling in `bootstrap.js` (`sanitize`, `whiteList`) |
+| Dynamic `innerHTML` injections | Sanitize any user-controlled content and prefer text nodes over raw HTML strings | Tooltip/Popover template and content rendering logic |
+| Excess Popper instances | Reuse components where possible, and call `dispose` before removing elements from DOM | Tooltip/Popover/Dropdown `dispose` and Popper teardown logic inside `bootstrap.bundle.js` |
+| Heavy repaint/reflow from transitions | Limit nested transitions, avoid animating large DOM trees, and tune `transition` CSS | Modal, Collapse, Carousel transition handling and `reflow` utilities |
+| Global delegated handlers on large documents | Keep DOM structure reasonable and avoid deeply nested interactive elements | Data-API event delegation in `bootstrap.js` on `document` |
+
+Treat Tooltip and Popover configuration as part of your security surface, especially in pages that render user-generated content.
+
+## References & Additional Resources
+
+Use the following resources when you need deeper background, full API surface details, or upstream issue tracking.
+
+| Resource | Type | Location |
+| --- | --- | --- |
+| Bootstrap 4.5 documentation | Official docs (components, JS API, migration) | https://getbootstrap.com/docs/4.5/getting-started/introduction/ |
+| Bootstrap GitHub repository | Source code, issues, changelog for 4.5.x | https://github.com/twbs/bootstrap |
+| Popper.js documentation (v1) | Positioning engine docs used by Bootstrap 4 | https://popper.js.org/1-docs.html |
+| CDN script references | Example script tags for including Bootstrap and dependencies | https://getbootstrap.com/docs/4.5/getting-started/introduction/#js |
+| Release notes / changelog | Detailed list of changes between versions | `CHANGELOG.md` in the upstream repo |
+
+Combine this page with upstream docs when you need both project-specific context and canonical vendor behavior details.

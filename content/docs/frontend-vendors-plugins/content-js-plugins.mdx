@@ -1,0 +1,385 @@
+---
+title: "Plugin Shell & Integration Surface"
+description: "Overview of the front-end plugin shell in `Content/js/plugins`, showing how it wires DataTables, Highcharts/Highstock, FullCalendar and related adapters into the host UI, with guidance for integration, lifecycle, dependencies and maintenance."
+---
+
+## Purpose
+
+The plugin shell in `Content/js/plugins` defines the extension surface for the front-end presentation layer. It lets the UI load and coordinate third-party runtimes such as DataTables, Highcharts/Highstock, and calendar cores without changing core controllers.
+
+This layer standardizes how plugins register, how adapters expose configuration, and how host components trigger initialization and draw/update cycles. It reduces coupling between the host UI and bundled libraries, so teams can upgrade or swap runtimes with fewer changes.
+
+The page explains how the shell structures adapters and registries, how it orchestrates plugin lifecycle, and what expectations both producers (plugin authors) and consumers (UI components) must follow.
+
+## Scope
+
+The plugin shell covers a specific slice of the client-side stack. It hosts integration code and adapters, not the full application or build system.
+
+**In scope:**
+
+- `Content/js/plugins` layout and responsibilities
+- Registration and lookup patterns for plugins and adapters
+- Integration of table runtimes:
+  - `Content/js/plugins/tables/datatables/**`
+  - DataTables bundles and `datatables.js`
+- Visualization adapters:
+  - `Content/js/plugins/visualization/highcharts/**`
+  - Highcharts, Highstock, and their extensions (3D, more, solid gauge)
+- Domain cores wired via adapters (for example FullCalendar, when present under `Content/js/plugins`)
+- Plugin lifecycle semantics (register / init / draw / teardown)
+- Runtime dependencies in the plugin layer (DOM, jQuery, Node-style APIs inside bundles)
+
+**Out of scope:**
+
+- Server-side controllers and APIs
+- Build pipeline internals (bundling, tree-shaking, minification configuration)
+- Global application routing or page-level React/Vue/etc. components
+- Back-end data shaping for tables or charts
+- Generic JavaScript utility modules outside `Content/js/plugins`
+
+This separation keeps the page focused on how the plugin shell extends the UI in a controlled way, not on broader platform architecture.
+
+## Quick Facts
+
+The table below helps you locate key plugin shell components and understand their roles.
+
+| Entity | Type | Location | Notes |
+| --- | --- | --- | --- |
+| Plugin shell root | Directory | `Content/js/plugins` | Entry point for all front-end plugins and adapters. |
+| DataTables core (1.12.1) | Bundle | `Content/js/plugins/tables/datatables/1.12.1/datatables.js` | Large table runtime plus utilities (export, fonts, compression). |
+| DataTables core (1.13.1) | Bundle | `Content/js/plugins/tables/datatables/1.13.1/datatables.js` | Newer DataTables core; check integration for version-specific behavior. |
+| Highcharts core | Runtime | `Content/js/plugins/visualization/highcharts/highcharts.js` | Minified Highcharts entry; thin wrapper around `highcharts.src.js`. |
+| Highcharts source | Runtime (dev) | `Content/js/plugins/visualization/highcharts/highcharts.src.js` | Readable Highcharts source used for debugging and adapter work. |
+| Highstock high-level bundle | Runtime | `Content/js/plugins/visualization/highcharts/highstock.2.1.5.js` | Stock chart runtime; integrates with Highcharts adapters. |
+| Highstock alt bundle | Runtime | `Content/js/plugins/visualization/highcharts/highstock1.js` | Alternate Highstock distribution for compatibility. |
+| Highcharts 3D extension | Plugin | `Content/js/plugins/visualization/highcharts/highcharts-3d.js` | Extends Highcharts with 3D chart types. |
+| Highcharts more (src/min) | Plugin | `Content/js/plugins/visualization/highcharts/highcharts-more.src.js`, `highcharts-more.js` | Adds extra chart types (e.g., polar). |
+| Highcharts solid gauge | Plugin | `Content/js/plugins/visualization/highcharts/solid-gauge.js` | Adds solid gauge charts to Highcharts. |
+| Visualization adapters | Adapters | `Content/js/plugins/visualization/**` | Map application data into Highcharts/Highstock options and outputs. |
+| DataTables integration plugins | Adapters/Glue | `Content/js/plugins/tables/datatables/**` | Wire DataTables instances into host UI, events, and export flows. |
+| Form plugins | UI plugins | `Content/js/plugins/forms/**` (when present) | Attach behavior and validation to forms without touching core controllers. |
+
+These entities form the concrete surface that host components depend on, so consistent registration and lifecycle behavior across them is critical.
+
+## Architecture Overview
+
+The plugin shell follows a clear separation: a registry tracks plugins, adapters wrap third-party runtimes, and host UI code talks to the registry, not directly to the libraries. This reduces direct dependency on specific library versions and simplifies upgrades.
+
+```mermaid
+classDiagram
+    class PluginRegistry {
+      +register(name, adapter)
+      +resolve(name)
+      +initAll(context)
+    }
+
+    class PluginAdapter {
+      <<interface>>
+      +name
+      +init(context)
+      +draw(data, options)
+      +update(data)
+      +destroy()
+    }
+
+    class HostController {
+      +boot()
+      +render()
+    }
+
+    class TableRuntime {
+      <<DataTables>>
+      +$(selector).DataTable(config)
+    }
+
+    class VisualizationRuntime {
+      <<Highcharts/Highstock>>
+      +Highcharts.chart(container, options)
+    }
+
+    PluginRegistry --> PluginAdapter : manages
+    HostController --> PluginRegistry : resolves
+    PluginAdapter --> TableRuntime : wraps
+    PluginAdapter --> VisualizationRuntime : wraps
+```
+
+```mermaid
+flowchart TD
+  hostUI[Host UI and page script]
+  registry[PluginRegistry content js plugins]
+    adapter[PluginAdapter]
+    datatables[DataTables integration]
+    highcharts[Highcharts core]
+
+    hostUI --> registry
+    registry --> adapter
+    adapter --> datatables
+    adapter --> highcharts
+    hostUI --> adapter
+```
+
+The host controller calls into `PluginRegistry` during page initialization, resolves adapters by name, and delegates all runtime-specific work to them. Adapters in turn call DataTables or Highcharts APIs and expose a stable set of hooks back to the host.
+
+## Dominant Design Patterns
+
+The plugin shell uses a small set of patterns repeatedly to keep behavior predictable and maintainable.
+
+| Pattern | Where Seen | Maintenance Implication |
+| --- | --- | --- |
+| Plugin / Registry | `PluginRegistry` in `Content/js/plugins`, registration helpers in table and visualization subdirectories | Centralizes plugin discovery and load order; changes to registration behavior affect all plugins uniformly. |
+| Adapter / Facade | DataTables integration adapters, Highcharts visualization adapters under `Content/js/plugins/visualization` | Shields host UI from library-specific APIs; simplifies upgrades but requires adapter updates when library surfaces change. |
+| Observer / EventEmitter | Event hooks in DataTables (draw, order, search), chart events in Highcharts adapters | Encourages decoupled listeners; requires clear naming and cleanup to avoid memory leaks. |
+| Constructor / Prototype | Core runtime objects like DataTables instances and Highcharts `Chart` objects | Exposes long-lived instances; adapters must manage lifecycle and avoid hidden globals. |
+| Factory and Registration | Helper functions that create configured adapters for specific chart types or table presets | Makes configuration reusable; risk of factory explosion if naming and scoping stay unclear. |
+| Singleton / Module Cache | Shared registries and service objects in `Content/js/plugins` | Ensures single point of truth; requires careful reset logic in tests. |
+| Decorator / Monkey-patching | Extensions that augment DataTables buttons or Highcharts prototypes | Powerful but fragile; version upgrades often break patches and require extra regression tests. |
+| Lazy getters / Memoization | On-demand initialization of heavy runtimes (e.g., only when a chart is visible) | Improves performance; requires strict lifecycle handling to avoid double-init or stale state. |
+
+Recognizing these patterns helps reviewers verify that new plugins align with existing design and do not introduce ad hoc integration code.
+
+## Integration Surface & APIs
+
+The integration surface centers on a small set of registration and adapter APIs that all plugins share. Following these conventions lets host components interact with diverse runtimes through a single, predictable contract.
+
+```mermaid
+sequenceDiagram
+    participant HostUI as Host UI
+    participant Registry as PluginRegistry
+    participant Adapter as PluginAdapter
+    participant DT as DataTables (datatables.js)
+    participant HC as Highcharts core
+
+    HostUI->>Registry: Registry.init(context)
+    Registry->>Adapter: register(name, adapter)
+    HostUI->>Registry: resolve(name)
+    Registry-->>HostUI: adapter
+    HostUI->>Adapter: init(initConfig)
+    Adapter->>DT: create DataTable() (if table)
+    Adapter->>HC: Highcharts.chart() (if chart)
+    HostUI->>Adapter: draw(data, options)
+    Adapter-->>HostUI: event callbacks
+```
+
+| API / Hook | Signature / Shape | Producer responsibilities | Consumer expectations |
+| --- | --- | --- | --- |
+| `PluginRegistry.register` | `register(name: string, adapter: PluginAdapter)` | Register adapter once under a stable, documented name; avoid side effects during registration. | Resolve known plugin names reliably; expect an error or null for unknown names. |
+| `PluginRegistry.resolve` | `resolve(name: string): PluginAdapter` | Return the exact adapter previously registered; avoid lazy side-effectful registration inside `resolve`. | Treat `resolve` as the only path to adapters; do not access global library objects directly. |
+| Adapter `init` | `init(context: { container, config, events })` | Create or attach to DOM nodes, initialize underlying runtime, subscribe to required events. | Call once before `draw`; receive an error if runtime or DOM dependencies are missing. |
+| Adapter `draw` | `draw(data, options?)` | Map data into library-specific config, call runtime render/update methods, emit draw-complete events. | Call after `init`; expect idempotent behavior when data does not change. |
+| Adapter `update` | `update(patch)` | Apply partial updates to underlying runtime without full re-init; respect diff contract. | Use for frequent small changes (filters, zoom); expect better performance than full redraw. |
+| Adapter `destroy` | `destroy()` | Clean up DOM bindings, event handlers, and in-memory references to runtimes and registries. | Call when the host removes the component to avoid leaks. |
+| Event hooks | `on(eventName, handler)` or config callbacks | Document supported events, call handlers with stable payload shapes. | Attach listeners using documented names; rely on consistent payloads across versions. |
+
+Adapters should favor simple, explicit options objects and avoid leaking raw library config into the host. When pass-through remains necessary, document which keys the adapter respects and which it forwards unmodified.
+
+## DataTables Integration (practical notes)
+
+DataTables integration under `Content/js/plugins/tables/datatables/**` wraps the large `datatables.js` bundles and related utilities into a predictable interface. The adapter layer separates table behavior (columns, paging, sorting) from heavy export/print helpers.
+
+```mermaid
+flowchart LR
+    userAction[User clicks Export/Print]
+    dtInstance[DataTables instance]
+    buttonsPlugin[DataTables buttons integration]
+  dtBundle[DataTables bundle utilities fonts compression codecs]
+    output[Generated file or print view]
+
+    userAction --> dtInstance
+    dtInstance --> buttonsPlugin
+    buttonsPlugin --> dtBundle
+    dtBundle --> output
+```
+
+| Risk | Why it matters | Mitigation |
+| --- | --- | --- |
+| Large bundle size from co-bundled utilities | Increases page load time and memory; impacts low-bandwidth or mobile users. | Load DataTables bundles only on pages that need them; consider code splitting and lazy initialization. |
+| Tight coupling between UI controllers and DataTables APIs | Makes upgrades from one DataTables version to another painful; duplicates logic across screens. | Route all DataTables access through adapters in `Content/js/plugins/tables/datatables`; hide direct `$(selector).DataTable(...)` calls inside adapters. |
+| Hidden Node-style dependencies (Buffer/stream-like helpers) | Breaks execution in non-browser environments (SSR, tests) and complicates bundling. | Wrap such calls behind feature checks; stub or mock in tests; keep these helpers in isolated modules. |
+| Fragile configuration spread across controllers | Causes inconsistent behavior between tables and unexpected regressions during refactors. | Centralize default table config in a shared adapter factory; let controllers override only documented keys. |
+| Export pipeline tightly coupled to table DOM | Fails when controllers change DOM structure; makes headless exports difficult. | Drive export from data models rather than DOM where possible; document required DOM contracts if DOM access remains necessary. |
+
+Adapters should treat `datatables.js` as an implementation detail and expose higher-level semantics such as "paged sortable table with export" to host controllers.
+
+## Visualization Adapters
+
+Visualization adapters under `Content/js/plugins/visualization/highcharts/**` standardize how the UI creates charts, stock charts, and advanced visualizations (3D, polar, solid gauge) using Highcharts and Highstock. They map application data into Highcharts options and handle resize and redraw behavior.
+
+```mermaid
+sequenceDiagram
+    participant DataSrc as Data source
+    participant VizAdapter as Visualization Adapter
+    participant HC as Highcharts core
+    participant HCPlugin as Highcharts extension
+    participant Host as Host UI
+
+    DataSrc-->>VizAdapter: dataset + meta
+    VizAdapter->>HC: build options and call chart()
+    HC->>HCPlugin: apply extension (3D/heatmap/solid gauge)
+    HCPlugin-->>HC: augment rendering
+    HC-->>Host: rendered chart
+    Host->>VizAdapter: resize/redraw events
+    VizAdapter->>HC: update size or series
+```
+
+| Capability | Description | Example/Where |
+| --- | --- | --- |
+| Data mapping | Convert domain objects into Highcharts `series`, `xAxis`, `yAxis`, and tooltip formats. | Adapter functions in `Content/js/plugins/visualization/highcharts/**` that accept raw timeseries data and emit `Highcharts.Options`. |
+| Preset chart types | Provide factories for common chart types (line, bar, area, stock, gauges) with sensible defaults. | Preset configs that wrap `Highstock.2.1.5` with common stock chart options. |
+| Extension wiring | Enable Highcharts plugins such as `highcharts-more`, `highcharts-3d`, and `solid-gauge`. | Initialization code that calls `Highcharts.setOptions` and ensures plugins load before adapters create charts. |
+| Responsive behavior | Handle container resize and layout changes without full teardown. | Adapter `update` method that calls `chart.setSize` or `chart.reflow` on layout events. |
+| Theming and styling | Apply shared colors, fonts, and legend rules across charts. | Shared theme module imported by all visualization adapters; sets `Highcharts.theme`. |
+| Event hooks | Bridge chart events (click, hover, zoom) back to host components. | Adapter that wires `point.events.click` to a host callback for drill-down navigation. |
+
+These adapters let the host treat visualizations as opaque components with well-defined inputs and outputs, instead of managing raw Highcharts internals in every controller.
+
+## Lifecycle & Registration Semantics
+
+Plugins follow a common lifecycle: the registry accepts registrations during boot, the host initializes adapters when needed, and adapters manage their own active and teardown states. Consistent lifecycle semantics keep resource usage predictable and reduce memory leaks.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Registered
+    Registered --> Initialized: init()
+    Initialized --> Active: first draw()
+    Active --> Active: update()/draw()
+    Active --> Suspended: detach from DOM
+    Suspended --> Active: reattach + draw()
+    Active --> Destroyed: destroy()
+    Suspended --> Destroyed: destroy()
+    Destroyed --> [*]
+```
+
+| Event/Hook | When fired | Typical handler responsibilities |
+| --- | --- | --- |
+| `register` | During application boot or plugin module load | Add adapter to `PluginRegistry`; validate required metadata (name, supported types). |
+| `init` | When the host first needs a plugin instance for a container | Query DOM, create underlying runtime object, attach event listeners, allocate large data structures. |
+| `draw` | After `init` and whenever the host needs a full render | Build runtime-specific config from current data; call the library render method; record last render state for diffing. |
+| `update` | When data or visual options change without requiring full rebuild | Apply targeted runtime updates (e.g., `chart.series[0].setData`, DataTables `rows().invalidate()`); avoid expensive operations. |
+| `detach` / suspend | When the host removes the component from the visible DOM but may reuse it later | Stop expensive timers and listeners; keep minimal in-memory state for fast resume. |
+| `destroy` | When the host no longer needs the plugin instance | Call library destroy APIs, remove DOM hooks, and clear references in registries or caches. |
+
+Plugin authors should implement these hooks explicitly and document any constraints (for example, "`update` assumes `init` already created a chart").
+
+## Runtime Dependencies & Constraints
+
+The plugin shell must deal with dependencies introduced by the underlying runtimes. Some bundles expect a browser DOM and jQuery, while others also include Node-style APIs.
+
+| Dependency | Where seen | Impact / Mitigation |
+| --- | --- | --- |
+| DOM APIs (`document`, `window`, canvas/SVG) | Highcharts/Highstock bundles and chart adapters; DataTables table rendering | Ties plugins to browser contexts; wrap initialization in checks and skip or mock in SSR and headless tests. |
+| jQuery (`$`, `jQuery`) | DataTables core (`datatables.js`), some integration helpers | Requires jQuery load before DataTables and adapters; use a single jQuery version and avoid direct DOM manipulation in controllers. |
+| Node-style `Buffer` / stream helpers | DataTables export utilities inside bundled scripts | Breaks in strict browser-only or sandboxed environments; isolate exports behind adapter APIs and stub in tests. |
+| Highcharts global (`Highcharts`) | Visualization adapters under `Content/js/plugins/visualization/highcharts/**` | Requires predictable global or module import order; the adapter should assert presence and fail fast with clear errors. |
+| Timezone and locale settings | Highcharts and DataTables date/time formatting | Impacts data interpretation and user experience; centralize timezone/locale configuration and share across adapters. |
+
+During integration, always confirm that tests cover missing-dependency scenarios and that adapters provide clear error messages when required globals are absent.
+
+## Maintenance Concerns & Best Practices
+
+The plugin shell centralizes many large, versioned bundles. Without clear practices, bundles grow unchecked, monkey patches break on upgrade, and plugins drift from shared conventions.
+
+| Concern | Symptoms | Recommended action |
+| --- | --- | --- |
+| Bundle size drift | Gradually slower initial loads; growing `datatables.js` and Highcharts bundles without review. | Track bundle size in CI; require review for large changes; consider splitting export/print helpers from core UI bundles. |
+| Fragile monkey-patching | Runtime errors after library upgrades; undocumented behavior differences between environments. | Minimize patches; prefer official extension points; encapsulate unavoidable patches in a dedicated module with tests. |
+| Version skew between core and plugins | Chart or table plugins fail after upgrading core runtime; missing methods or changed options. | Maintain explicit compatibility matrices; upgrade core and plugins together; add integration tests per major runtime version. |
+| Over-coupled controllers | Controllers call library APIs directly, bypassing adapters; duplicated logic across views. | Enforce adapter usage via code review; deprecate direct calls; add lint rules where possible. |
+| Lack of lifecycle cleanup | Memory leaks, event handlers firing after navigation, stale tooltips or overlays. | Always implement `destroy`; add tests that assert no handlers remain after teardown. |
+| Hidden environment assumptions | Code relies on global `window`, specific jQuery version, or DOM state. | Document assumptions in adapter headers; gate risky code behind checks; fail fast with readable messages. |
+
+Following these practices keeps the plugin shell predictable and easier to evolve as runtimes change.
+
+## Debugging & Testing Guidance
+
+A consistent debug flow reduces time spent diagnosing plugin initialization bugs, registration failures, and rendering regressions. The registry and adapters offer natural inspection points.
+
+```mermaid
+flowchart TD
+    enableDebug[Enable plugin debug flags]
+    loadPage[Load page with plugins]
+    inspectRegistry[Inspect PluginRegistry state]
+    triggerInit[Force init/draw on target plugin]
+    captureLogs[Capture logs and stack traces]
+    isolateAdapter[Isolate adapter vs runtime]
+
+    enableDebug --> loadPage
+    loadPage --> inspectRegistry
+    inspectRegistry --> triggerInit
+    triggerInit --> captureLogs
+    captureLogs --> isolateAdapter
+```
+
+Recommended steps:
+
+- Enable verbose logging for `Content/js/plugins` (for example via a `DEBUG` flag or query parameter).
+- In the browser console, inspect the registry object to confirm that:
+  - The expected plugin names appear.
+  - Adapters report the correct runtime versions.
+- Force `init` and `draw` on a suspect adapter from the console with controlled data to distinguish data issues from wiring issues.
+- Toggle Highcharts and DataTables debug options (when available) to see warnings about invalid config or missing dependencies.
+- For tests, mock DataTables and Highcharts with lightweight stubs so you can validate adapter behavior without rendering complex UI.
+
+Treat adapters as the first-class test targets: they contain your logic, while the external runtimes behave as black boxes with contract tests.
+
+## Migration & Upgrading Notes
+
+Upgrading heavy runtimes like DataTables and Highcharts requires deliberate planning, because bundles embed utilities and patches that affect multiple plugins. The plugin shell gives you a natural place to stage and test these upgrades.
+
+| Component | Upgrade steps | Primary risks |
+| --- | --- | --- |
+| DataTables core (`datatables.js`) | 1) Add new version under `Content/js/plugins/tables/datatables/<version>/`. 2) Update adapters to reference the new path and adjust integration APIs. 3) Run table-focused integration tests, especially export/print. 4) Remove deprecated paths after validation. | Behavior changes in ordering, filtering, or export; new dependencies in the bundle (e.g., extra utilities). |
+| DataTables bundles (export utilities) | 1) Audit bundled helpers (fonts, compression). 2) Decide whether to keep them inline or split into separate modules. 3) Update adapters to call new modules. 4) Re-test export flows and check bundle sizes. | Broken exports, larger-than-expected bundles, missing assets in some environments. |
+| Highcharts core (`highcharts.js` / `highcharts.src.js`) | 1) Drop in new version under `Content/js/plugins/visualization/highcharts/`. 2) Update adapters to match any API or option changes. 3) Re-run chart visual regression tests and event hook tests. 4) Coordinate with Highstock and plugin versions. | Subtle visual changes, deprecated options, or changed event semantics. |
+| Highstock and Highcharts plugins (`highstock*.js`, `highcharts-more`, `highcharts-3d`, `solid-gauge`) | 1) Align plugin versions with Highcharts core. 2) Verify that each plugin loads after core in the bundle order. 3) Test charts that rely on each extension. | Runtime errors when plugin expects a different core version; missing chart types after upgrade. |
+
+Before merging upgrades, require a checklist: updated version mapping, passing regression suite, and documented changes in adapter behavior.
+
+## Contributor Checklist — Adding or Updating a Plugin
+
+When contributors add a new plugin or modify an existing one, they should follow a consistent workflow. This keeps the plugin shell coherent and reduces surprise for reviewers.
+
+```mermaid
+sequenceDiagram
+    participant Dev as Contributor
+    participant Repo as Content/js/plugins
+    participant Registry as PluginRegistry
+    participant Tests as CI/tests
+
+    Dev->>Repo: Fork and create feature branch
+    Dev->>Repo: Implement adapter in plugins directory
+    Dev->>Registry: Register adapter with stable name
+    Dev->>Tests: Add unit and integration tests
+    Tests-->>Dev: Test results
+    Dev->>Repo: Document config and lifecycle
+    Dev->>Repo: Submit PR
+```
+
+| Checklist item | Why it matters | Required evidence |
+| --- | --- | --- |
+| Adapter implements standard interface (`init`, `draw`, `update`, `destroy`) | Ensures host components interact with all plugins consistently. | Adapter source showing all lifecycle methods; basic unit tests exercising each. |
+| Registration with `PluginRegistry` uses a clear, documented name | Avoids name collisions and confusion between plugins. | Registry changes and documentation that list the new plugin name and purpose. |
+| Configuration documented and validated | Prevents runtime errors and inconsistent defaults. | README or header comments explaining config keys; validation logic or tests for invalid config. |
+| Lifecycle behavior tested (init, update, destroy) | Protects against leaks and inconsistent state across navigations. | Tests that create, update, and destroy instances; checks that no global state leaks remain. |
+| Performance checked for heavy operations | Avoids introducing slow paths in rendering or export flows. | Benchmarks or notes for large datasets and complex visualizations; evidence of lazy initialization where appropriate. |
+| Migration/size impact noted | Helps reviewers understand bundle size and upgrade implications. | PR description including bundle size diff and any new runtime dependencies. |
+
+Following this checklist keeps plugin contributions aligned with architectural goals and reduces maintenance effort over time.
+
+## Appendix: API Surface Reference
+
+This appendix maps outward-facing entrypoints in the plugin shell to their location and purpose. Use it as a quick lookup when you need to find where a plugin or adapter lives.
+
+| Entrypoint | Purpose | Path / Notes |
+| --- | --- | --- |
+| Plugin registry module | Central registry for all plugins and adapters | `Content/js/plugins/registry.js` (or equivalent central module); exposes `register`, `resolve`, `initAll`. |
+| DataTables adapter factory | Creates configured DataTables adapters for host tables | `Content/js/plugins/tables/datatables/adapter.js`; wraps `datatables.js` versions and buttons/export plugins. |
+| DataTables bundle (1.12.1) | Legacy table runtime and utilities | `Content/js/plugins/tables/datatables/1.12.1/datatables.js`; avoid new code against this when a newer version exists. |
+| DataTables bundle (1.13.1) | Current table runtime and utilities | `Content/js/plugins/tables/datatables/1.13.1/datatables.js`; preferred core for new integrations. |
+| Highcharts core loader | Loads Highcharts and wires global configuration | `Content/js/plugins/visualization/highcharts/highcharts.js`; often imported by visualization adapters. |
+| Highcharts source | Debug-oriented Highcharts implementation | `Content/js/plugins/visualization/highcharts/highcharts.src.js`; useful for stepping through code. |
+| Highstock runtime | Stock chart core used by time-series adapters | `Content/js/plugins/visualization/highcharts/highstock.2.1.5.js` and `highstock1.js`; choose one per environment. |
+| Highcharts extensions | Extend Highcharts with more/3D/solid gauge features | `highcharts-more.js`, `highcharts-more.src.js`, `highcharts-3d.js`, `solid-gauge.js` under the same directory. |
+| Visualization adapters | Map domain data into Highcharts/Highstock charts | `Content/js/plugins/visualization/**`; check file names for chart type or domain. |
+| Form plugins | Attach enhanced behavior to form elements | `Content/js/plugins/forms/**`; integrate with validation and submission flows. |
+
+Use these entrypoints as the only integration points from host controllers. Avoid importing third-party runtimes directly from other parts of the application unless the plugin shell explicitly exposes them.

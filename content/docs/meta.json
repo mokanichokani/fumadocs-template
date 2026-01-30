@@ -1,0 +1,12 @@
+{
+  "root": true,
+  "title": "Talakunchi Squad",
+  "pages": [
+    "architecture-overview",
+    "server-areas-apis",
+    "frontend-modules-dashboards",
+    "editors-files-and-assets",
+    "tables-charts-visualization",
+    "frontend-vendors-plugins"
+  ]
+}

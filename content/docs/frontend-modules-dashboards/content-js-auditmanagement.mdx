@@ -1,0 +1,496 @@
+---
+title: "Audit Management — Client Workflows & Dashboards"
+description: "Client-side Audit Management UI reference describing modules, dependencies, flows, and refactor guidance for assessment, import/export, ticketing, exceptions, projects, sign-off, and dashboard JavaScript modules."
+---
+
+## Purpose
+
+This page documents the browser-side Audit Management layer: a set of jQuery-driven JavaScript modules that control assessments, ticketing, exceptions, projects, sign-off, dashboards, and import/export flows. These modules sit between Razor/HTML views and `/Audit` or `/Settings` endpoints.
+
+Maintainers use this reference to trace user actions through event handlers, modals, validators, payload builders, and AJAX calls. It highlights shared helpers, globals, and third-party widgets so you understand how changes in one area affect others.
+
+The page also calls out design patterns and anti-patterns and proposes concrete refactor paths. This helps you plan incremental improvements without breaking existing workflows.
+
+## Scope
+
+In scope:
+
+- Client-side JavaScript modules under `Content/js/Audit` and `Content/js/Exception`
+- Presentation/controller behavior for:
+  - Assessments (`assessments.js`)
+  - Scan import (`scanimport.js`)
+  - Ticketing and vulnerabilities (`Ticketing.js`)
+  - Exceptions and risk workflows (`Exception.js`, `Exception_Infra.js`)
+  - Requests for assessment (`ReqForAssessment.js`)
+  - Sign-off and approvals (`SignOff.js`)
+  - Dashboards and report downloads (`AuditManagement.js`, `DownloadReport.js`)
+- UI wiring to server RPC endpoints under `/Audit` and `/Settings`
+- Client-side validation, DTO construction, and response rendering
+- Plugin initialization for Select2, DataTables, CKEditor, Highcharts, FullCalendar, SheetJS, Krajee FileInput, DOMPurify
+
+Out of scope:
+
+- Server-side controller and service implementations
+- Database schemas, stored procedures, and ORM models
+- Authentication and authorization internals
+- Non-Audit areas of the application (except where shared helpers affect Audit modules)
+- Build tooling, bundling, and deployment configuration
+
+This boundary keeps the focus on front-end flow, dependencies, and refactor options while assuming backend contracts remain stable.
+
+## Quick Facts
+
+The table below gives a compact reference so you can re-orient quickly when jumping into the Audit Management code.
+
+| Item | Value / Location |
+| --- | --- |
+| Runtime environment | Browser (jQuery, Bootstrap, legacy global scripts) |
+| Primary directories | `Content/js/Audit`, `Content/js/Exception` |
+| Core globals | `FlyingStarRootPath`, `ShowMessage`, `ShowErrorMessage`, `common` validators |
+| Main UI libraries | jQuery, Bootstrap, DataTables, Select2, CKEditor, Highcharts, FullCalendar |
+| Import/export libraries | SheetJS (`XLSX`), Krajee FileInput, PDF export helpers |
+| Security helpers | `DOMPurify` HTML sanitization in rendering paths |
+| Audit endpoints | Prefixes under `FlyingStarRootPath + '/Audit/...'` |
+| Settings endpoints | Prefixes under `FlyingStarRootPath + '/Settings/...'` |
+| Key entry modules | `assessments.js`, `scanimport.js`, `Ticketing.js`, `Exception.js`, `SignOff.js`, `AuditManagement.js`, `DownloadReport.js`, `ReqForAssessment.js` |
+
+## Architecture Overview
+
+The Audit Management client code follows an imperative, event-driven style. Each module wires DOM events to handlers that validate input, build payloads, call server endpoints, and render results into tables, charts, and modals.
+
+Shared helpers and globals play a central role. They provide cross-cutting utilities, base URLs, messaging, and common validator functions. Third-party plugins render complex UI elements, while each module coordinates plugin lifecycle and AJAX flows.
+
+### Module relationships (logical classes)
+
+```mermaid
+classDiagram
+    class Globals {
+      +FlyingStarRootPath
+      +ShowMessage()
+      +ShowErrorMessage()
+    }
+
+    class SharedHelpers {
+      +validateRequired()
+      +bindDatePickers()
+      +buildAjax()
+    }
+
+    class AssessmentsModule {
+      +init()
+      +bindEvents()
+      +submitAssessment()
+    }
+
+    class ScanImportModule {
+      +initImport()
+      +parseFile()
+      +upload()
+    }
+
+    class TicketingModule {
+      +initGrid()
+      +saveTicket()
+      +linkAssessment()
+    }
+
+    class ExceptionModule {
+      +initExceptions()
+      +saveException()
+    }
+
+    class ProjectsModule {
+      +initProjects()
+      +updateStatus()
+    }
+
+    class SignoffModule {
+      +initSignoff()
+      +approve()
+      +reject()
+    }
+
+    class RfaModule {
+      +initRfa()
+      +submitRequest()
+    }
+
+    class DashboardsModule {
+      +initDashboard()
+      +refreshCharts()
+      +exportSnapshot()
+    }
+
+    Globals <.. AssessmentsModule
+    Globals <.. ScanImportModule
+    Globals <.. TicketingModule
+    Globals <.. ExceptionModule
+    Globals <.. ProjectsModule
+    Globals <.. SignoffModule
+    Globals <.. RfaModule
+    Globals <.. DashboardsModule
+
+    SharedHelpers <.. AssessmentsModule
+    SharedHelpers <.. ScanImportModule
+    SharedHelpers <.. TicketingModule
+    SharedHelpers <.. ExceptionModule
+    SharedHelpers <.. ProjectsModule
+    SharedHelpers <.. SignoffModule
+    SharedHelpers <.. RfaModule
+    SharedHelpers <.. DashboardsModule
+```
+
+### Typical control flow for a user action
+
+```mermaid
+flowchart TD
+    UIControls[UI controls<br/>buttons, links, inputs]
+    ModuleHandler[Module handler<br/>e.g. assessments.js]
+    Validators[Client validators<br/>SharedHelpers]
+    PayloadBuilder[Payload builder<br/>DTO-like JSON]
+    AJAX[AJAX call<br/>$.ajax / $.post]
+    Server[Server<br/>/Audit or /Settings]
+    Renderer[Renderer<br/>DOM + plugins]
+
+    UIControls --> ModuleHandler
+    ModuleHandler --> Validators
+    Validators --> ModuleHandler
+    ModuleHandler --> PayloadBuilder
+    PayloadBuilder --> AJAX
+    AJAX --> Server
+    Server --> AJAX
+    AJAX --> Renderer
+```
+
+This sequence repeats throughout the codebase, so understanding it once helps you navigate every module more confidently.
+
+## Module Catalog
+
+Each module focuses on a functional area in the Audit Management UI but shares patterns for initialization, event binding, and AJAX orchestration. The map below highlights the assessment submission path.
+
+### Assessment submission flow
+
+```mermaid
+flowchart TD
+    AssessmentsModule["assessments.js\nhandleSubmit()"] --> Validators["SharedValidators\nvalidate form"]
+    Validators --> ModalOrchestrator["Modal orchestrator\nopen/close dialogs"]
+    ModalOrchestrator --> PayloadBuilder["Build DTO\nfor /Audit/Assessment"]
+    PayloadBuilder --> AJAX["$.ajax\nPOST JSON"]
+    AJAX --> Server["Audit controller"]
+    Server --> AJAX
+    AJAX --> ModalOrchestrator
+```
+
+### Modules, responsibilities and files
+
+| Module | Responsibilities | Files / Entry points | Primary Widgets / Plugins |
+| --- | --- | --- | --- |
+| Assessments | Manage assessments: create, edit, clone, schedule, assign owners, and track status. Handle grids, filters, and detail modals. | `Content/js/Audit/assessments.js` (`initAssessments`, `bindAssessmentEvents`, `saveAssessment`) | jQuery, DataTables, Select2, Bootstrap modals, CKEditor, Highcharts (summary) |
+| Scan Import | Handle Excel/CSV import for findings or assets, including parse, validate, map columns, and preview. | `Content/js/Audit/scanimport.js` (`initScanImport`, `handleFileSelected`, `parseWithXLSX`, `uploadParsedData`) | SheetJS (`XLSX`), Krajee FileInput, DataTables, Bootstrap modals |
+| Ticketing | Manage vulnerabilities/tickets: open, update, link to assessments, and change workflow states. | `Content/js/Audit/Ticketing.js`, `Content/js/Audit/Ticketing - Copy.js` (legacy) | DataTables, Select2, Bootstrap modals |
+| Exceptions | Manage exception requests and approvals for risks. Separate modules handle business and infrastructure exceptions. | `Content/js/Exception/Exception.js`, `Content/js/Exception/Exception_Infra.js` | jQuery, DataTables, Select2, Bootstrap modals |
+| Requests for Assessment (RFA) | Capture and route new assessment requests, link to projects, and track approval. | `Content/js/Audit/ReqForAssessment.js` | jQuery, Select2, Bootstrap modals |
+| Sign-off | Handle approval/sign-off flows for assessments and reports, including comments and PDF links. | `Content/js/Audit/SignOff.js` | jQuery, Bootstrap modals, CKEditor |
+| Dashboards & Management | Build overview dashboards, load charts, manage filters, and coordinate navigation between audit sub-areas. | `Content/js/Audit/AuditManagement.js` | Highcharts, DataTables, FullCalendar (where configured) |
+| Report Download | Drive report exports and download links, including PDF/Excel snapshots from dashboard selections. | `Content/js/Audit/DownloadReport.js` | Export helpers, PDF/Excel triggers, jQuery |
+| Shared helpers | Provide validation, AJAX wrappers, formatting, and reusable UI helpers (date pickers, messages). | Shared under `Content/js/common*.js` and global scripts referenced by these modules | jQuery, DOMPurify, Bootstrap |
+
+This catalog gives you the first stop when you need to answer "where does this behavior live" for any audit-related UI.
+
+## Important Endpoints
+
+Audit modules rely on a consistent set of RPC-like endpoints under `/Audit` and `/Settings`. They pass DTO-style JSON payloads and expect JSON responses that feed DataTables, charts, and modals.
+
+### Endpoint reference used by client modules
+
+| Endpoint (prefix) | Consumer Modules | Typical Payload / Response | Notes |
+| --- | --- | --- | --- |
+| `/Audit/Assessment/...` | `assessments.js`, `SignOff.js`, `AuditManagement.js` | Request: assessment ID, filters, paging, and form fields. Response: assessment detail DTO, grid rows, and status flags. | Drives assessment CRUD, grids, and details. Many handlers build payloads from form fields by name. |
+| `/Audit/ScanImport/...` | `scanimport.js` | Request: upload token, mapped columns, parsed rows, validation flags. Response: validation results, preview rows, import job IDs. | Import flows depend on step-based responses (preview → confirm → finalize). |
+| `/Audit/Ticketing/...` | `Ticketing.js` | Request: ticket ID, status, assignments, linked assessment IDs. Response: ticket list rows, workflow status, comments. | Some calls use synchronous AJAX in legacy paths; refactor targets. |
+| `/Exception/...` | `Exception.js`, `Exception_Infra.js` | Request: exception details, risk references, approval actions. Response: exception DTOs, grid rows, workflow states. | Follows a similar pattern to ticketing but under a separate area. |
+| `/Audit/ReqForAssessment/...` | `ReqForAssessment.js` | Request: request form fields, project IDs, attachments. Response: RFA DTOs and confirmation messages. | Often interacts with projects and scheduling logic. |
+| `/Audit/SignOff/...` | `SignOff.js` | Request: sign-off decisions, comments, signatures, and assessment IDs. Response: confirmation flags and updated status. | Manages final workflow steps before report generation. |
+| `/Audit/Dashboard/...` | `AuditManagement.js`, `DownloadReport.js` | Request: date ranges, filters, grouping, export type. Response: aggregated metrics, chart series, table rows, file download tokens. | Highcharts and DataTables expect specific shapes; changes ripple widely. |
+| `/Settings/...` | Multiple modules where lookups or config load | Request: none or filter parameters. Response: lookup lists, configuration values, display names. | Primarily read-only calls to populate Select2 and dropdowns. |
+
+Understanding these endpoint groups helps you see which UI changes risk cross-module impact on shared server contracts.
+
+## Third-party Dependencies & Plugin Initialization
+
+Third-party plugins provide most complex UI behavior (grids, charts, rich text editors, calendars). Each module typically initializes plugins in an `init*` function or in `$(document).ready` blocks.
+
+### Plugins, usage patterns and init locations
+
+| Library / Plugin | Where initialized | Common init options / gotchas | Evidence to inspect |
+| --- | --- | --- | --- |
+| jQuery DataTables | Assessment, ticketing, exception, dashboard grids | Server-side processing flags, custom column renderers, export buttons, row callbacks. Watch for repeated init on the same table without `destroy: true`. | Search `DataTable(` and `dataTable(` in `Content/js/Audit` and `Content/js/Exception`. |
+| Select2 | Filter dropdowns and assignment/owner fields in assessments, ticketing, exceptions | AJAX or local data, multi-select, placeholders. Ensure `width: 'resolve'` and proper re-init when elements appear in modals. | Search `select2(` and related init helpers in shared files. |
+| CKEditor | Rich text comment/description fields in assessments, sign-off, and exceptions | Inline vs classic mode, HTML output, and DOMPurify sanitization before display in summary views. | Search `CKEDITOR.replace` in `assessments.js` and `SignOff.js`. |
+| Highcharts | Dashboards and possibly some assessment visualizations | Chart types, tooltip formatters, click handlers that open modals. Ensure debounced refresh for filter changes. | Search `Highcharts.chart` in `AuditManagement.js`. |
+| FullCalendar | Calendar views for scheduling assessments or RFAs (where present) | Event sources, click callbacks that open detail modals, timezone handling. | Search `FullCalendar` init calls in dashboard or scheduling modules. |
+| SheetJS (XLSX) | `scanimport.js` import flows | Binary string vs array buffer reading, header row detection, mapping sheets to preview tables. Error handling during parse is critical. | Search `XLSX.read` and `FileReader` usage in `scanimport.js`. |
+| Krajee FileInput | File uploads for imports and attachments | Preview templates, allowed extensions, max file size. Coordinate with SheetJS or server upload endpoints. | Search `fileinput(` initializations in `scanimport.js` and related modules. |
+| DOMPurify | HTML sanitization before injecting user-entered content | Always sanitize CKEditor or imported HTML fragments before `.html()`. | Search `DOMPurify.sanitize` in shared helpers and render functions. |
+
+Standardizing how each module initializes and tears down plugins reduces subtle bugs, especially around modals and dynamic content.
+
+## Dependency Map (Client-side)
+
+The client-side dependency graph is shallow but dense. Most modules depend on shared helpers, globals, and at least one major plugin. This pattern increases coupling but keeps per-module code smaller.
+
+### Module-to-helper dependency flow
+
+```mermaid
+flowchart LR
+  Globals[Globals: FlyingStarRootPath, ShowMessage] --> AssessmentsModule
+  Globals --> ScanImportModule
+  Globals --> TicketingModule
+  Globals --> ExceptionModule
+  Globals --> ProjectsModule
+  Globals --> SignoffModule
+  Globals --> RfaModule
+  Globals --> DashboardsModule
+
+  SharedHelpers[Shared helpers: validators, ajax, ui] --> AssessmentsModule
+  SharedHelpers --> ScanImportModule
+  SharedHelpers --> TicketingModule
+  SharedHelpers --> ExceptionModule
+  SharedHelpers --> ProjectsModule
+  SharedHelpers --> SignoffModule
+  SharedHelpers --> RfaModule
+  SharedHelpers --> DashboardsModule
+
+  ThirdParty[Third-party: DataTables, Select2, Highcharts] --> AssessmentsModule
+  ThirdParty --> ScanImportModule
+  ThirdParty --> TicketingModule
+  ThirdParty --> DashboardsModule
+```
+
+When planning refactors, treat Globals and SharedHelpers as the first candidates for stabilization and gradual replacement with module-scoped utilities.
+
+## Common Patterns & Anti-patterns
+
+The Audit Management scripts reuse several effective patterns but also carry legacy decisions that hurt readability and performance. Recognizing them helps you target high-value cleanups.
+
+### Flow: blocking patterns
+
+```mermaid
+flowchart TD
+  UserAction[User action click Save or Import] --> SyncAJAX[Sync AJAX async false]
+  SyncAJAX --> ModalGuardFlag[Modal guard flag busy true]
+  ModalGuardFlag --> BlockedUI[Blocked UI frozen controls]
+  BlockedUI --> Recovery[Recovery on success or error clear flag]
+```
+
+### Patterns and recommended alternatives
+
+| Observed pattern | Why it matters | Recommended alternative | Refactor effort (S/M/L) |
+| --- | --- | --- | --- |
+| Imperative HTML string builders (`html += '<tr>' + ...`) | Hard to read, fragile to change, encourages XSS if not sanitized. | Use small template functions, client-side templating, or DOM APIs. Always sanitize with `DOMPurify` when injecting user content. | M |
+| Global guard flags for modals (`if(window.isSaving) return;`) | Easy to forget resets, leads to stuck UI states. | Encapsulate state inside module instances or use button disabling and promise-based flows. | S |
+| Deep callback nesting in AJAX success handlers | Hard to trace control flow and error paths; encourages duplicated error handling. | Wrap AJAX in promise-based helpers, use `async/await` where possible. | M |
+| Synchronous AJAX (`async: false`) | Blocks the UI thread, causes perceived hangs, and breaks modern browsers. | Replace with asynchronous calls plus loading states and user feedback. | M |
+| Per-module DTO assembly scattered across handlers | Inconsistent payloads and difficult changes to contracts. | Centralize DTO builders in `PayloadBuilder` helpers per domain. | M |
+| Plugin re-initialization without cleanup (DataTables, Select2) | Memory leaks, duplicated event handlers, unexpected UI glitches. | Use documented destroy APIs and re-init only when necessary. | S |
+
+Tackling these patterns in small slices improves reliability without requiring a full rewrite.
+
+## Modal Orchestration & Async Flow
+
+Modals coordinate many critical flows: create/edit forms, import steps, and approval dialogs. They often combine validation, file parsing, and multiple AJAX calls, which increases the risk of race conditions.
+
+### Modal lifecycle sequence
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Modal
+    participant Validators
+    participant FileParser
+    participant PayloadBuilder
+    participant AJAX
+    participant Server
+    participant Renderer
+    participant ModalGuardFlag
+
+    User->>Modal: Open modal (click Add/Edit)
+    Modal->>Validators: Bind validation rules
+    User->>Modal: Edit fields / select files
+    Modal->>FileParser: Optional parse file (SheetJS)
+    FileParser-->>Modal: Parsed data / errors
+    User->>Modal: Click Save / Import
+    Modal->>ModalGuardFlag: set busy = true
+    Modal->>Validators: validate() form
+    Validators-->>Modal: valid / invalid
+    Modal->>PayloadBuilder: build DTO from fields
+    PayloadBuilder-->>Modal: DTO
+    Modal->>AJAX: POST DTO to /Audit endpoint
+    AJAX->>Server: Send request
+    Server-->>AJAX: Response (success / error)
+    AJAX->>Renderer: Update grid / dashboard
+    Renderer-->>Modal: Rerender and close modal
+    Modal->>ModalGuardFlag: set busy = false
+```
+
+Centralizing modal orchestration logic into shared helpers (open, validate, submit, close) reduces duplicated state handling and improves consistency.
+
+## Import / Export Flows (Excel / CSV / PDF)
+
+Import and export flows combine client parsing, preview rendering, and server-side processing. `scanimport.js` drives multi-step imports using SheetJS and Krajee FileInput.
+
+### Import pipeline
+
+```mermaid
+flowchart TD
+    FileInput["FileInput<br>user selects Excel/CSV"] --> FileParser["SheetJS FileParser<br>XLSX.read"]
+    FileParser --> Validator["Validator<br>header + row checks"]
+    Validator --> PreviewBuilder["PreviewBuilder<br>build DataTables rows"]
+    PreviewBuilder --> AJAXUpload["AJAX upload<br>JSON or file"]
+    AJAXUpload --> ServerIngest["Server ingest<br>/Audit/ScanImport"]
+    ServerIngest --> DataTables["DataTables<br>final imported grid"]
+
+  ```
+
+### Import/export responsibilities and handlers
+
+| Flow | Client responsibilities | Server endpoint | Validation points |
+| --- | --- | --- | --- |
+| Excel/CSV import (scan) | Initialize FileInput, read file with FileReader + SheetJS, map columns, validate headers and row counts, display preview in DataTables, send mapped rows via AJAX. | `/Audit/ScanImport/...` | Client: file type/size, header presence, required column checks. Server: enforce schema, business rules, and limit rows. |
+| Bulk ticket or exception import | Configure mapping to ticket/exception DTOs, show per-row errors, support re-try of failed rows. | `/Audit/Ticketing/...` or `/Exception/...` | Client: mandatory fields, ID/linking checks. Server: referential integrity and workflow constraints. |
+| Assessment export (Excel/PDF) | Collect filter criteria, assemble export DTO, trigger export endpoint, and initiate download (often via hidden iframe or window.location). | `/Audit/Assessment/Export...` | Client: ensure consistent filter state and date ranges. Server: enforce row limits and authorization. |
+| Dashboard/report export | Serialize dashboard filters, request chart/table snapshot, and handle file tokens or blob responses. | `/Audit/Dashboard/Export...` or `/Audit/Report/Download...` | Client: debounce export triggers and handle "no data" scenarios. Server: heavy processing safeguards and queues. |
+
+Designing imports as explicit steps (select → map → preview → confirm) makes error handling and UX clearer for end users and maintainers.
+
+## Dashboard & Chart Refresh Flows
+
+Dashboard scripts manage multiple widgets at once: charts, tables, and optional exports. Filters drive all these views, so correct refresh behavior and caching are important for performance.
+
+### Dashboard filter-change sequence
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant DashboardController
+    participant Cache
+    participant AJAX
+    participant Server
+    participant ChartRenderer
+    participant TableRenderer
+
+  User->>DashboardController: Change filter period
+    DashboardController->>Cache: Check cached data
+    alt cache hit
+        Cache-->>DashboardController: Cached dataset
+        DashboardController->>ChartRenderer: Render charts
+        DashboardController->>TableRenderer: Render tables
+    else cache miss
+        DashboardController->>AJAX: Request data
+    AJAX->>Server: Audit dashboard filters
+        Server-->>AJAX: Aggregated metrics
+        AJAX-->>Cache: Store dataset
+        AJAX-->>DashboardController: Data ready
+        DashboardController->>ChartRenderer: Render charts
+        DashboardController->>TableRenderer: Render tables
+    end
+```
+
+Implementing debounce for rapid filter changes and resetting loading indicators provides a smoother UX and reduces server load.
+
+## Client-side DTOs, Error Handling & Security
+
+Modules assemble request payloads directly from form fields. Error handling and security checks appear in many places but follow similar patterns, which opens opportunities for centralization.
+
+### DTOs and errors: current vs recommended
+
+| Area | Current practice | Recommended change | Priority |
+| --- | --- | --- | --- |
+| DTO construction | Hand-built objects in each handler (`var dto = { Id: $('#Id').val(), ... }`). | Introduce per-domain `PayloadBuilder` helpers (`buildAssessmentDto`, `buildTicketDto`) to standardize shapes. | High |
+| AJAX error handling | Inline `error:` callbacks that display `ShowErrorMessage` or raw text. | Wrap AJAX in helpers that normalize error messages, log details, and handle session timeouts consistently. | High |
+| Validation reporting | Mix of inline checks and shared validators, inconsistent messages. | Use shared validator utilities with a standard message format and highlight fields in a consistent way. | Medium |
+| DOM sanitization | Occasional `DOMPurify.sanitize` before `html()`, some paths rely on trusted data. | Require `DOMPurify.sanitize` for any user-controllable HTML, especially CKEditor outputs and imported content. | High |
+| Logging and diagnostics | Ad-hoc `console.log` calls and `alert` in some legacy paths. | Route logs through a small logging helper that can toggle debug output and capture context. | Medium |
+
+Central DTO builders and error handlers also make unit testing of individual flows more practical.
+
+## Refactor Recommendations
+
+Refactor work benefits from a clear, incremental roadmap. The table below focuses on changes that improve maintainability while respecting legacy constraints.
+
+### Refactor tasks, benefits and effort
+
+| Refactor | Benefit | Suggested approach | Estimated effort |
+| --- | --- | --- | --- |
+| Replace synchronous AJAX with promises | Remove UI freezes and improve responsiveness. | Identify `async: false` usages; introduce `ajaxAsync` helper returning promises; refactor callers to `async/await`. | M |
+| Centralize DTO builders | Simplify contracts and reduce payload bugs. | Create `PayloadBuilder` modules (per domain) and progressively move inline object assembly into these helpers. | M |
+| Standardize modal orchestration | Reduce duplicated code and stuck guard flags. | Extract `openModal`, `submitModal`, `closeModal` helpers; use them in assessments, ticketing, exceptions, and imports. | M |
+| Introduce lightweight templating for HTML fragments | Improve readability and security around dynamic content. | Use tagged template functions or simple templating helpers; enforce DOMPurify for user content before injection. | M |
+| Encapsulate globals behind a config object | Limit cross-module side effects. | Wrap global values in a `AuditClientConfig` object and pass references to modules instead of using direct globals. | L |
+| Normalize plugin init/destroy patterns | Prevent leaks and inconsistent UI states. | Create shared `initDataTable`, `initSelect2`, `initFileInput` helpers that register cleanup and re-init logic. | S |
+| Introduce module-level namespaces or ES modules | Improve discoverability and testability. | Gradually convert scripts into ES modules where supported; otherwise, use explicit namespaces (`window.Audit.Assessments`) instead of free functions. | L |
+
+Align these refactors with feature changes to reduce re-testing overhead.
+
+## Testing, Observability & Diagnostics
+
+Given the amount of async behavior and parsing logic, automated tests and runtime diagnostics pay off quickly. Focus first on modules with complex flows.
+
+### Testing & diagnostics checklist
+
+| Area | Test type | Instrumentation | Owner |
+| --- | --- | --- | --- |
+| Scan import parsing (`scanimport.js`) | Unit tests for parser and mapper functions using sample files. | Log parse duration and row counts; capture validation error statistics. | Front-end engineer responsible for imports |
+| Assessment submit flows (`assessments.js`) | Unit tests for `PayloadBuilder`, validators, and modal orchestration; integration tests for happy/error paths. | Track submit attempts, failures, and validation error frequency. | Audit UI owner |
+| Ticketing workflow updates (`Ticketing.js`) | Unit tests around status transitions and DTO builders; regression tests for grid refresh. | Log workflow transitions and error responses from `/Audit/Ticketing/...`. | Vulnerability management owner |
+| Modal lifecycle behaviors | Integration or UI tests for open/edit/save/cancel across major modals. | Emit structured events for modal open/close/submit and measure average durations. | Shared UI owner |
+| Dashboard refresh and caching | Unit tests for cache helpers and filter-to-DTO mapping. | Track refresh counts, cache hits/misses, and server call durations. | Reporting/dashboard owner |
+
+Adding light-touch instrumentation to AJAX helpers and modal orchestrators gives you useful production diagnostics without spreading logging concerns across every handler.
+
+## Implementation Checklist
+
+This checklist groups practical tasks so teams can make measurable improvements without large rewrites.
+
+### Actionable checklist
+
+| Task | Goal | Success criteria | Estimated timebox |
+| --- | --- | --- | --- |
+| Catalog globals and shared helpers | Understand cross-module coupling and blast radius. | Document a list of globals (`FlyingStarRootPath`, `ShowMessage`, validators, etc.) and their primary consumers. | 0.5–1 day |
+| Replace synchronous AJAX in high-traffic flows | Eliminate UI freezes during saves and imports. | No remaining `async: false` in `assessments.js`, `Ticketing.js`, or `scanimport.js`; all flows behave correctly under async. | 1–2 days |
+| Introduce DTO builders for assessments and ticketing | Standardize key payloads. | All assessment and ticketing submit handlers use centralized `buildAssessmentDto` and `buildTicketDto`. | 1–2 days |
+| Wrap modal flows with shared helpers | Reduce duplicate and brittle modal code. | Core modals (assessment edit, ticket edit, exception edit, import wizard) call into shared modal helpers. | 1–2 days |
+| Enforce DOMPurify on user HTML injection | Strengthen client-side XSS defenses. | Every `.html()` injection of user content routes through `DOMPurify.sanitize`. | 0.5–1 day |
+| Normalize DataTables and Select2 initialization | Avoid repeated initialization issues. | All major tables and dropdowns initialize via shared helper functions with documented options. | 1–2 days |
+| Add basic unit tests for parsing and DTO builders | Catch regressions early. | CI runs tests for import parsing and assessment/ticket DTO builders; failures block merge. | 2–3 days |
+
+Treat this checklist as an iterative plan: complete one or two tasks per release while keeping behavior stable.
+
+## Appendix — Evidence Required
+
+Use the following map when collecting detailed evidence from the repository or while planning deeper documentation and refactors.
+
+### Evidence nodes and locations
+
+| Node ID | What to extract | Where to find (hint) |
+| --- | --- | --- |
+| `AssessmentsModule` | Initialization flows, event bindings, validators, DTO builders, and endpoint usage. | `Content/js/Audit/assessments.js` (search for `init`, `$.ajax`, `assessment`). |
+| `ScanImportModule` | FileInput and SheetJS usage, import steps, preview rendering, and upload logic. | `Content/js/Audit/scanimport.js`. |
+| `TicketingModule` | Ticket grid setup, status transitions, and ticket DTO builders. | `Content/js/Audit/Ticketing.js` (and `Ticketing - Copy.js` for legacy behavior). |
+| `ExceptionModule` | Exception flows, validators, and grid behavior for business/infrastructure exceptions. | `Content/js/Exception/Exception.js`, `Content/js/Exception/Exception_Infra.js`. |
+| `ProjectsModule` | Project-related wiring and interactions with assessments or RFAs. | Project-related functions in `assessments.js` and `ReqForAssessment.js`. |
+| `SignoffModule` | Sign-off modals, CKEditor usage, and `/Audit/SignOff` endpoints. | `Content/js/Audit/SignOff.js`. |
+| `RfaModule` | Request-for-assessment flows and linkages to projects and schedules. | `Content/js/Audit/ReqForAssessment.js`. |
+| `DashboardsModule` | Dashboard filters, Highcharts and DataTables wiring, refresh logic, and export triggers. | `Content/js/Audit/AuditManagement.js`, `Content/js/Audit/DownloadReport.js`. |
+| `SharedHelpers` | Validators, common AJAX wrappers, date/time helpers, and plugin init wrappers. | Shared helper files under `Content/js` referenced by Audit modules. |
+| `Globals` | Base paths, global flags, and message helpers. | Global scripts and inline definitions referenced as `FlyingStarRootPath`, `ShowMessage`, etc. |
+| `Endpoints_Audit` | All `/Audit/...` URLs, HTTP methods, and expected payload shapes. | Search for `'/Audit/` in `Content/js/Audit`. |
+| `Endpoints_Settings` | All `/Settings/...` URLs and lookup usage. | Search for `'/Settings/` in `Content/js`. |
+| `Dependencies` | Third-party libraries and plugin initialization patterns. | Script references in layout/`index.html` and init calls in Audit modules. |
+| `FileLocations` | Exact file paths and script inclusion order. | Project structure under `Content/js` and layout views. |
+| `ModalOrchestrator` | Patterns for opening, submitting, and closing modals, including guard flags. | Modal-related functions in `assessments.js`, `Ticketing.js`, `scanimport.js`, `SignOff.js`. |
+| `PayloadBuilder` | Functions that assemble DTOs for assessments, tickets, exceptions, imports, and dashboards. | Search for `dto =` or `build*Dto` in Audit and Exception modules. |
+| `FileParser` | SheetJS and FileReader-based parsing flows, including row/column mapping. | `Content/js/Audit/scanimport.js`. |
+| `DOMPurifyUsage` | All uses of `DOMPurify.sanitize` and HTML injection paths. | Search `DOMPurify` and `.html(` in Audit and Exception modules. |
+
+Collecting and maintaining this evidence keeps this documentation aligned with the actual code and simplifies future onboarding and refactor planning.

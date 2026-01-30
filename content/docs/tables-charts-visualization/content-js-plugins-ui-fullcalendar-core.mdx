@@ -1,0 +1,474 @@
+---
+title: "FullCalendar Core: Calendar Engine Architecture & Reference"
+description: "Reference and architecture guide for the FullCalendar core engine: model, view lifecycle, rendering orchestration, interaction handling, and plugin integration."
+---
+
+## Purpose
+
+The FullCalendar core engine implements the calendar’s domain logic: dates, events, recurrence, and the lifecycle that drives all views. It acts as the stable center that presentation layers, themes, and adapters depend on.
+
+This page explains how the core pieces fit together: the calendar model, event store, view management, rendering orchestration, interaction handling, and date utilities. It helps maintainers and integrators understand where to plug in, where to change behavior, and how to avoid breaking core semantics.
+
+You can treat this document as a map of the core layer. It shows how data flows, which modules own which responsibilities, and which APIs stay public for plugins and custom integrations.
+
+## Scope
+
+In scope:
+
+- Calendar domain logic (`events`, `dates`, `recurrence`, `date ranges`)
+- Core calendar instance and state coordination
+- View management and lifecycle orchestration
+- Event store, normalization, and recurrence expansion
+- Rendering orchestration and renderer selection
+- Interaction handling, hit detection, and command dispatch
+- Date math and timezone utilities
+- Plugin and extension API, hook registration
+- Public core API and event emission model
+- Testing strategies, observability, and performance guidance
+
+Out of scope:
+
+- Concrete view implementations (e.g. `dayGrid`, `timeGrid`, `list` views) and their JSX/HTML
+- CSS, themes, and visual styling concerns
+- Application-specific wrappers and adapters around FullCalendar
+- Locale data files and translation content
+- Third-party UI framework integrations (React/Vue/Angular bindings)
+- Server-side APIs or back-end event persistence
+
+## Quick Facts
+
+The core engine lives under `Content/js/plugins/ui/fullcalendar/core`. It exports the calendar runtime, event model, plugin system, and utilities that all other layers depend on.
+
+| Fact | Value / Location | Primary File(s) | Notes |
+| --- | --- | --- | --- |
+| Core entry point | `core` package index | `core/index.js` or `core/index.ts` | Re-exports main calendar API and types |
+| Calendar root class | `Calendar` | `core/Calendar.js` | Owns state, dispatch, and plugin wiring |
+| Event store | Normalized event state | `core/events/EventStore.js` | Central source of truth for events |
+| Date environment | `DateEnv` | `core/datelib/DateEnv.js` | Wraps calendar’s timezone and parsing rules |
+| View management | `ViewManager` | `core/view/ViewManager.js` | Chooses and coordinates active view |
+| Renderer interface | Abstract render pipeline | `core/render/Renderer.js` | Base contract for view renderers |
+| Interaction layer | Hit detection + actions | `core/interaction` directory | Drag, resize, select, external drops |
+| Plugin registration | `pluginSystem` | `core/plugin-system/PluginSystem.js` | Handles plugin discovery and hooks |
+| Public API exports | Calendar methods and events | `core/main.js`, `core/api` | Stable external surface for integrators |
+
+Quick lookup of these files lets you navigate changes safely and identify the correct layer for a given feature or bug.
+
+## Architecture Overview
+
+The core uses a layered, event-driven architecture. The `Calendar` instance sits at the center and coordinates data flow between the event store, active view, renderers, interaction handlers, and plugins.
+
+```mermaid
+flowchart TD
+  calendarCore[Calendar Core]
+  eventStore[EventStore]
+  viewManager[ViewManager]
+  renderer[Renderer]
+  interaction[Interaction Layer]
+  pluginSystem[Plugin System]
+  dateUtils[Date Utilities]
+
+  calendarCore --> eventStore
+  calendarCore --> viewManager
+  calendarCore --> pluginSystem
+  eventStore --> viewManager
+  viewManager --> renderer
+  interaction --> calendarCore
+  interaction --> hitFlow[event mutations]
+  calendarCore --> dateUtils
+  dateUtils --> calendarCore
+  pluginSystem --> viewManager
+  pluginSystem --> interaction
+```
+
+| Component | Responsibility | Primary File(s) |
+| --- | --- | --- |
+| `Calendar` core | Owns calendar state, dispatches actions, coordinates plugins and views | `core/Calendar.js` |
+| `EventStore` | Holds normalized `EventInstance`s and supports diffing, add/remove/update | `core/events/EventStore.js` |
+| `ViewManager` | Determines active view type, computes date ranges, triggers renders | `core/view/ViewManager.js` |
+| `Renderer` base | Defines rendering contract; concrete views extend it | `core/render/Renderer.js` |
+| Interaction layer | Listens to pointer events, runs hit detection, dispatches commands | `core/interaction/*` |
+| Plugin system | Registers plugins, merges options, wires hooks | `core/plugin-system/PluginSystem.js` |
+| Date utilities | Date math, ranges, timezone-aware conversions | `core/datelib/*` |
+
+This separation keeps the domain logic stable while leaving view layouts, styling, and advanced interactions open to plugins and adapters.
+
+## Data Model & Event Store
+
+The event model represents user-facing events in several layers: raw definitions, normalized `Event`s, and concrete `EventInstance`s placed in time. The `EventStore` holds instances and drives what the current view renders.
+
+The normalization pipeline enforces consistent shapes for dates, timezones, and recurrence rules, so views and interactions work against a predictable model.
+
+### Core Event Classes
+
+```mermaid
+classDiagram
+  class Event {
+    +string id
+    +string groupId
+    +string title
+    +string url
+    +string color
+    +RecurrenceRule[] recurrence
+  }
+
+  class EventInstance {
+    +string instanceId
+    +string defId
+    +DateRange range
+    +boolean allDay
+  }
+
+  class EventStore {
+    +Map~string, Event~ defs
+    +Map~string, EventInstance~ instances
+    +applyAdds()
+    +applyRemovals()
+    +applyMutations()
+  }
+
+  class RecurrenceRule {
+    +string freq
+    +number interval
+    +string byWeekday
+    +Date until
+  }
+
+  class DateProfile {
+    +DateRange currentRange
+    +DateRange activeRange
+    +Duration slotDuration
+  }
+
+  class EventNormalizer {
+    +normalize(rawInput)
+    +expandRecurrence(Event)
+  }
+
+  EventStore o-- Event
+  EventStore o-- EventInstance
+  Event --> RecurrenceRule
+  EventInstance --> DateProfile
+  EventNormalizer --> Event
+  EventNormalizer --> EventStore
+```
+
+| Entity | Key fields | Type / Examples | Notes |
+| --- | --- | --- | --- |
+| `Event` | `id`, `groupId`, `title`, `recurrence` | `{ id: '42', title: 'Meeting' }` | Logical definition shared by all instances |
+| `EventInstance` | `instanceId`, `defId`, `range`, `allDay` | `range: { start, end }` | Single occurrence in time, expanded from recurrence |
+| `EventStore` | `defs`, `instances` maps | Maps keyed by `id` / `instanceId` | Canonical in-memory store used by views |
+| `RecurrenceRule` | `freq`, `interval`, `byWeekday`, `until` | e.g. weekly on Mon/Wed | Encodes RRULE-like patterns |
+| `DateProfile` | `currentRange`, `activeRange`, `slotDuration` | View-dependent | Encapsulates view’s temporal context |
+| `EventNormalizer` | `normalize`, `expandRecurrence` | Functions | Converts raw input into safe, normalized entities |
+
+### Normalization Pipeline
+
+The core treats all external event input as raw data and runs it through a deterministic pipeline before it reaches the store. This guards against inconsistent timezones, missing fields, and invalid ranges.
+
+```mermaid
+flowchart TD
+  rawInput["Raw event input (JSON, user code)"] --> parser["Parse & coerce dates/timezone"]
+  parser --> recurrenceExpander["Expand recurrence into instances"]
+  recurrenceExpander --> validator["Validate fields & ranges"]
+  validator --> eventStore["Insert into EventStore"]
+```
+
+- The parser converts strings to `Date` using `DateEnv` and fills defaults.
+- The recurrence expander produces `EventInstance`s for the visible range.
+- The validator rejects invalid ranges and prunes malformed data before insert.
+
+## View Lifecycle & Rendering Orchestration
+
+The view lifecycle connects state changes in the `Calendar` to what users see. The `ViewManager` computes date ranges and active view, then the renderer turns data into DOM.
+
+A small set of lifecycle hooks lets plugins and adapters observe or extend this flow without rewriting core logic.
+
+### Lifecycle Sequence
+
+```mermaid
+sequenceDiagram
+  participant Calendar
+  participant ViewManager
+  participant View
+  participant Renderer
+  participant pluginSystem as PluginSystem
+  participant DOM
+
+  Calendar->>ViewManager: state change (date/events/options)
+  ViewManager->>pluginSystem: beforeViewUpdate hooks
+  ViewManager->>View: update(props: DateProfile, events)
+  View->>Renderer: render(nextState)
+  Renderer->>DOM: patch DOM
+  Renderer->>pluginSystem: afterViewRender hooks
+```
+
+### Renderer Selection Flow
+
+```mermaid
+flowchart TD
+  viewRequest["Requested view type<br/>(e.g. 'dayGridMonth')"] --> rendererFactories["Registered renderer factories"]
+  rendererFactories --> chosenRenderer["Pick matching renderer"]
+  chosenRenderer --> mountStrategy["Mount/patch strategy"]
+  mountStrategy --> renderCall["Call render/update"]
+```
+
+- The `ViewManager` resolves the view type from options and plugins.
+- Renderer factories register via the plugin system and advertise supported view types.
+
+### Lifecycle Hooks Table
+
+| Hook | When called | Args | Typical use |
+| --- | --- | --- | --- |
+| `datesSet` | After the active date range changes | `{ start, end, view }` | Sync external data loads, analytics |
+| `viewDidMount` | After view first renders | `{ view, el }` | Attach custom DOM behavior |
+| `viewWillUnmount` | Before view unmounts | `{ view, el }` | Cleanup listeners and timers |
+| `eventContent` | While rendering an event | `{ event, timeText }` | Customize event inner HTML/text |
+| `eventDidMount` | After event element mounts | `{ event, el }` | Tooltips, popovers |
+| `eventWillUnmount` | Before event element removal | `{ event, el }` | Dispose external widgets |
+
+These hooks give plugins and host applications control around view updates while keeping the core lifecycle predictable and easy to reason about.
+
+## Interaction Handling & Hit Detection
+
+The interaction layer converts low-level pointer events into semantic actions such as drag-create, drag-move, resize, and range selection. It uses hit detection to map screen coordinates back to calendar cells or events.
+
+Core interaction handlers update the `EventStore` through commands so the rest of the system can treat interactions like normal state changes.
+
+### Pointer-to-Action Pipeline
+
+```mermaid
+flowchart TD
+  pointerEvents[Pointer events down move up] --> hitDetection[Hit detection cell event hit]
+  hitDetection --> interactionDispatcher[Interaction dispatcher]
+  interactionDispatcher --> commandQueue[Command queue]
+  commandQueue --> eventStore[Apply mutations to EventStore]
+```
+
+- Hit detection maps client coordinates to date cells or event elements.
+- The dispatcher chooses the correct handler (drag, resize, select) and schedules commands for the core.
+
+### Drag-Create Sequence Example
+
+```mermaid
+sequenceDiagram
+  participant UserPointer as User
+  participant hitDetection as HitDetection
+  participant interactionHandler as InteractionHandler
+  participant EventStore
+  participant Renderer
+
+  UserPointer->>interactionHandler: pointerdown
+  interactionHandler->>hitDetection: hitTest(startPos)
+  hitDetection-->>interactionHandler: startCell
+  UserPointer->>interactionHandler: pointermove
+  interactionHandler->>hitDetection: hitTest(currentPos)
+  hitDetection-->>interactionHandler: currentCell
+  interactionHandler->>Renderer: render tentative
+  UserPointer->>interactionHandler: pointerup
+  interactionHandler->>EventStore: commit new EventInstance
+  EventStore->>Renderer: state change triggers re-render
+```
+
+### Interaction Handlers
+
+| Handler | Responsibility | Entry points / Events | Primary files |
+| --- | --- | --- | --- |
+| Drag-create handler | Create new events by dragging across empty cells | `pointerdown`, `pointermove`, `pointerup` on background | `core/interaction/DateClicking.js`, `core/interaction/DateSelecting.js` |
+| Drag-move handler | Move existing events to a new date/time | Pointer events on event elements | `core/interaction/EventDragging.js` |
+| Resize handler | Change event duration by dragging edges | Pointer events on resize handles | `core/interaction/EventResizing.js` |
+| Range select handler | Select date ranges without creating events | Background pointer events | `core/interaction/DateSelecting.js` |
+| External drop handler | Drop external elements onto the calendar | Native `dragenter`/`drop` events | `core/interaction/ExternalElementDragging.js` |
+
+These handlers share hit detection utilities so the core computes cell and event hits consistently across all interactions.
+
+## Date Math & Utilities
+
+The date utilities form the backbone of all temporal logic in the calendar. They handle parsing, formatting, timezone conversions, and range computations for views and events.
+
+`DateEnv` wraps the lower-level primitives and exposes a cohesive contract that the rest of the core uses.
+
+### Utility Relationships
+
+```mermaid
+classDiagram
+  class DateEnv {
+    +string timeZone
+    +string locale
+    +parse(string)
+    +format(Date, opts)
+    +add(Date, Duration)
+  }
+
+  class DateRange {
+    +Date start
+    +Date end
+    +contains(Date)
+    +intersects(DateRange)
+  }
+
+  class Duration {
+    +number days
+    +number hours
+    +number minutes
+  }
+
+  class timezoneAdapter {
+    +toTimeZone(Date, tz)
+    +fromTimeZone(Date, tz)
+  }
+
+  class dateUtils {
+    +buildRange()
+    +constrainRange()
+    +diffDates()
+  }
+
+  DateEnv --> timezoneAdapter
+  DateEnv --> dateUtils
+  DateRange --> DateEnv
+  dateUtils --> DateRange
+```
+
+### Key Utility Functions
+
+| Function | Purpose | Inputs | Outputs |
+| --- | --- | --- | --- |
+| `DateEnv.parse` | Parse user or JSON date values with timezone and locale | `string | Date`, parse options | Normalized `Date` object |
+| `DateEnv.format` | Format dates for headers, events, tooltips | `Date`, formatting options | Localized string |
+| `DateEnv.add` | Add a `Duration` to a date | `Date`, `Duration` | New `Date` with offset applied |
+| `buildRange` | Construct a `DateRange` for a view | `start`, `end`, `alignment` flags | `DateRange` instance |
+| `constrainRange` | Clip a range to a given outer range | `inner`, `outer` ranges | New `DateRange` |
+| `diffDates` | Compute difference between two dates | `start`, `end`, units | `Duration` or numeric diff |
+
+Using these helpers consistently keeps date behavior predictable across views, plugins, and interactions, and centralizes timezone logic.
+
+## Plugin & Extension API
+
+The plugin system lets external modules extend the core without patching it. Plugins register views, renderers, option transformers, interaction handlers, and hooks.
+
+The hook registry provides a structured way for plugins to subscribe to lifecycle events and customize behavior.
+
+### Plugin Model
+
+```mermaid
+classDiagram
+  class pluginSystem {
+    +registerPlugin(plugin)
+    +init(calendar)
+  }
+
+  class HookRegistry {
+    +addHook(name, cb)
+    +call(name, args)
+  }
+
+  class ViewManager
+  class Renderer
+  class Interaction
+
+  pluginSystem --> HookRegistry
+  HookRegistry --> ViewManager
+  HookRegistry --> Renderer
+  HookRegistry --> Interaction
+```
+
+- The core initializes the plugin system with the calendar instance and options.
+- Each plugin runs once during initialization and receives a context object with `addHook` and extension helpers.
+
+### Plugin Hook Catalog
+
+| Hook name | Invoked by | Contract / Return | Typical consumer |
+| --- | --- | --- | --- |
+| `optionReducers` | Calendar option processing | `(options) => partialOptions` | Plugins that add new options or transform defaults |
+| `viewDefs` | View registration | Returns map of `viewType` → view spec | Custom view implementations |
+| `eventSources` | Event source management | Returns additional sources or transformers | Data-layer plugins, feeds |
+| `datesSet` | `ViewManager` after range commit | `(arg) => void` | Analytics, lazy loading of events |
+| `eventClassNames` | Renderer during event render | `(arg) => string[]` | Styling and classification plugins |
+| `eventClick` | Interaction handler on click | `(info) => void` | Application-level behavior on clicks |
+
+Plugins rely on these hooks to integrate with the core lifecycle without assuming internal structures of the calendar, event store, or views.
+
+## Public API & Event Emission
+
+The core exposes a set of public methods and events so external code can drive the calendar, listen to lifecycle changes, and react to user actions. Internally it uses an event-emitter pattern to coordinate these notifications.
+
+Interaction handlers push commands into the core, which apply mutations to the `EventStore` and then emit events to plugins and external listeners in a consistent order.
+
+### Event Emission Sequence
+
+```mermaid
+sequenceDiagram
+  participant Interaction
+  participant CoreCommands as Core Commands
+  participant EventStore
+  participant EventEmitter
+  participant ExternalListener as External Listener
+
+  Interaction->>CoreCommands: request(event mutation)
+  CoreCommands->>EventStore: applyAdd/Update/Remove
+  EventStore-->>CoreCommands: new state
+  CoreCommands->>EventEmitter: emit lifecycle events
+  EventEmitter-->>ExternalListener: callbacks (e.g. eventChange)
+```
+
+### Public Methods & Events
+
+| API / Event | Signature / Args | Returns / When emitted | Notes |
+| --- | --- | --- | --- |
+| `new Calendar(el, options)` | DOM element, options object | Calendar instance | Main entry to create a calendar |
+| `calendar.render()` | none | `void` | Mounts and renders the calendar into the DOM |
+| `calendar.destroy()` | none | `void` | Tears down DOM and listeners |
+| `calendar.next()` | none | `void` | Advances the current date range |
+| `calendar.prev()` | none | `void` | Moves back by one date range |
+| `calendar.today()` | none | `void` | Jumps to today’s date |
+| `calendar.gotoDate(date)` | `string | Date` | `void` | Navigate to a specific date |
+| `calendar.changeView(viewType, date?)` | `string`, optional date | `void` | Switches active view, optional date focus |
+| `calendar.addEvent(eventInput)` | Event input object | `EventApi` | Adds an event, normalizes, and stores it |
+| `calendar.getEventById(id)` | `string` | `EventApi | null` | Reads an event by ID |
+| `calendar.getEvents()` | none | `EventApi[]` | Returns all events in the store |
+| `calendar.on(eventName, callback)` | `string`, callback | `void` | Subscribes to core events |
+| `eventClick` | `(info) => void` | Emitted when user clicks an event | Info includes `event`, `el`, `jsEvent`, `view` |
+| `eventChange` | `(info) => void` | Emitted after event add/move/resize | Includes `oldEvent`, `event`, `revert` |
+| `datesSet` | `(info) => void` | Emitted after active range changes | Includes `start`, `end`, `view` |
+
+These APIs form the contract between the core and consuming code. Changes here require careful review and migration guidance.
+
+## Testing, Observability & Debugging
+
+Robust tests and observability keep the core stable as features evolve. The main test boundaries are the event store, view lifecycle, date utilities, and interaction flows.
+
+Debug hooks and logging flags help developers inspect state transitions and verify that plugins do not interfere with the core engine.
+
+### Test Matrix
+
+| Area | Test focus | High-value assertions | Test helpers/files |
+| --- | --- | --- | --- |
+| Event store | Add/remove/update, recurrence expansion, diffing | Correct `EventInstance`s for given range; idempotent updates | `core/tests/events/EventStore.test.js`, shared fixtures |
+| Date utilities | Parsing, formatting, range math, timezones | Stable output across locales, correct DST handling | `core/tests/datelib/*`, mock `DateEnv` |
+| View lifecycle | Range computation, hook emission order | `datesSet` and view hooks fire once and in correct order | `core/tests/view/ViewManager.test.js` |
+| Rendering orchestration | Minimal re-renders on state changes | Only affected events re-render; DOM patches stable | Renderer test harness in `core/tests/render/*` |
+| Interaction handling | Drag, resize, select, external drop | Event mutations match pointer operations; no ghost events | Pointer simulation utilities in `core/tests/interaction/*` |
+| Plugin integration | Option reducers, hook registration | Plugins see correct context; hooks run in registration order | Plugin fixtures and fake plugins in `core/tests/plugins/*` |
+
+When debugging, use logging around action dispatch and hook execution. Trace from interaction handlers through core commands into event emissions to locate misbehavior.
+
+## Migration Notes & Performance Considerations
+
+Core changes often affect multiple layers: event models, views, plugins, and external integrations. A structured migration and performance checklist reduces regression risk.
+
+The most performance-sensitive areas are rendering orchestration, date math in large ranges, and interaction responsiveness under heavy event loads.
+
+### Safe Core Change Checklist
+
+| Checklist item | Why it matters | How to validate |
+| --- | --- | --- |
+| Maintain public API signatures | External apps and plugins depend on them | Run type checks and public API tests; compare with previous release docs |
+| Preserve event model invariants | Views and plugins assume normalized events | Add tests around `EventStore` and normalization pipeline |
+| Keep hook names and timing stable | Plugins rely on hook order and semantics | Run plugin integration tests; inspect hook emission logs |
+| Batch state changes and renders | Reduces unnecessary DOM work | Profile render cycles; ensure multiple changes coalesce into single render |
+| Use `DateEnv` for all date math | Prevents timezone regressions | Search for raw `Date` math; add tests for edge cases (DST, end-of-month) |
+| Avoid O(n²) loops over events | Large event sets suffer quickly | Benchmark with large datasets; inspect hotspots in profiler |
+| Update regression and integration tests | Catch cross-cutting behavior changes | Run full test suite and compare screenshots or snapshots |
+| Run performance benchmarks before release | Detect slowdowns early | Use benchmark scripts; record timings and compare against baseline |
+
+Following this checklist keeps the core engine reliable and performant even as you extend it with new views, interactions, or plugin capabilities.

@@ -1,0 +1,322 @@
+---
+title: "Settings — API Tool Front-End Controllers"
+description: "Overview and developer guide for the Settings/API Tool front-end controllers: DOM wiring, DataTables/select2 integration, JSON payload construction, and AJAX CRUD flows for tools, mappings, masters, and exceptions."
+---
+
+## Purpose
+
+The Settings/API Tool front-end controllers connect the Settings UI to the server endpoints under `/Settings/*`. They listen to user actions, build DTO-like JSON payloads, call AJAX endpoints, and then update tables, forms, and widgets.
+
+These scripts live in `Content/js/Settings/APITool/` and focus on presentation/control logic rather than business rules. They coordinate jQuery, DataTables, select2, token fields, and global helpers such as `ShowMessage` and `ShowLoadingMsg`.
+
+This page documents how these controllers behave, how they structure data, and how to extend them safely when you add new tools, mappings, or master data.
+
+```mermaid
+flowchart LR
+  ui["Settings / API Tool UI (views)"] --> controllers["Front-end controllers in settings/api-tool/"]
+  controllers --> manager["api-tool-manager.js / ToolManager.js"]
+  controllers --> helpers["global-helpers.js & shared utilities"]
+  controllers --> endpoints["/Settings/* server endpoints"]
+  endpoints --> controllers
+  controllers --> dom["DOM (tables, forms, widgets)"]
+```
+
+## Scope
+
+This documentation targets the JavaScript controllers that power the Settings/API Tool experience. It describes how they wire DOM events, construct payloads, and talk to server endpoints.
+
+In scope:
+
+- Controllers in `Content/js/Settings/APITool/` that manage:
+  - Tool master and tool manager screens (`ToolMaster.js`, `ToolManager.js`)
+  - Scan/assessment setup (`ScanAssesment.js`)
+  - Vulnerability master (`vulnerablemaster.js`)
+  - Tool assets (`toolassets.js`)
+  - Exception types (`ExceptionType.js`)
+  - Mitigation controls (`MitigationControl.js`)
+  - Mapping screens (`catcommapping.js`, `categorymapping.js`)
+- Event wiring, jQuery/DOM orchestration, and DataTables/select2/tokenfield integration
+- JSON/DTO payload construction and AJAX CRUD flows against `/Settings/AssesmentTools/*` and related endpoints
+- Common helper usage from global utilities (for example `ShowMessage`, `ShowLoadingMsg`, `BindDataTables`)
+
+Out of scope:
+
+- Server-side controller and repository implementations for `/Settings/*`
+- Business rules or approval workflows beyond what the UI triggers
+- Non-API-Tool settings areas (for example Policy Exception, Rules) except where they share helpers conceptually
+- CSS, HTML layout, and Razor/view templates for Settings pages
+- Build tooling, bundling, and deployment configuration
+
+These boundaries keep the focus on how the client-side controllers behave and interact, not on backend internals.
+
+## Quick Facts
+
+The table below summarizes where each main responsibility lives and which libraries it depends on. Use it as a quick entry point when you debug or extend behavior.
+
+| Item | Location / File | Primary Libraries / Plugins | Responsibility Summary |
+| --- | --- | --- | --- |
+| Tool Master management | `Content/js/Settings/APITool/ToolMaster.js` | jQuery, DataTables, global helpers | Fetch, create/update, edit, and delete Tool Master records via `/Settings/AssesmentTools/FetchToolMaster` and `ProcessToolMaster`. |
+| Tool Manager / API Tool settings | `Content/js/Settings/APITool/ToolManager.js` | jQuery, DataTables helpers, select2, global validators | Manage tool configuration, connection tests, and UI sections for tool manager records; call fetch/edit/test endpoints and validate fields. |
+| Tool assets | `Content/js/Settings/APITool/toolassets.js` | jQuery, DataTables, select2, tokenfield, Bootstrap | Render and maintain tool asset tables, run lookups for asset classes and coordinators, and process asset DTO payloads. |
+| Vulnerability Master | `Content/js/Settings/APITool/vulnerablemaster.js` | jQuery, DataTables, select2, DOMPurify | Build the Vulnerability Master table, manage filters and selections, validate data, and drive CRUD-like AJAX operations. |
+| Scan / Assessment settings | `Content/js/Settings/APITool/ScanAssesment.js` | jQuery, DataTables helpers, select2, multiselect, Enumerable | Wire scan assessment forms, bind tools/assets/servers, and perform CRUD over scan assessments. |
+| Exception Type master | `Content/js/Settings/APITool/ExceptionType.js` | jQuery, DataTables helpers | Fetch, create/update, edit, and delete exception types; manage view/manage sections. |
+| Mitigation Control master | `Content/js/Settings/APITool/MitigationControl.js` | jQuery, DataTables helpers | CRUD operations for mitigation controls and UI orchestration between views. |
+| Category ↔ title mapping | `Content/js/Settings/APITool/categorymapping.js` | jQuery, DataTables helpers | Manage category-to-title mappings: fetch list, edit, validate, and persist mappings. |
+| Category ↔ component mapping | `Content/js/Settings/APITool/catcommapping.js` | jQuery, DataTables helpers | Orchestrate category–component–attribute mappings, including attribute binding and CRUD. |
+
+These responsibilities form a loose collection of controllers rather than a strict module system, so consistent patterns matter when you change or extend them.
+
+## Controllers Overview
+
+Each controller file follows a similar imperative style: attach event handlers, validate inputs, build DTOs from the DOM, call a `/Settings/*` endpoint, and refresh a DataTable or form. Understanding their roles makes it easier to reuse patterns when you add new functionality.
+
+```mermaid
+classDiagram
+  class ToolMasterController {
+    +fetchToolMaster()
+    +saveToolMaster()
+    +editToolMaster(id)
+    +deleteToolMaster(id)
+  }
+  class VulnerabilityMasterController {
+    +initVulnerabilityTable()
+    +IsValidVMData()
+    +fetchVulnerabilityMaster()
+  }
+  class ToolManagerController {
+    +fetchToolManager()
+    +clearToolManager()
+    +TestConnection()
+  }
+  class ScanAssessmentController {
+    +fetchScanAssessments()
+    +saveScanAssessment()
+    +deleteScanAssessment()
+  }
+  class ExceptionTypeController {
+    +fetchExceptionTypeMaster()
+    +SaveExceptionMaster()
+    +deleteExceptionMaster()
+  }
+
+  ToolMasterController --> "DTO" ToolDTO
+  VulnerabilityMasterController --> "DTO" VulnerabilityDTO
+  ToolManagerController --> "DTO" ToolConfigDTO
+  ScanAssessmentController --> "DTO" ScanAssessmentDTO
+  ExceptionTypeController --> "DTO" ExceptionTypeDTO
+```
+
+### Controllers and Responsibilities
+
+| Filename | Purpose | Main DOM targets (ids/classes) | Primary AJAX endpoints |
+| --- | --- | --- | --- |
+| `ToolMaster.js` | Manage Tool Master records: fetch list, create/update, edit, delete. | `#tblToolMaster`, form fields for tool name/type, hidden ids. | `/Settings/AssesmentTools/FetchToolMaster`, `/Settings/AssesmentTools/ProcessToolMaster` |
+| `ToolManager.js` | Manage tool configurations/settings and connection tests for tools. | `#tblToolManager`, various `#ddlTool`, `#txtURL`, connection fields, section containers `#view`, `#manage`. | `/Settings/AssesmentTools/FetchToolManager`, `/Settings/AssesmentTools/ProcessToolManager`, test-connection endpoint (under `/Settings/AssesmentTools`). |
+| `toolassets.js` | Manage tool assets: tables, lookups, tokenfields, and Select2 pickers. | Asset tables (`#tblToolAssets`), asset forms, token fields for coordinators, dropdowns for asset classes/users. | `/Settings/AssesmentTools/FetchToolAssets`, `/Settings/AssesmentTools/ProcessToolAssets`, asset-class and user lookup endpoints. |
+| `vulnerablemaster.js` | Manage Vulnerability Master, filters, approval actions, and ticket sync. | `#tblVulnerabilityMaster`, filter dropdowns, modal dialogs, quick-access buttons. | `/Settings/AssesmentTools/FetchVulnerabilityMaster`, ticket-process endpoints, sync/update handlers. |
+| `ScanAssesment.js` | Manage scan assessment setup: tools, assets, servers, schedules. | `#ddlTool`, `#ddlAssessment`, multiselects for servers/assets, `#tblScanAssessment`. | `/Settings/AssesmentTools/FetchScanAssessment`, `/Settings/AssesmentTools/ProcessScanAssessment`, related lookup endpoints. |
+| `ExceptionType.js` | Manage exception type masters and their lifecycle flags. | `#tblExceptionType`, `#ddlRETag`, `#txtExceptionName`, hidden keys and state checkboxes. | `/Settings/AssesmentTools/FetchExceptionTypeMaster`, `/Settings/AssesmentTools/ProcessExceptionMaster` |
+| `MitigationControl.js` | Manage mitigation control masters (create/update/delete/view). | `#tblMitigationControl`, mitigation form fields, view/manage wrappers. | `/Settings/AssesmentTools/FetchMitigationControlMaster`, `/Settings/AssesmentTools/ProcessMitigationControlMaster` |
+| `catcommapping.js` | Manage communication-category ↔ component-attribute mappings. | `#ddlCategory`, `#ddlComponent`, `#ddlAttribute`, `#tblComCatMap`, hidden fields `#hdnID`, `#hdnDTMM`, flags `#chkIsDeleted`. | `/Settings/AssesmentTools/FetchCategoryComponentMapping`, `/Settings/AssesmentTools/ProcessCategoryComponentMapping`, `/Settings/AssesmentTools/ProcessComponentAttribute` |
+| `categorymapping.js` | Manage category-to-title mappings. | `#ddlCategory`, title fields, `#tblCategoryMapping`, `#hdnID`, `#chkIsDeleted`. | `/Settings/AssesmentTools/FetchCategoryMapping`, `/Settings/AssesmentTools/ProcessCategoryMapping` |
+
+Although each file focuses on a specific area, they share patterns: `quickAccessView` helpers, `showHideSections`, `IsValid*Data` validators, and `fetch*`/`Process*` AJAX pairs.
+
+## Data Flow & Event Handling
+
+All controllers follow a similar lifecycle: a user interacts with the UI, an event handler collects data, a payload builder creates a JSON object, and an AJAX call sends it to the server. The response then drives DOM updates, often by re-binding a DataTable or repopulating a form.
+
+```mermaid
+flowchart TD
+  domEvent["DOM:event (click/change/submit)"] --> handler["controller:handler function"]
+  handler --> payloadBuilder["payload:builder (collect from DOM)"]
+  payloadBuilder --> ajaxRequest["ajax:request ($.ajax)"]
+  ajaxRequest --> serverEndpoint["server:endpoint /Settings/AssesmentTools/*"]
+  serverEndpoint --> responseHandler["response:handler (success/error)"]
+  responseHandler --> domUpdate["DOM:update (DataTables, forms, messages)"]
+  responseHandler --> helpersCall["global-helpers.js (ShowMessage, BindDataTables)"]
+```
+
+```mermaid
+sequenceDiagram
+  participant User as user
+  participant Controller as api-tool-manager.js
+  participant Helpers as global-helpers.js
+  participant DT as DataTables
+  participant Server as server-endpoints
+
+  User->>Controller: Click "Save" tool configuration
+  Controller->>Controller: Validate form & build ToolConfigDTO
+  Controller->>Helpers: ShowLoadingMsg()
+  Controller->>Server: $.ajax POST /Settings/AssesmentTools/ProcessToolManager
+  Server-->>Controller: JSON result (success/error)
+  Controller->>Helpers: ShowMessage(result)
+  Controller->>DT: _destroyDataTables(), BindDataTables()
+  Controller->>User: Updated table and form state
+```
+
+### Common event bindings and handler responsibilities
+
+| Event source (selector) | Handler function | Primary action | Failure handling pattern |
+| --- | --- | --- | --- |
+| Save button in Tool Master form | `saveToolMaster` / `ProcessToolMaster` caller | Validate tool fields, build Tool DTO, POST to `/ProcessToolMaster`, then refresh `#tblToolMaster`. | `try/catch` around AJAX, `error` callback that logs to console and calls `ShowMessage` with error text. |
+| Row action in Tool Manager table (edit) | `editToolManager(id)` | Fetch tool manager record for `id`, populate form, switch to manage view. | If AJAX fails, show error message and keep current state. |
+| Scan assessment dropdown changes | Handlers in `ScanAssesment.js` (for example `onToolChange`, `onAssessmentChange`) | Fetch related assessments, assets, or servers and repopulate multiselects/select2. | `try/catch` plus `ShowMessage` on AJAX error; some handlers also clear dependent dropdowns. |
+| "Add Exception Type" button | `addExceptionMaster` / `SaveExceptionMaster` flow | Validate form with `IsValidExceptionMasterData`, build DTO, POST to `/ProcessExceptionMaster`, refresh table. | Validation shows `ShowMessage` with field-level issues; AJAX error callback shows generic error. |
+| Category ↔ component mapping save button | `ProcessComCatMap` in `catcommapping.js` | Validate mapping, build payload with category, component, attribute, `IsDeleted` flag; POST to `ProcessCategoryComponentMapping`. | Uses `ShowMessage` for validation errors; AJAX error logs and shows generic failure. |
+
+Consistent event and error patterns reduce surprises; when you add a new handler, align it with these conventions so error feedback and user experience stay coherent.
+
+## DTOs, Payload Shapes & Type Mapping
+
+Controllers build simple DTO-like objects directly from form fields and send them as JSON to the server. Keeping these shapes consistent makes backend code and future refactors less complex.
+
+```mermaid
+classDiagram
+  class ToolDTO {
+    +int ToolID
+    +string ToolName
+    +string ToolType
+    +bool IsDeleted
+  }
+
+  class VulnerabilityDTO {
+    +int VulnerabilityID
+    +string Title
+    +string Severity
+    +string Category
+  }
+
+  class MappingDTO {
+    +int ID
+    +int CategoryID
+    +int ComponentID
+    +int AttributeID
+    +bool IsDeleted
+  }
+
+  class ExceptionTypeDTO {
+    +int ExceptionTypeID
+    +string Name
+    +string RETag
+    +bool IsDeleted
+  }
+```
+
+### DTO / Payload shapes
+
+| Name | Example fields | Used by (controller/files) |
+| --- | --- | --- |
+| `ToolDTO` | `ToolID`, `ToolName`, `ToolType`, `IsDeleted`, metadata fields read from Tool Master form. | `ToolMaster.js` (`saveToolMaster`, `editToolMaster`, `deleteToolMaster`). |
+| `ToolConfigDTO` | `ID`, `ToolID`, connection URL, credentials/options flags, feature toggles, `IsDeleted`. | `ToolManager.js` (`ProcessToolManager`, `editToolManager`, `TestConnection`). |
+| `ToolAssetDTO` | Tool ID, asset ID, asset class, coordinator list, status flags. | `toolassets.js` (`ShowToolAssets`, asset submit routines and mappers). |
+| `VulnerabilityDTO` | Vulnerability ID, title, severity, category, sync flags, ticket details or selection arrays. | `vulnerablemaster.js` (collectors for checkboxes, `IsValidVMData`, approval/reject flows). |
+| `ScanAssessmentDTO` | Scan assessment ID, tool ID, assessment ID, selected servers/assets (arrays), schedule or configuration flags. | `ScanAssesment.js` (save/edit/delete handlers). |
+| `ExceptionTypeDTO` | Exception type ID, name, RETag (`#ddlRETag`), description, `IsDeleted`. | `ExceptionType.js` (save/edit/delete flows). |
+| `MitigationControlDTO` | Mitigation ID, name, description, control type, flags such as `IsDeleted`. | `MitigationControl.js` (ProcessMitiCtrlMaster, edit/delete). |
+| `CategoryMappingDTO` | Mapping ID, category ID, title or mapping value, `IsDeleted`. | `categorymapping.js` (ProcessCategoryMapping, edit/fetch). |
+| `CategoryComponentMappingDTO` | Mapping ID (`#hdnID`), category ID, component ID, attribute ID, `IsDeleted`. | `catcommapping.js` (ProcessComCatMap, FetchCategoryComponentMapping). |
+
+When you add fields to a DTO, update both the payload builder and the edit/fetch code so forms round-trip data without loss.
+
+## AJAX Endpoints & Error Handling
+
+Controllers rely heavily on `$.ajax` to talk to `/Settings/AssesmentTools/*` endpoints. They pass JSON payloads and expect JSON or HTML fragments for DataTables and form updates. Error handling centers on user notifications and defensive `try/catch` blocks.
+
+### AJAX endpoints, verbs and client-side handling
+
+| AJAX endpoint (path) | HTTP verb | Expected response shape | Client error handling (retry/notify/log) |
+| --- | --- | --- | --- |
+| `/Settings/AssesmentTools/FetchToolMaster` | `POST` | JSON/HTML data for Tool Master table rows. | On error, show message via `ShowMessage` and keep existing table. |
+| `/Settings/AssesmentTools/ProcessToolMaster` | `POST` | JSON with status and possibly updated list or message. | `try/catch`, `error` callback; show validation or generic error message. No automatic retry. |
+| `/Settings/AssesmentTools/FetchToolManager` | `POST` | JSON listing tool configurations for DataTables. | Logs to console on failure and calls `ShowMessage`. |
+| `/Settings/AssesmentTools/ProcessToolManager` | `POST` | Status JSON for create/update/delete operations. | `ShowLoadingMsg` wraps call; `ShowMessage` displays success or error; no retry. |
+| `/Settings/AssesmentTools/FetchScanAssessment` | `POST` | JSON/HTML table data for scan assessments. | `error` callback shows generic message; handlers also clear/retain filters. |
+| `/Settings/AssesmentTools/ProcessScanAssessment` | `POST` | Status JSON for assessment CRUD. | `try/catch` plus `ShowMessage`; on success, rebind tables. |
+| `/Settings/AssesmentTools/FetchExceptionTypeMaster` | `POST` | JSON/HTML for exception type list. | On error, `ShowMessage` with failure text. |
+| `/Settings/AssesmentTools/ProcessExceptionMaster` | `POST` | JSON status and possibly updated list. | Validation errors surfaced via `ShowMessage`; error callback handles network failures. |
+| `/Settings/AssesmentTools/FetchMitigationControlMaster` | `POST` | JSON/HTML for mitigation control list. | `ShowMessage` on error; DataTables remain unchanged on failure. |
+| `/Settings/AssesmentTools/ProcessMitigationControlMaster` | `POST` | Status JSON. | Defensive `try/catch` plus user notification; no retry or backoff logic. |
+| `/Settings/AssesmentTools/FetchCategoryMapping` | `POST` | JSON/HTML to populate category mapping table. | On error, show message and skip DataTables rebind. |
+| `/Settings/AssesmentTools/ProcessCategoryMapping` | `POST` | Status JSON for mapping save/delete. | `ShowMessage` reports result; controllers may call `fetchCategoryMapping()` on success. |
+| `/Settings/AssesmentTools/FetchCategoryComponentMapping` | `POST` | JSON/HTML for component mapping table. | Error handler uses `ShowMessage`; controller leaves form as-is. |
+| `/Settings/AssesmentTools/ProcessCategoryComponentMapping` | `POST` | JSON status and message. | Validation handled client-side before call; on failure server messages appear via `ShowMessage`. |
+
+When you add new endpoints, mirror this pattern: strict JSON payloads, simple success/error contracts, and clear user-feedback using existing helpers.
+
+## UI Widgets & Integration
+
+The API Tool controllers rely on several jQuery plugins to keep tables interactive and selects manageable. Correct initialization and cleanup are important, especially when you switch between view/manage tabs or reload lists after an AJAX call.
+
+```mermaid
+flowchart LR
+  init["widget:init (on page load or tab switch)"] --> populate["ajax:populate (fetch data)"]
+  populate --> refresh["widget:refresh (DataTables.draw, select2 data)"]
+  refresh --> destroy["widget:destroy (before re-init)"]
+  destroy --> init
+```
+
+### Common UI Widgets & Plugins
+
+| Plugin | Usage in repo | Initialization location / options |
+| --- | --- | --- |
+| DataTables | Enhance listing tables such as `#tblToolMaster`, `#tblToolManager`, `#tblVulnerabilityMaster`, mapping tables. | Initialized via `BindDataTables` helper after AJAX responders fill table HTML; destroyed via `_destroyDataTables` before re-binding. |
+| select2 | Improve dropdowns in scan assessments, mappings, and tool manager forms. | Called from controllers (for example `ScanAssesment.js`, `catcommapping.js`, `ToolManager.js`) using helpers like `initDropDownSelect2` and direct `$(selector).select2({ ... })`. |
+| Tokenfield / tag plugin | Manage coordinator lists and similar tokenized inputs in `toolassets.js`. | Initialized after DOM render, often with AJAX-based suggestions and custom token separators. |
+| Multiselect plugin | Handle multi-server or multi-asset selections in `ScanAssesment.js`. | Initialized when controllers bind servers/assets, with options for select-all and search. |
+| Bootstrap modals | Show details, confirmation dialogs, and vulnerability editors in `vulnerablemaster.js` and others. | Hooked via `$('#modal').on('shown.bs.modal', ...)` and `hide` events to refresh data as needed. |
+
+Before re-rendering a table or reusing a dropdown, controllers call the appropriate destroy/reset functions to avoid duplicate widgets and memory leaks.
+
+## Patterns & Anti-patterns
+
+The code base follows pragmatic, imperative patterns rather than formal frameworks. Recognizing these patterns helps you extend functionality consistently and avoid brittle code.
+
+### Patterns and anti-patterns
+
+| Pattern | When to use | When to avoid / anti-pattern signals |
+| --- | --- | --- |
+| DTO-style payload objects | Use when you translate form fields into a single object for `JSON.stringify` in `$.ajax`. Keeps client–server contracts clear. | Avoid scattering `$('#id').val()` calls directly inside `$.ajax` configs; that makes payloads harder to reason about and test. |
+| `fetch*` + `Process*` pairs | Use for list + CRUD flows (for example `fetchToolMaster` + `ProcessToolMaster`). This keeps list loading separate from mutation. | Avoid mixing heavy DOM traversal or validation inside `fetch*`; that function should only retrieve and bind list data. |
+| `showHideSections` view toggles | Use to switch between `#view`, `#manage`, and `#bulkupload` containers in a single place. | Avoid duplicating hide/show logic in multiple handlers; centralize it in shared helpers. |
+| Central validation (`IsValid*Data`) | Use to enforce simple client-side validations before AJAX calls. | Avoid embedding complex business logic validations in the client; keep those server-side and show messages from server responses. |
+| `quickAccessView` / `quickAccessAdd` helpers | Use to standardize the first step into a screen (reset state, switch tab, fetch list). | Avoid adding side-effects or unrelated state changes to these functions; they should stay predictable and simple. |
+| Heavy inline HTML string building | Only use when you generate small fragments and reuse shared helpers like `StringBuilder` or `getComponentHTML`. | Avoid building large HTML blocks inline in many places; prefer centralized builder helpers to reduce duplication and XSS risk (for example, always use `escapeHTML`). |
+
+When new code deviates from these patterns, expect maintenance and debugging to become harder, especially under tight coupling to DOM IDs and global helpers.
+
+## Maintaining & Extending Controllers
+
+Most future changes involve adding fields, new mapping types, or a new master screen. Following a consistent workflow reduces regressions and keeps behavior discoverable for other developers.
+
+```mermaid
+sequenceDiagram
+  participant Dev as developer
+  participant NewCtrl as new-controller.js
+  participant Helpers as global-helpers.js
+  participant Server as server-endpoints
+  participant QA as qa
+
+  Dev->>NewCtrl: Scaffold controller file and wiring
+  Dev->>NewCtrl: Implement event handlers and payload builders
+  NewCtrl->>Server: Call /Settings/* AJAX endpoints
+  Server-->>NewCtrl: Return JSON result
+  NewCtrl->>Helpers: BindDataTables(), ShowMessage()
+  Dev->>QA: Hand off for functional/regression testing
+```
+
+### Developer checklist for changes
+
+| Step | Why | Verification |
+| --- | --- | --- |
+| 1. Identify or create the controller file | Keeps concerns grouped by domain (tool, asset, mapping, etc.). | Confirm that the new or updated file sits under `Content/js/Settings/APITool/` and that the view references it. |
+| 2. Define DOM contracts | Ensures IDs/classes match what the controller expects. | Check that selectors in JS (`#tbl*`, `#ddl*`, `#hdn*`) exist in the view and behave as expected. |
+| 3. Add event bindings | Connects user actions to handlers. | Trigger each button/change event and verify handlers run (use browser dev tools breakpoints). |
+| 4. Implement payload builders | Keeps JSON shapes predictable for server endpoints. | Log DTO objects to the console before `$.ajax` and confirm properties align with backend models. |
+| 5. Call or add endpoints | Enables CRUD operations. | Use network tab to confirm correct URLs, HTTP verbs, payloads, and responses; verify no 4xx/5xx errors. |
+| 6. Initialize/update widgets | Keeps DataTables/select2/multiselects in sync with data. | Ensure tables and dropdowns reinitialize after saves/edits and no duplicate widget wrappers appear. |
+| 7. Wire validation and error handling | Improves user experience and avoids broken data. | Intentionally submit invalid data to see validation messages; simulate network errors and confirm `ShowMessage` surfaces issues. |
+| 8. Regression test flows | Protects against breaking existing Settings/APITool behavior. | Run through create/edit/delete for related entities (tools, mappings, exceptions) across supported browsers, and involve QA for sign-off. |
+
+Following this checklist helps keep the API Tool controllers consistent, reduces surprises for other developers, and maintains a predictable UX across the Settings area.

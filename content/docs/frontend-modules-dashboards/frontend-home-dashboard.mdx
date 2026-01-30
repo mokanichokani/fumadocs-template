@@ -1,0 +1,370 @@
+---
+title: "Home Dashboard & Notifications UI"
+description: "Client-side dashboard and notifications presentation layer in Content/js/Home: widget loaders, AJAX flows, chart helpers, and UI filter/state mapping for dashboard visualizations and notifications."
+---
+
+## Purpose
+
+The Home dashboard and notifications UI in `Content/js/Home` controls how the main dashboard page loads data, renders charts, and shows notifications. It acts as the client-side controller for SLA, ageing, ticket, asset risk, vulnerability, and compliance widgets.
+
+This code translates user filters and preferences into AJAX requests, builds Highcharts and donut visualizations, and wires interactions such as drill-through links and fullscreen views. It also fetches notification records and injects them into the DOM with table behavior.
+
+Understanding this layer helps you change dashboard behavior, add widgets, and debug data or visualization issues without touching backend APIs.
+
+## Scope
+
+In scope:
+
+- JavaScript in `Content/js/Home` that drives the Home dashboard and notifications UI
+- Widget loader functions and their lifecycle (init, fetch, transform, render)
+- Filter parsing and mapping between URL/default filters and UI controls
+- Chart construction helpers (Highcharts and donut charts) used by dashboard widgets
+- Notification fetching and rendering logic in `newNotification.js`
+
+Out of scope:
+
+- Server-side API implementations and database schemas
+- Business logic that builds dashboard JSON on the server
+- Global helpers defined outside `Content/js/Home` (e.g., `getDashboardFilterParameters`, `redirectToReports`)
+- Styling details handled in CSS and HTML templates
+- Any JavaScript files outside the `Content/js/Home` directory
+
+## Quick Facts
+
+The Home dashboard layer relies on imperative jQuery code and charting helpers to orchestrate visual widgets. The following table summarizes key details for fast orientation.
+
+| Item | Value | Notes |
+| --- | --- | --- |
+| Primary directory | `Content/js/Home` | Contains dashboard and notification client code |
+| Main widget file | `Content/js/Home/Dashboard.js` | Core widget loaders, filters, chart helpers |
+| Additional widget wiring | `Content/js/Home/Dashboard_Widgets.js` | Extra widget-specific bindings and helpers |
+| Notifications file | `Content/js/Home/newNotification.js` | Provides `getNotifications` and DOM injection |
+| Architectural layer | Client-side presentation / controller | Bridges HTML UI and server APIs |
+| Dominant libraries | `jQuery`, `Highcharts`, `Enumerable`/`linq.js` | Plus several global helpers and color maps |
+| Data flow style | AJAX + callbacks, direct DOM manipulation | No formal MV* framework |
+| Visualization types | Stacked column charts, donut charts, ticket graphs | SLA, ageing, risk, compliance, vulnerabilities |
+| Filter mechanism | `getDashboardFilterParameters`, `DefaultFilters` parser | Syncs preferences, URL, and controls |
+| Notifications behavior | AJAX HTML fetch + DataTables binding | Uses `BindDataTables('tbl_View', ...)` after load |
+
+## Architecture Overview
+
+The Home dashboard architecture centers on procedural widget loader functions that call backend endpoints, transform responses, and render charts into specific DOM containers. Filters and global helpers control what data the loaders request and how charts behave.
+
+```mermaid
+flowchart TD
+  uiInit[UI init and document ready] --> widgetController[Widget loader controller e.g., getSLAWidget]
+  widgetController --> filterMapper[Filter parser and state mapper for DefaultFilters]
+  widgetController --> ajaxLayer[AJAX layer wrappers]
+  filterMapper --> ajaxLayer
+  ajaxLayer --> serverApi[Server API dashboard endpoints]
+  serverApi --> ajaxLayer
+  ajaxLayer --> chartHelpers[Chart helpers Highcharts adapters]
+  ajaxLayer --> notificationsRenderer[Notifications renderer getNotifications]
+  chartHelpers --> domWidgets[DOM containers and widgets]
+  notificationsRenderer --> domWidgets
+  domWidgets --> eventBindings[Event bindings click drill through fullscreen]
+```
+
+Key dependencies such as `Highcharts`, `Enumerable`, and color-code maps live in the global scope and support chart building. Event bindings connect chart clicks and widget controls to navigation helpers like `redirectToReports` and to filter changes.
+
+## Widget Loader Patterns
+
+Dashboard widgets share a common lifecycle pattern: initialize, collect filters, call an endpoint, interpret JSON, and render a chart or summary. Understanding this pattern lets you clone an existing widget with predictable behavior.
+
+```mermaid
+flowchart TD
+  widgetInit[widgetInit e.g., getSLAWidget] --> parseFilters[parseFilters getDashboardFilterParameters]
+  parseFilters --> fetchData[fetchData via ajax]
+  fetchData --> transformData[transformData map JSON to series]
+  transformData --> buildChart[buildChart Highcharts or donut config]
+  buildChart --> renderDom[renderToDOM in chart container]
+  renderDom --> bindEvents[bindEvents click handlers and tooltips]
+```
+
+Typical widget loader responsibilities include:
+
+- Reading shared filters through `getDashboardFilterParameters` and optional widget-specific parameters
+- Calling endpoints under `FlyingStarRootPath` with appropriate action keys
+- Transforming JSON payloads into Highcharts series or donut structures
+- Injecting fallback messages through helpers like `showNoDataMessage` when data arrays are empty
+- Wiring click handlers that navigate to reports with `redirectToReports` or `redirectToReportsParam`
+
+### Widget inventory
+
+This table highlights key widgets and their loader functions based on `Dashboard.js` and `Dashboard_Widgets.js`.
+
+| Widget | Primary loader function | Visual type | Data endpoint / payload |
+| --- | --- | --- | --- |
+| SLA tickets | `getSLAWidget` | Highcharts column / SLA breakdown | Dashboard SLA endpoint using `getDashboardFilterParameters()` |
+| Unique tickets | `getUniqueTicketsGraph` | Line/area chart of unique tickets | Unique tickets endpoint with filters and date range |
+| Vulnerability ageing | `getVulnerabilityAgeingWidget` | Ageing stacked chart | Vulnerability ageing endpoint returning buckets by age |
+| Asset risk score | `getAssetsRiskScore` | Donut / gauge-style chart | Asset risk endpoint using `riskColorCodes` and `allRisks` |
+| Top vulnerable IPs (fullscreen) | `FullScreenTopVulnerableIP` | Column / table hybrid | Endpoint for top IPs by vulnerability count |
+| Good vs bad tickets | `loadTopGoodBad` | Bar/column split | Endpoint that aggregates good vs bad ticket metrics |
+| Compliance by environment | `getComplianceEnvironment` | Stacked column / donut per environment | Compliance endpoint grouped by environment |
+
+Each function follows the lifecycle diagram above with some variation in transformation logic and event wiring.
+
+## Data Fetching & AJAX Flow
+
+Dashboard data flows through a set of jQuery AJAX calls that use global helpers for URLs and filters. The code handles success and failure directly in callbacks and updates the DOM synchronously with chart creation.
+
+```mermaid
+sequenceDiagram
+  participant ui as Browser/UI
+  participant ajax as AJAX Layer (jQuery)
+  participant api as Server API
+  participant success as successHandler
+  participant error as errorHandler
+  participant dom as DOM/updateDOM
+
+  ui->>ajax: Call widget loader (e.g., getSLAWidget)
+  ajax->>api: $.ajax(FlyingStarRootPath + endpoint,<br/>data + filter params)
+  ui->>ui: Show loadingIndicator (e.g., LoadingMsg)
+  api-->>ajax: JSON/HTML response
+  ajax->>success: success callback
+  success->>dom: Build chart / inject HTML, hide loadingIndicator
+  api-->>ajax: Network/HTTP error
+  ajax->>error: error callback
+  error->>dom: Log to console, optional message via ShowMessage
+```
+
+Key patterns:
+
+- Most requests use `$.ajax` with `type: 'POST'` and expect JSON for charts or HTML for notifications
+- The code reads date ranges and filters from controls or preferences and passes them in the `data` object
+- Success handlers call bind functions such as `bindSLATicketsGraph`, `bindDonotchart`, or `bindUniqueTicketsGraph`
+- Error handling logs exceptions via `console.log` and sometimes surfaces them with `ShowMessage`
+
+## Chart Rendering & Helpers
+
+Chart helpers convert raw JSON into configuration objects for Highcharts and donut charts. They centralize color scales, tooltip formatting, and common series transformations so widgets share a consistent look.
+
+```mermaid
+classDiagram
+  class ChartBuilder {
+    +buildStackedColumn(data, options)
+    +buildLineSeries(data, options)
+  }
+
+  class DonutChartAdapter {
+    +buildDonut(data, colorScale)
+  }
+
+  class HighchartsAdapter {
+    +render(containerId, config)
+  }
+
+  class TooltipManager {
+    +formatTooltip(point, context)
+  }
+
+  class ColorScale {
+    +getRiskColor(riskCode)
+  }
+
+  class DataNormalizer {
+    +groupByField(data, field)
+    +toSeries(data, xKey, yKey)
+  }
+
+  ChartBuilder --> HighchartsAdapter
+  DonutChartAdapter --> HighchartsAdapter
+  ChartBuilder --> TooltipManager
+  DonutChartAdapter --> ColorScale
+  ChartBuilder --> DataNormalizer
+```
+
+In `Dashboard.js`, these responsibilities appear as standalone helpers:
+
+- Highcharts binding helpers like `bindSLATicketsGraph`, `bindUniqueTicketsGraph`, `bindAssWAgeingWidgetGraph`, and `bindComplianceDepartmentTicketsGraph`
+- Donut chart binder `bindDonotchart`, which applies `riskColorCodes`, `OWASpColorCodes`, and `allRisks` to match severity levels
+- Data aggregation through `Enumerable`/`linq.js` to prepare grouped and summed series
+
+### Chart helper function inventory
+
+| Helper | Input | Output | Notes |
+| --- | --- | --- | --- |
+| `bindSLATicketsGraph` | SLA JSON buckets, container id | Highcharts config + rendered column chart | Visualizes SLA compliance by status or priority |
+| `bindUniqueTicketsGraph` | Time-series ticket counts | Highcharts line/area chart | Uses categories for dates and series for ticket types |
+| `bindAssWAgeingWidgetGraph` | Ageing data by bucket and risk | Stacked column chart | Shows ticket ageing across buckets (0–30, 31–60, etc.) |
+| `bindComplianceDepartmentTicketsGraph` | Compliance JSON grouped by dept/env | Stacked column or bar chart | Highlights per-department compliance trends |
+| `bindDonotchart` | Donut slices (label, value), color map | Donut chart in target container | Uses `riskColorCodes` / `OWASpColorCodes` for severity |
+| `setAGBadgeColor` | Numeric score or risk label | CSS classes for badge | Sets badge color to match risk score band |
+
+These helpers keep widget loaders smaller and make chart configuration more consistent across the dashboard.
+
+## UI State & Filter Mapping
+
+The dashboard maps default filters, URL parameters, and live UI controls into a set of request parameters that all widgets share. This mapping ensures that different widgets stay synchronized when users change filters.
+
+```mermaid
+flowchart TD
+  urlParams[URL params and DefaultFilters pipe delimited string] --> filterParser[Filter parser in Dashboard.js]
+  uiControls[UI controls selectors dropdowns date pickers] --> filterParser
+  filterParser --> globalState[GlobalFilterState dashboard filters]
+  globalState --> widgetState[Widget specific state SLA ageing risk]
+  widgetState --> reRender[Re-render trigger reload widgets via loaders]
+```
+
+Key behaviors:
+
+- The code parses a pipe-delimited `DefaultFilters` string and assigns values to specific control selectors
+- A long conditional mapping connects filter keys (e.g., `customer`, `application`, `priority`) to form fields
+- `getDashboardFilterParameters` collects current control values into a parameter object that widget loaders reuse
+- When users change filters, event handlers call widget loader functions again to refresh charts with the new state
+
+### Filter keys and UI mappings
+
+| Filter key | Control element (selector) | Affected widgets | Notes (format/expected values) |
+| --- | --- | --- | --- |
+| `Customer` | `#ddlCustomer` | All main dashboard widgets | Single-select; string customer id or name |
+| `Application` | `#ddlApplication` | Ticket, SLA, compliance widgets | Single-select; application id |
+| `Priority` | `#ddlPriority` | Ticket and SLA widgets | Multi-level priority value (e.g., P1, P2) |
+| `Status` | `#ddlStatus` | Ticket, ageing widgets | Status codes (Open, Closed, In Progress) |
+| `AssignedGroup` | `#ddlAssignedGroup` | Ticket and ageing widgets | Group or team id |
+| `Env` / `Environment` | `#ddlEnvironment` | Compliance and risk widgets | Environment key (Prod, UAT, Dev) |
+| `StartDate` | `#txtStartDate` | Time-based graphs | Date string in UI format |
+| `EndDate` | `#txtEndDate` | Time-based graphs | Date string in UI format |
+
+The mapping logic lives in `Dashboard.js` as a sequence of `if` or `switch` cases that inspect filter keys and set control values accordingly.
+
+## Notifications Rendering
+
+Notifications for the Home page load through a dedicated function that requests HTML, injects it into the DOM, and initializes a data table. This keeps notification rendering separate from JSON-based chart widgets.
+
+```mermaid
+sequenceDiagram
+  participant init as notificationsInit
+  participant ajax as fetchNotifications ($.ajax)
+  participant api as /base/FetchNotificationTables
+  participant render as renderNotificationItem
+  participant bind as bindNotificationClick
+  participant state as notificationCountUpdate
+
+  init->>ajax: getNotifications()
+  ajax->>api: POST { Action:'N', StartDate, EndDate }
+  api-->>ajax: HTML notifications table
+  ajax->>render: $('#notification').html(response)
+  render->>bind: BindDataTables('tbl_View', false, 3, 'desc', true)
+  bind->>state: Update unread count and row styles (via server/state)
+```
+
+`Content/js/Home/newNotification.js` implements `getNotifications` as follows:
+
+- Reads `StartDate` and `EndDate` from `#txtStartDate_PID` and `#txtEndDate_PID`
+- Sends a POST to `FlyingStarRootPath + '/base/FetchNotificationTables'` with `Action:'N'`
+- Injects the response HTML into `#notification`
+- Checks for an `errorcode` substring in the response and logs or handles errors
+- Calls `BindDataTables('tbl_View', false, 3, 'desc', true)` to initialize a DataTables-enhanced grid
+
+### Notification data schema (client-side view)
+
+The notification renderer deals with HTML, but the underlying data usually has a consistent schema.
+
+| Field | Description | Source / example values |
+| --- | --- | --- |
+| `Id` | Notification identifier | Numeric or GUID id from server |
+| `Type` | Category or type of notification | `Ticket`, `Alert`, `Task` |
+| `Message` | Human-readable text | "SLA breach for ticket #1234" |
+| `Timestamp` | When the notification occurred | `2026-01-15T10:23:00` |
+| `TicketId` / `ReferenceId` | Linked ticket or asset id | Ticket number or asset code |
+| `ReadFlag` | Whether the user opened the notification | `true`/`false` mapped to CSS class |
+
+Interactions like open and mark-as-read generally rely on server-side handling and CSS classes; the JS layer focuses on fetching and table binding.
+
+## Error Handling & Edge Cases
+
+Error handling in the dashboard code favors simple logging and best-effort rendering. When network or data issues occur, widgets often log failures and leave containers with either previous content or a fallback message.
+
+### Error types and handling
+
+| Error type | Symptom / when it occurs | Current handling (if any) | Recommended action |
+| --- | --- | --- | --- |
+| Network / AJAX failure | Widget container stays empty; console shows error | `error` callbacks log via `console.log` or `ShowMessage` | Show inline "Unable to load data" with retry link; centralize AJAX error handler |
+| Empty data set | Charts show "No data" or do not render | Some loaders call `showNoDataMessage` | Standardize a `showNoDataMessage(container)` helper and use consistent copy |
+| Malformed JSON | JavaScript exception during `JSON.parse` or property access | `try/catch` around parse with `console.log(e)` | Log details plus endpoint name; show user-friendly error in widget |
+| Highcharts configuration error | Chart does not render or throws JS error | Usually uncaught, manifesting in console | Wrap chart creation in `try/catch`; report config errors with widget id |
+| Invalid filter values | Server returns error or empty data; inconsistent UI state | Filters parsed from `DefaultFilters` without full validation | Add validation when applying filters; reset to known defaults when invalid |
+
+Applying consistent messaging and a shared error helper will make the dashboard more resilient and easier to debug.
+
+## Integration Points & Dependencies
+
+The Home dashboard code depends on several external libraries and global helpers injected elsewhere in the application. Understanding these dependencies is crucial when you upgrade libraries or reuse helpers.
+
+### External dependencies and integration surfaces
+
+| Dependency | Where referenced | Role / usage |
+| --- | --- | --- |
+| `jQuery` (`$`, `$.ajax`) | All Home JS files | DOM selection, events, AJAX requests |
+| `Highcharts` | `Dashboard.js`, chart helpers | Rendering interactive charts for widgets |
+| `Enumerable` / `linq.js` | `Dashboard.js` | Aggregating and transforming JSON data into series |
+| `FlyingStarRootPath` | `Dashboard.js`, `newNotification.js` | Base URL for server API endpoints |
+| `getDashboardFilterParameters` | `Dashboard.js` | Collecting shared filter parameters for AJAX payloads |
+| `bindDonotchart` & chart binders | `Dashboard.js` | Converting data into Highcharts or donut visuals |
+| `BindDataTables` | `newNotification.js` | Initializing the notifications table with DataTables behavior |
+| `ShowMessage` / `showNoDataMessage` | `Dashboard.js` | Showing user-facing alerts and no-data states |
+| Color code maps (`riskColorCodes`, `OWASpColorCodes`, `allRisks`) | `Dashboard.js` | Mapping risk categories to colors and labels |
+| Navigation helpers (`redirectToReports`, `redirectToReportsParam`) | `Dashboard.js` | Handling drill-through from charts to full reports |
+
+These dependencies usually live on `window` or in other shared script files loaded before `Content/js/Home/*`.
+
+## File Map & Key Functions
+
+Files under `Content/js/Home` group dashboard logic, additional widget wiring, and notification handling. The following table maps key files to their responsibilities.
+
+| File | Main responsibilities / exported functions | Notes / cross-references |
+| --- | --- | --- |
+| `Content/js/Home/Dashboard.js` | Core dashboard logic; widget loaders (`getSLAWidget`, `getUniqueTicketsGraph`, `getAssetsRiskScore`, `getVulnerabilityAgeingWidget`, `loadTopGoodBad`, `getComplianceEnvironment`); filter parsing from `DefaultFilters`; chart helpers (`bindSLATicketsGraph`, `bindDonotchart`, etc.); common event handlers | Central presentation/controller layer for Home dashboard |
+| `Content/js/Home/Dashboard_Widgets.js` | Additional widget wiring and glue code linking HTML containers to loaders; may provide specialized helpers for layout or fullscreen views | Complements `Dashboard.js`, keeps widget initialization closer to markup |
+| `Content/js/Home/newNotification.js` | Notifications controller; `getNotifications` loads HTML table into `#notification` and calls `BindDataTables` | Works with backend `/base/FetchNotificationTables` endpoint |
+
+When you add a new widget, you typically update `Dashboard.js` with loader and helper code, and possibly `Dashboard_Widgets.js` to wire the widget into the page lifecycle and events.
+
+## Maintenance & Extension Guide
+
+The dashboard uses repeatable patterns, so you can extend it by following existing loader and helper conventions. This section outlines practical steps for adding widgets or notification features while keeping the codebase maintainable.
+
+### Adding a new dashboard widget
+
+1. **Identify data and endpoint**
+   - Define the server endpoint under `FlyingStarRootPath` that returns JSON in a shape suitable for charts.
+   - Reuse `getDashboardFilterParameters()` so the widget respects global filters.
+
+2. **Create a loader function** (in `Dashboard.js`)
+   - Follow examples like `getSLAWidget` or `getUniqueTicketsGraph`.
+   - Steps:
+     - Read filters via `getDashboardFilterParameters()`.
+     - Call `$.ajax` with the new endpoint and filter payload.
+     - In `success`, validate and transform data, then call a chart helper.
+     - In `error`, log via `console.log` and show an inline message.
+
+3. **Add a chart helper**
+   - If existing helpers do not fit, create a new one similar to `bindAssWAgeingWidgetGraph`.
+   - Centralize color handling and tooltip formatting to match other widgets.
+
+4. **Wire the widget to the DOM** (in `Dashboard_Widgets.js` or page script)
+   - Call the loader on `document.ready` and on relevant filter-change events.
+   - Use descriptive container ids (e.g., `#dvNewWidget`) and keep magic strings in one place.
+
+5. **Handle no-data and errors**
+   - Use `showNoDataMessage(containerId)` or an equivalent helper.
+   - Ensure the widget fails gracefully without breaking other charts.
+
+### Adding a new notification type or behavior
+
+1. **Extend the server response** to include any new fields.
+2. **Update the HTML template** that `/base/FetchNotificationTables` returns so `BindDataTables` still recognizes the table.
+3. **Adjust `getNotifications` if needed**
+   - Add parameters to the AJAX `data` object for new filters.
+   - Update the DOM target if you change the container structure.
+
+### Recommended refactors
+
+- **Modularize chart helpers**: group chart-building functions into a dedicated module to reduce duplication and ease Highcharts upgrades.
+- **Centralize filter mapping**: replace long conditional blocks with a configuration map `{ key, selector }` to simplify maintenance when you add filters.
+- **Unify error handling**: implement a shared AJAX wrapper that applies consistent logging, user messaging, and retry behavior.
+- **Encapsulate global dependencies**: wrap references to globals like `FlyingStarRootPath` and color maps in a single configuration object injected into widget modules.
+
+Following these patterns keeps the Home dashboard and notifications UI predictable, easier to extend, and less error-prone as the application grows.

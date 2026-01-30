@@ -1,0 +1,366 @@
+---
+title: "Highcharts & Highstock Visualization Runtime"
+description: "Technical overview of the bundled Highcharts/Highstock runtime, renderer abstraction, plugins (Highstock, 3D, polar/pane) and utilities used by the reporting UI."
+---
+
+## Purpose
+
+The bundled Highcharts/Highstock runtime in `Content/js/plugins/visualization/highcharts/` powers most interactive charts in the reporting UI. This page explains how the core bundle, renderer abstraction, plugins and utilities fit together.
+
+Maintainers use this document to understand where to change behavior, how to debug rendering issues and how to extend charts safely. Integrators use it to hook controllers and data sources into the chart lifecycle without breaking the underlying runtime.
+
+The focus stays on high‑level structure and key types such as `Chart`, `Axis`, `Series`, `Point`, and renderer primitives, not on every Highcharts option.
+
+## Scope
+
+In scope:
+
+- Highcharts core bundle in `highcharts.js` / `highcharts.src.js`
+- Highstock extensions in `highstock1.js` and `highstock.2.1.5.js`
+- Renderer abstraction (SVG/VML) and symbol primitives
+- Plugins: Highcharts 3D, `highcharts-more` polar/pane behavior
+- Utilities: merge helpers, time/tick logic, spatial helpers (kd‑tree), math and Bézier helpers
+- Integration patterns with controllers in `Content/js/Reports/**` and `Content/js/ToolView/**`
+
+Out of scope:
+
+- Full option‑by‑option API reference for Highcharts or Highstock
+- End‑user tutorials for building charts from scratch
+- Server‑side data modeling details
+- Non‑Highcharts visualizations or third‑party chart libraries
+
+Understanding this boundary keeps the page focused on runtime internals and extension points, not user‑level configuration.
+
+## Quick Facts
+
+The runtime bundles Highcharts and Highstock into a small set of entry points. The table below lists the most important modules and how controllers enter the runtime.
+
+| Item | Description | Primary Export / Constructor | Typical File / Module |
+| --- | --- | --- | --- |
+| Highcharts core | Base chart engine, axes, series, points, events | `Highcharts`, `Highcharts.Chart` | `Content/js/plugins/visualization/highcharts/highcharts.js`, `highcharts.src.js` |
+| Highstock extension | Time‑series features, RangeSelector, Navigator | `Highcharts.StockChart` | `Content/js/plugins/visualization/highcharts/highstock1.js`, `highstock.2.1.5.js` |
+| Renderer abstraction | SVG/VML renderer factory and primitives | `Highcharts.Renderer` | Core renderer section in `highcharts.src.js` |
+| 3D plugin | 3D projection and 3D series types | Decorators on `Chart`, `Series`, math helpers | 3D plugin block inside `highcharts.src.js` / stock bundle |
+| Polar / pane plugin | Polar coordinate system, panes, extra series types | Extensions to `Axis`, `Series`, `Pane` | `highcharts-more` / polar code in `highcharts.src.js` |
+| Utilities bundle | Merge, type checks, time/tick helpers, kd‑tree | `Highcharts.each`, `Highcharts.merge`, `H.setOptions` | Utility sections in `highcharts.src.js` |
+| Reporting controllers | Create/update charts from UI and AJAX data | Custom controller functions | `Content/js/Reports/**`, `Content/js/ToolView/**` |
+
+Controllers in `AdvanceReport.js`, `All_Reports.js`, `Assets.js`, `GlobalSearch.js`, and `ToolView.js` typically call `Highcharts.Chart` or `Highcharts.StockChart` with configuration built from filters and server responses.
+
+## Architecture Overview
+
+The visualization runtime follows a layered design. Controllers own data and high‑level behavior. The Highcharts core bundle owns layout and rendering. Plugins decorate the core. Utilities support every layer with shared helpers.
+
+```mermaid
+flowchart TD
+  ui[Reporting controllers AdvanceReport Assets ToolView] --> core[Highcharts core Chart Axis Series]
+  core --> renderer[Renderer abstraction SVG or VML]
+  core --> utils[Utilities bundle merge time math]
+  utils --> spatial[kd-tree and spatial helpers]
+  core --> stock[Highstock extension StockChart RangeSelector]
+  core --> threeD[3D plugin projection polygons]
+  core --> polar[Polar and pane highcharts more]
+  renderer --> dom[DOM and SVG output]
+```
+
+This structure keeps rendering and chart logic independent from controllers and data sources. Plugins attach to the core and reuse the same renderer and utilities.
+
+## Core Runtime: Types & Constructors
+
+The core runtime defines the main chart types and orchestrates option parsing, axis and series creation and the render loop. Most controllers interact with this layer through `new Highcharts.Chart(options)` or `new Highcharts.StockChart(options)`.
+
+```mermaid
+classDiagram
+  class Highcharts {
+    +Chart(options)
+    +StockChart(options)
+    +setOptions(options)
+  }
+  class Chart {
+    +axes
+    +series
+    +renderer
+    +redraw()
+    +addSeries(options)
+  }
+  class Axis {
+    +categories
+    +ticks
+    +setExtremes(min, max)
+  }
+  class Series {
+    +points
+    +update(options)
+    +setData(data)
+  }
+  class Point {
+    +x
+    +y
+    +select(selected)
+  }
+  class Renderer {
+    +rect()
+    +path()
+    +text()
+    +circle()
+  }
+  Highcharts --> Chart
+  Chart "*" --> Axis
+  Chart "*" --> Series
+  Series "*" --> Point
+  Chart --> Renderer
+```
+
+Initialization flows from raw options through constructors into a live chart and render loop.
+
+```mermaid
+flowchart TD
+  opts[User options controller built] --> setGlobal[Highcharts.setOptions]
+  setGlobal --> ctor[Chart or StockChart constructor]
+  ctor --> buildAxes[Create axes category value datetime]
+  ctor --> buildSeries[Create series normalize data]
+  ctor --> createRenderer[Renderer factory SVG or VML]
+  createRenderer --> layout[Layout engine compute plotBox]
+  layout --> renderLoop[Render loop initial draw and redraws]
+```
+
+This flow matters when debugging chart creation issues: errors often come from malformed options before the renderer runs.
+
+## Renderer & Primitives
+
+The renderer abstraction hides browser differences and exposes a unified API for drawing shapes and text. Highcharts selects SVG in modern browsers and falls back to VML in older IE.
+
+```mermaid
+flowchart TD
+  chartCtor[Chart constructor] --> pick[Select renderer feature detect]
+  pick --> svg[SVG Renderer]
+  pick --> vml[VML Renderer]
+  svg --> symbol[symbol rect circle arc]
+  vml --> symbol
+  symbol --> domOut[DOM output SVG or VML]
+```
+
+### Renderer capabilities
+
+| Renderer | Supported Primitives | Notes / Limitations |
+| --- | --- | --- |
+| SVG Renderer | `rect`, `circle`, `path`, `text`, `image`, gradients, clipping | Preferred path; supports advanced styling, complex paths, and crispPixel adjustment. |
+| VML Renderer | Basic shapes mapped to VML elements, `path` subset, `text` | Legacy IE only; fewer features, limited transforms, some 3D and complex path styles degrade gracefully. |
+
+The core runtime always talks to `Highcharts.Renderer` and stays unaware of the underlying implementation. Plugins register custom symbols through the same abstraction.
+
+## Plugins & Extension Points
+
+Plugins extend the core runtime by decorating constructors, adding lifecycle hooks and injecting new series types or controls. The bundled runtime includes Highstock, 3D and polar/pane behavior from `highcharts-more`.
+
+```mermaid
+flowchart TD
+  core[Highcharts core] --> hook[Lifecycle hooks init draw setExtremes]
+  hook --> stock[Highstock extension RangeSelector Navigator]
+  hook --> threeD[3D plugin 3D series projection]
+  hook --> polar[Polar and pane radial axes pane]
+  stock --> uiStock[Stock UI components]
+  threeD --> series3D[3D Series Decorators]
+  polar --> seriesPolar[Polar Series Decorators]
+```
+
+Plugins follow consistent patterns: they wrap base methods, register new event handlers and insert behavior into axes and series without forking the core.
+
+## Highstock: Interaction & Time Handling
+
+Highstock specializes in time‑series data. It adds `Highcharts.StockChart`, RangeSelector buttons, the Navigator mini‑chart and custom time/tick helpers. Controllers in reporting pages rely on this to drive date filters and timeline zooming.
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant UI as Reporting Controller UI
+  participant Ctrl as Controller JS
+  participant Stock as Highstock Runtime
+  participant Core as Highcharts Core
+
+  User->>UI: Change date range / click RangeSelector
+  UI->>Ctrl: Filter event
+  Ctrl->>Stock: Update StockChart options
+  Stock->>Core: Recompute axes + ticks
+  Core->>Stock: Time/tick helpers adjust extremes
+  Core->>Core: Redraw chart + Navigator
+```
+
+RangeSelector and Navigator events ultimately call core axis methods such as `setExtremes`, which drive tick generation and chart redraws.
+
+## Highcharts 3D Plugin Details
+
+The 3D plugin augments the core with projection math and extra rendering for 3D column, pie and scatter series. It uses Bézier segmentation and polygon helpers to convert 3D shapes into 2D SVG paths.
+
+```mermaid
+flowchart TD
+  data3D[Data in 3D coords x y z] --> project[Projection transform angle distance]
+  project --> segments[Bezier segmentation arc splitting]
+  segments --> polys[Polygon construction faces edges]
+  polys --> stylize[Edge & lighting styling]
+  stylize --> renderer[Renderer draw paths surfaces]
+```
+
+### 3D numeric utilities
+
+| Utility | Purpose | Typical values / notes |
+| --- | --- | --- |
+| Projection matrix helpers | Convert (x,y,z) to 2D screen coordinates | Use chart‑level `options.chart.options3d.alpha`, `beta`, `depth`, and `viewDistance`. |
+| Bézier arc splitter | Approximate 3D arcs with multiple segments | Chooses segment count from angle and radius to keep curves visually smooth. |
+| Tolerance constants | Snap small values to zero and avoid jitter | Prevents z‑fighting and tiny polygons; keeps 3D faces stable under rotation. |
+
+These helpers sit inside the 3D plugin block and call the same renderer primitives as 2D charts, so renderer differences remain isolated.
+
+## Polar & Pane Behavior (highcharts-more)
+
+The `highcharts-more` extension adds polar charts, panes and extra series types. Polar logic wraps axes into a circular coordinate system and closes series areas around the origin.
+
+```mermaid
+flowchart TD
+  rawData[Cartesian data category value] --> polarTransform[Polar transform angle radius]
+  polarTransform --> pane[Pane construction background grid]
+  polarTransform --> areaClose[Area closing rules connect end to start]
+  areaClose --> primitives[Renderer primitives paths arcs]
+```
+
+Polar charts reuse the core series lifecycle but alter animation paths, axis drawing and clipping to respect radial geometry.
+
+## Utilities & Spatial Helpers
+
+The utilities bundle under `Highcharts` provides shared helpers such as `merge`, `each`, `map`, date/tick functions and the kd‑tree spatial index. Performance‑sensitive code in the core and Highstock relies on these helpers.
+
+```mermaid
+classDiagram
+  class Utilities {
+    +merge(a, b)
+    +each(array, callback)
+    +stableSort(array, comparer)
+    +normalizeTickInterval(value, multiples)
+  }
+  class TimeHelpers {
+    +dateFormat()
+    +getTimezoneOffset()
+    +getTimeTicks()
+  }
+  class KDTree {
+    +build(points)
+    +search(x, y)
+  }
+  class CoreRuntime {
+    +Series
+    +Tooltip
+  }
+  Utilities <.. CoreRuntime
+  TimeHelpers <.. CoreRuntime
+  KDTree <.. CoreRuntime
+```
+
+For interactive charts, kd‑tree accelerates nearest‑point queries for tooltips and hover effects.
+
+```mermaid
+flowchart TD
+  seriesData[Series Points] --> buildKD[Build kd-tree]
+  buildKD --> tree[KD-tree Index]
+  userMove[Mouse move / touch] --> query[Query kd-tree\nnearest point]
+  query --> tree
+  tree --> nearest[Nearest Point]
+  nearest --> highlight[Highlight + Tooltip]
+  highlight --> controller[Controller callbacks\ncustom UI updates]
+```
+
+Controllers benefit from kd‑tree because they receive clean point events even with large datasets.
+
+## Integration with Reporting Controllers
+
+Page‑level controllers in `Content/js/Reports/**` and `Content/js/ToolView/**` own UI state and data fetching. They translate filter selections and server responses into Highcharts/Highstock configuration objects.
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant UI as Filters / DataTables UI
+  participant Ctrl as Controller JS
+  participant Server
+  participant HC as Highcharts Runtime
+
+  User->>UI: Change filter / table page
+  UI->>Ctrl: Filter event
+  Ctrl->>Server: AJAX / DataTables request
+  Server-->>Ctrl: JSON response
+  Ctrl->>Ctrl: Transform to series + categories
+  Ctrl->>HC: new Highcharts.Chart(...) or StockChart(...)
+  HC->>HC: Build axes, series, renderer
+  HC-->>UI: Updated chart in DOM
+```
+
+### Integration touchpoints
+
+| Touchpoint | Controller responsibility | Runtime entry/option |
+| --- | --- | --- |
+| Chart initialization | Build base options and create chart instance | `new Highcharts.Chart(options)` or `new Highcharts.StockChart(options)` |
+| Data refresh | Fetch data based on filters and map to series arrays | `chart.series[i].setData(data, redraw)` or `chart.update({ series })` |
+| Time range changes | Mirror UI date filters into x‑axis extremes | `xAxis[0].setExtremes(min, max)` and RangeSelector options |
+| Table selection | Sync DataTables row selection with chart highlighting | Call `point.select(true)` or `point.update` from controller callbacks |
+
+Keeping controllers thin and delegating layout and rendering to the runtime makes chart behavior easier to maintain.
+
+## Common Design Patterns & Conventions
+
+The bundled runtime uses classic JavaScript patterns consistent with the Highcharts 2.x era and the stock bundle versions in this project.
+
+Key patterns:
+
+- **Module/closure encapsulation**: The core wraps code in an IIFE and exposes `window.Highcharts` as the main namespace.
+- **Constructor + prototype**: Types such as `Chart`, `Axis`, `Series`, and `Point` use function constructors and `prototype` methods rather than ES6 classes.
+- **Factory patterns**: Renderer selection and time helpers use factories like `new Highcharts.Renderer(...)` and `Highcharts.Tooltip` creation helpers.
+- **Decorator wrappers**: Plugins override core methods (e.g., `proto = original`) and call the original implementation before or after custom logic.
+- **Observer/event dispatch**: The runtime exposes `Highcharts.addEvent` and `Highcharts.fireEvent` to attach listeners and broadcast events across plugins and controllers.
+
+Following these conventions when adding custom extensions keeps local code aligned with upstream Highcharts practices.
+
+## Debugging, Performance & Best Practices
+
+The runtime handles large datasets and frequent redraws, but some options have a strong impact on performance and debuggability. Use targeted logging and profiling around the render loop, kd‑tree construction and time/tick generation.
+
+### Performance knobs
+
+| Option / Technique | When to use | Impact / Notes |
+| --- | --- | --- |
+| `series.turboThreshold` | Large series with simple data points | Skips per‑point parsing above the threshold; speeds up render but restricts complex point configs. |
+| `chart.animation` off or simplified | Dashboards with frequent updates or many series | Reduces CPU load and DOM churn during redraws; improves responsiveness. |
+| Use `series.setData` with `redraw = false` and `chart.redraw()` once | Batch data updates across multiple series | Collapses multiple reflows into a single render loop; especially helpful with kd‑tree rebuilding. |
+| Limit data range via x‑axis extremes | Charts with long history data | Shows only the relevant window; reduces points in kd‑tree and improves hover performance. |
+| Disable 3D or complex shadows | Older clients or constrained environments | Simplifies renderer workload; avoids heavy path calculations and gradients. |
+
+When debugging, start logging around chart construction, axis `setExtremes` calls and controller data transforms. Most user‑visible glitches trace back to inconsistent options or unexpected axis ranges.
+
+## API Index & Source Map
+
+Use this section to locate primary source files and extension points in the repository. The file paths reflect the structure under `Content/js/plugins/visualization/highcharts/` and related controller directories.
+
+| Module / File | Implements | Notes / Location in build |
+| --- | --- | --- |
+| `highcharts.js` | Minified Highcharts core bundle | Production build for core charts; referenced by most pages. |
+| `highcharts.src.js` | Unminified Highcharts core, plugins and utilities | Main reference for debugging and reading core logic. |
+| `highstock1.js` | Highstock runtime bound to older Highcharts core | Stock chart support for time‑series reports. |
+| `highstock.2.1.5.js` | Highstock 2.1.5 bundled with Highcharts core | Newer stock bundle; includes RangeSelector, Navigator and utilities. |
+| 3D plugin block inside Highcharts source | 3D projection, polygon helpers, 3D series decorators | Lives near 3D feature flag sections, often guarded by `options3d`. |
+| `highcharts-more` / polar sections | Polar, pane, and extra series (e.g. gauge, bubble) | Implemented in dedicated blocks in `highcharts.src.js`. |
+| `Content/js/Reports/Vulnerability/AdvanceReport.js` | Reporting controller for advanced vulnerability charts | Builds chart options and calls `Highcharts.*` constructors. |
+| `Content/js/Reports/Vulnerability/All_Reports.js` | Aggregated reporting controller | Integrates charts with DataTables and filters. |
+| `Content/js/Assets/Assets.js` | Asset‑related charts | Uses Highcharts to visualize asset metrics. |
+| `Content/js/ToolView/ToolView.js` | Tool view charts and widgets | Instantiates charts in tool‑specific dashboards. |
+| `Content/js/ToolView/Infradashboard.js` | Infrastructure dashboard charts | Bundles multiple charts per page using shared Highcharts runtime. |
+
+Using `highcharts.src.js` as the main reading source helps when mapping behavior back from minified bundles used in production.
+
+## Migration & Versioning Notes
+
+The repository includes multiple Highstock/Highcharts bundles. When upgrading or unifying versions, track breaking changes, plugin compatibility and controller expectations.
+
+| Change | Affected area | Recommended action |
+| --- | --- | --- |
+| Upgrading Highcharts core major version | `Chart`, `Axis`, `Series` behavior and default options | Review upstream changelog; re‑run core dashboards; check for removed options and updated default styles. |
+| Switching between `highstock1.js` and `highstock.2.1.5.js` | Highstock features such as RangeSelector and time/tick logic | Align controller code with the selected bundle; remove deprecated API usage; confirm event names and option keys. |
+| Enabling 3D or polar features on pages that previously used only 2D charts | Renderer workload and series type registration | Verify renderer support across target browsers; test interactions and performance; keep an option to disable 3D/polar for specific clients. |
+
+When planning migrations, update local extensions and controller logic in step with the selected Highcharts/Highstock version, and retest the full reporting flow, including filters and DataTables integration.

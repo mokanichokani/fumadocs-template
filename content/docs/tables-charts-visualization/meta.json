@@ -1,0 +1,9 @@
+{
+  "title": "Tables, Charts, Calendars & Visualization Runtime",
+  "pages": [
+    "datatables-1-12-1-bundle",
+    "content-js-plugins-tables-datatables-1-13-1",
+    "content-js-plugins-visualization-highcharts",
+    "content-js-plugins-ui-fullcalendar-core"
+  ]
+}

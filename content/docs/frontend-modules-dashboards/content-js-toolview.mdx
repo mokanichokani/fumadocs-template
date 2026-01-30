@@ -1,0 +1,373 @@
+---
+title: "ToolView & Infrastructure Dashboards UI"
+description: "Client-side ToolView and infrastructure dashboard JavaScript: orchestration, chart rendering, export flows, bulk-upload history, and modal controls for reporting and KPI views."
+---
+
+## Purpose
+
+The ToolView and infrastructure dashboard scripts in `Content/js/ToolView` implement the client-side controller and presentation layer for reporting and KPI views. They bind user interactions, assemble request payloads, call backend endpoints, and render charts and tables.
+
+These modules sit on top of jQuery, Highcharts, Enumerable/linq.js, and a set of global helpers. They coordinate AJAX flows, manage loaders and messages, and keep the UI responsive while users filter data, inspect KPIs, and export reports.
+
+The code favors small, imperative functions like `initToolView`, `bindEventHandlers`, `renderHighcharts`, and `exportDispatcher` that act as orchestration points. Understanding these functions helps developers trace behavior quickly and extend the dashboards safely.
+
+## Scope
+
+In scope:
+
+- UI initialization and orchestration via `initToolView` and similar entry points
+- DOM event binding through `bindEventHandlers` in `ToolView.js` and `Infradashboard.js`
+- Request preparation functions such as `buildFilterParams` and `assembleRequestPayload`
+- Data fetching and AJAX helpers such as `ajaxFetch` wrappers
+- Chart and table rendering, including `renderHighcharts` and HTML table builders
+- Export routing and download flows using `exportDispatcher` and `downloadExport`
+- Bulk upload history and related handlers such as `uploadHistoryHandler`
+- Modal and dialog control flows such as `openModal` and `closeModal`
+
+Out of scope:
+
+- Server-side controllers, services, and business rules for ToolView or Infra endpoints
+- Database schemas, storage engines, and ETL processes
+- Authentication/authorization logic beyond UI redirects
+- Non-ToolView front-end modules in other directories
+- CSS layout, theming, or general styling details
+- Build/packaging configuration (bundlers, minification, deployment pipelines)
+
+## Quick Facts
+
+The following table summarizes the ToolView and infrastructure dashboard UI modules for quick orientation.
+
+| Item | Value | Location / Code Hints |
+| --- | --- | --- |
+| Primary entry point | `initToolView()` | `Content/js/ToolView/ToolView.js` |
+| Infrastructure dashboard entry | infra init function hooking filters and KPIs | `Content/js/ToolView/Infradashboard.js` |
+| Main responsibilities | UI orchestration, AJAX, charts, tables, exports, modals | `ToolView.js`, `Infradashboard.js` |
+| Key chart renderer | `renderHighcharts` and chart binding helpers | Highcharts calls across both files |
+| Export router | `exportDispatcher` and related helpers | Infra export switch logic, ToolView export handlers |
+| Request payload builders | `buildFilterParams`, `assembleRequestPayload` | Filter and payload helpers in both files |
+| Bulk upload history | History loaders and table builders | Bulk upload and history functions in `ToolView.js` |
+| UI framework dependencies | jQuery, Highcharts, Select2, Bootstrap modals | Script headers and plugin usages |
+
+These facts help new contributors locate the main orchestration points quickly before diving into individual handlers.
+
+## Overview
+
+The ToolView and infrastructure dashboard scripts follow a consistent flow: user actions trigger DOM events, the handlers build payloads, `ajaxFetch` calls backend endpoints, and `renderHighcharts` or table builders update the UI. Export flows then reuse the same filter state to request downloadable files.
+
+This pattern keeps all UI coordination in the browser while the server focuses on data shaping and file generation.
+
+```mermaid
+flowchart TD
+  user[User] --> domEvent[DOM Event]
+  domEvent --> bindHandlers[bindEventHandlers]
+  bindHandlers --> buildPayload[assembleRequestPayload]
+  buildPayload --> ajax[ajaxFetch]
+  ajax --> charts[renderHighcharts]
+  ajax --> table[renderTable]
+  domEvent --> exportBtn[Export button click]
+  exportBtn --> dispatcher[exportDispatcher]
+  dispatcher --> ajaxExport[ajaxFetch export]
+  ajaxExport --> download[downloadExport]
+```
+
+The same building blocks appear across both `ToolView.js` and `Infradashboard.js`, which reduces cognitive load when you move between tools and infrastructure views.
+
+## UI Lifecycle & Event Flow
+
+The UI lifecycle starts with `initToolView` or the infrastructure dashboard initializer. They attach handlers through `bindEventHandlers`, load default data, and prepare charts. Subsequent user interactions update filters, call `ajaxFetch`, and run rendering callbacks.
+
+This section helps you trace end-to-end behavior from a user gesture to a visual response.
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant dom as DOM
+  participant binder as bindEventHandlers
+  participant buildFilters as buildFilterParams
+  participant payload as assembleRequestPayload
+  participant ajax as ajaxFetch
+  participant resp as responseHandler
+  participant charts as renderHighcharts
+  participant table as renderTable
+
+  user->>dom: Load ToolView / Infra dashboard
+  dom->>binder: initToolView() / infra init
+  binder-->>dom: Attach change/click handlers
+
+  user->>dom: Change filter / click refresh
+  dom->>buildFilters: Read filter inputs
+  buildFilters->>payload: Build request object
+  payload->>ajax: ajaxFetch(request)
+  ajax->>resp: Success callback
+  resp->>charts: Bind/update charts
+  resp->>table: Render/update tables
+```
+
+Key responsibilities:
+
+- `initToolView` and infra init load initial summaries and charts.
+- `bindEventHandlers` wires dropdowns, buttons, and export actions.
+- `buildFilterParams` and `assembleRequestPayload` convert UI state into concrete server parameters.
+- `responseHandler` routines validate responses and drive `renderHighcharts` and table updates.
+
+## Data Fetching & Payload Assembly
+
+Both modules rely on a consistent pattern for data fetching: read UI state, build filter parameters, assemble a payload, validate it, and trigger an AJAX call. This pattern keeps server APIs predictable and helps you reuse helpers across views.
+
+```mermaid
+flowchart TD
+  buildFilters[buildFilterParams]
+  assemble[assembleRequestPayload]
+  validate[validatePayload]
+  ajax[ajaxFetch]
+  error[errorHandler]
+
+  buildFilters --> assemble
+  assemble --> validate
+  validate -->|ok| ajax
+  validate -->|invalid| error
+  ajax -->|success| UI update handlers
+  ajax -->|fail| error
+```
+
+Typical responsibilities:
+
+- `buildFilterParams` reads values from dropdowns, date pickers, and checkboxes.
+- `assembleRequestPayload` enriches filters with contextual fields like tool IDs or view modes.
+- `validatePayload` uses helpers like `ValidateValue` to guard against empty or malformed requests.
+- `ajaxFetch` wraps `$.ajax`, applies loader messages, and routes success/error to callbacks.
+
+### Common request parameters
+
+The exact names vary per endpoint, but the pattern stays similar across ToolView and Infra dashboards.
+
+| Parameter | Source (UI element) | Code builder / helper | Notes |
+| --- | --- | --- | --- |
+| `toolId` / `categoryId` | Tool selector dropdowns | `buildFilterParams` in `ToolView.js` | Identifies the selected tool or group |
+| `fromDate` / `toDate` | Date range pickers | `buildFilterParams` in both files | Controls trend and ageing windows |
+| `region` / `location` | Location filters | `assembleRequestPayload` in `Infradashboard.js` | Often optional; validate before sending |
+| `status` / `bucket` | Status or ageing bucket dropdowns | Filter builders plus mapping helpers | Drives ageing charts and tables |
+| `page` / `pageSize` | Pagination controls | History and list payload builders | Used for bulk upload history tables |
+| `exportType` | Export button attributes | `assembleExportParams` / `exportDispatcher` | Switches between CSV, Excel, or report redirects |
+
+When you add new filters, update `buildFilterParams` and `assembleRequestPayload` together so the request remains consistent across data and export calls.
+
+## Chart Rendering & Formatting
+
+Highcharts provides all charting in these modules. The code uses builder-style functions such as `ChartConfigBuilder`, `highchartsOptionsBuilder`, and `formatChartSeries` to generate configuration objects and formatter callbacks before calling `renderHighcharts`.
+
+This separation keeps chart configuration flexible and encourages reuse across different views.
+
+```mermaid
+classDiagram
+  class ChartConfigBuilder {
+    +buildDonutConfig(data)
+    +buildStackedColumnConfig(data)
+    +buildTrendConfig(data)
+  }
+
+  class highchartsOptionsBuilder {
+    +createBaseOptions()
+    +attachSeries(series)
+    +attachAxes(axes)
+  }
+
+  class formatChartSeries {
+    +toDonutSeries(raw)
+    +toStackedSeries(raw)
+    +toSplineSeries(raw)
+  }
+
+  class tooltipFormatter {
+    +formatValue()
+    +formatPercentage()
+  }
+
+  class renderHighcharts {
+    +render(containerId, options)
+  }
+
+  ChartConfigBuilder --> highchartsOptionsBuilder
+  ChartConfigBuilder --> formatChartSeries
+  ChartConfigBuilder --> tooltipFormatter
+  renderHighcharts --> ChartConfigBuilder
+```
+
+Typical patterns:
+
+- `formatChartSeries` converts response payloads into Highcharts-ready series arrays.
+- `ChartConfigBuilder` encapsulates chart type-specific options like 3D donut or stacked column settings.
+- `highchartsOptionsBuilder` merges base options (colors, legend, credits) with chart-specific structures.
+- `renderHighcharts` calls `Highcharts.chart` with the final options, and runs reflow/resize logic on window events when needed.
+
+### Reusable chart configs and helpers
+
+| Config / Helper | Responsibility | Typical Inputs | Output / Target (Highcharts option) |
+| --- | --- | --- | --- |
+| `ChartConfigBuilder.buildDonutConfig` | Configure 3D donut charts | Aggregated category data | `chart`, `plotOptions.pie`, `series` |
+| `ChartConfigBuilder.buildStackedColumnConfig` | Configure stacked column charts | Ageing or KPI buckets | `chart`, `xAxis`, `yAxis`, `series` |
+| `highchartsOptionsBuilder.createBaseOptions` | Provide common Highcharts options | Theme constants, colors | Root options object for extension |
+| `formatChartSeries.toDonutSeries` | Map raw category totals to donut series | Raw response array | `series[0].data` |
+| `formatChartSeries.toSplineSeries` | Map trend points | Date-indexed list | `series` for spline chart |
+| `tooltipFormatter.formatValue` | Format tooltip labels | Point values, currency/percent flags | `tooltip.formatter` function |
+
+When changing chart styling or behavior, update the relevant builder or formatter instead of patching chart options inline at each `renderHighcharts` call site.
+
+## Export & Download Workflows
+
+Exports in the infrastructure dashboard and ToolView use dispatcher functions that route different export modes (server-side files, client-side CSV, report redirects) through a single entry: `exportDispatcher`. These flows reuse the same filter builders that drive on-screen charts.
+
+This design keeps export behavior centralized while allowing different endpoints and download strategies.
+
+```mermaid
+flowchart TD
+  btn[exportButton click]
+  dispatcher[exportDispatcher]
+  assembleParams[assembleExportParams]
+  ajaxExport[ajaxFetch export]
+  download[downloadExport]
+  fallback[downloadFallback]
+
+  btn --> dispatcher
+  dispatcher --> assembleParams
+  assembleParams --> ajaxExport
+  ajaxExport -->|file url or blob| download
+  ajaxExport -->|error| fallback
+```
+
+```mermaid
+sequenceDiagram
+  participant user as User
+  participant btn as exportButton
+  participant dispatcher as exportDispatcher
+  participant ajax as ajaxFetch
+  participant resp as responseHandler
+  participant dl as downloadExport
+
+  user->>btn: Click export
+  btn->>dispatcher: exportDispatcher(mode)
+  dispatcher->>ajax: ajaxFetch(export endpoint)
+  ajax->>resp: Receive export payload
+  resp->>dl: downloadExport(url/blob)
+```
+
+Key responsibilities:
+
+- Export buttons carry mode/type information that `exportDispatcher` reads.
+- `assembleExportParams` mirrors `assembleRequestPayload` but adds export-specific flags and filenames.
+- `ajaxFetch` calls dedicated export endpoints or general report routes like `reportURL`.
+- `downloadExport` uses helpers like `DownloadFile` or triggers navigation to start a file download.
+- `downloadFallback` displays messages via `ShowMessage` when export fails.
+
+### Export modes
+
+| Mode | Trigger | Typical Endpoint / Handler | Notes / Limitations |
+| --- | --- | --- | --- |
+| Server-side Excel | Export button on ToolView grids | `/ToolView/Default/*` export actions | Best for large datasets; depends on server availability |
+| Server-side Infra report | Infra dashboard export buttons | `/Infrahome/*` endpoints, `exportDispatcher` | Uses same filters as KPI/trend views |
+| Client-side CSV | Buttons tied to on-screen tables | Client CSV builder helpers | Limited by data already loaded in the browser |
+| Redirect to report viewer | Links to `reportURL` with query params | `redirectToReports` or `redirectToReportsParam` | Opens full report UI instead of downloaded file |
+
+When adding a new export, register it in `exportDispatcher` and make sure `assembleExportParams` includes all required filters and naming conventions.
+
+## Bulk Upload History & Modal Controls
+
+ToolView manages bulk upload history, including pagination, filtering, and entry-level actions like re-download or reprocess. These flows rely on AJAX to load history data and modals to display details.
+
+Modal helpers like `openModal` and `closeModal` coordinate visual state changes and keep the user focused on the current task.
+
+```mermaid
+flowchart TD
+  openHistory[openBulkHistory]
+  handler[uploadHistoryHandler]
+  ajax[ajaxFetch history]
+  renderTable[renderHistoryTable]
+  downloadEntry[downloadHistoryEntry]
+  reprocess[reprocessEntry]
+
+  openHistory --> handler
+  handler --> ajax
+  ajax --> renderTable
+  renderTable --> downloadEntry
+  renderTable --> reprocess
+```
+
+```mermaid
+flowchart LR
+  closed[historyModalClosed]
+  loading[historyModalLoading]
+  ready[historyModalReady]
+  error[historyModalError]
+
+  closed -->|openModal| loading
+  loading -->|data loaded| ready
+  loading -->|ajax error| error
+  ready -->|closeModal| closed
+  error -->|closeModal| closed
+```
+
+Key responsibilities:
+
+- `uploadHistoryHandler` reads history filters (date, status) and uses `ajaxFetch` to load data.
+- `renderHistoryTable` builds HTML rows from response data, often using `StringBuilder` for performance.
+- `downloadHistoryEntry` and `reprocessEntry` link each row to follow-up actions.
+- `openModal` and `closeModal` wrap Bootstrap modal calls and manage classes or loader states.
+
+When you change history table structure, update both `renderHistoryTable` and the associated entry actions so row-level buttons still point to the correct IDs.
+
+## Error Handling & Edge Cases
+
+Both ToolView and infrastructure dashboards share similar failure scenarios: network issues, invalid payloads, empty data sets, and server-side errors. Centralized helpers such as `errorHandler`, `validatePayload`, and optional `retryMechanism` keep behavior consistent.
+
+Consistent error handling improves user feedback and simplifies debugging.
+
+### Common failure scenarios
+
+| Scenario | Symptoms | Likely Code Locations / Handlers | Mitigation |
+| --- | --- | --- | --- |
+| Network failure or timeout | Loaders never hide, charts stay empty, or error dialogs display | `ajaxFetch` error callbacks, `errorHandler` | Add user-friendly messages, hide loaders, and propose a manual retry |
+| Invalid or missing payload fields | Server returns validation errors or empty responses | `validatePayload`, `buildFilterParams`, `assembleRequestPayload` | Validate UI inputs before sending; use `ValidateValue` and guard clauses |
+| Empty dataset for selected filters | Charts or tables show no rows | Response handling in `responseHandler`, table/chart binders | Show “No data” messages, avoid rendering broken charts |
+| Export errors (large range, server limit) | Download never starts, error banner appears | `exportDispatcher`, `ajaxFetch` for export, `downloadExport` | Catch server error codes and surface clear guidance to narrow filters |
+| Retryable transient error | Intermittent failures on KPI or trend loads | `retryMechanism` wrapper around `ajaxFetch` | Apply limited retries with backoff and clear messages on final failure |
+
+When adding a new AJAX call, hook it into `errorHandler` and apply `validatePayload` before sending requests to avoid inconsistent behavior.
+
+## Integration Points & Endpoints
+
+The ToolView and infrastructure dashboard scripts call several backend endpoints under `/ToolView/Default/*`, `/AssesmentTools/*`, and `/Infrahome/*`. All calls flow through `ajaxFetch` or direct `$.ajax` usage with consistent payload builders.
+
+This mapping helps you track which UI function talks to which backend route.
+
+### API endpoints
+
+| Endpoint | Method | Primary Client Caller | Key Params / Notes |
+| --- | --- | --- | --- |
+| `/ToolView/Default/GetToolSummary` | POST | Tool summary loader in `ToolView.js` | Uses `assembleRequestPayload` with tool and date filters |
+| `/ToolView/Default/GetToolView` | POST | Detailed ToolView grid loader | Accepts category, ageing, and status filters built from `buildFilterParams` |
+| `/ToolView/Default/GetBulkUploadHistory` | POST | `uploadHistoryHandler` | Pagination and date/status filters; drives `renderHistoryTable` |
+| `/AssesmentTools/*` routes | POST | Sample download and assessment helpers | Tool IDs and context parameters from ToolView selectors |
+| `/Infrahome/GetKpiSummary` | POST | KPI counters in `Infradashboard.js` | Filters: date range, region, status |
+| `/Infrahome/GetTrendSummary` | POST | Trend charts (spline, bubble) | Uses `assembleRequestPayload` with the same filter map as KPIs |
+| `/Infrahome/Export*` | POST | `exportDispatcher` in infra module | `assembleExportParams` plus report type flags |
+
+When backend routes change, update the corresponding AJAX URLs and confirm that `assembleRequestPayload` still sends all expected parameters.
+
+## Developer Notes & Conventions
+
+The ToolView and infrastructure dashboard modules favor imperative, event-driven JavaScript with many small helpers. They do not use classes or modules, so naming and structure conventions matter more for maintainability.
+
+Follow these conventions when you extend or refactor the code.
+
+### Patterns and helpers
+
+| Pattern / Helper | Purpose | Where to Look | Guidance |
+| --- | --- | --- | --- |
+| `ChartConfigBuilder`, `highchartsOptionsBuilder` | Centralize Highcharts options and reduce duplication | Chart builder sections in `ToolView.js` and `Infradashboard.js` | Add new chart types by extending builders, not by inlining full configs |
+| `formatChartSeries` | Normalize data into Highcharts series arrays | Near chart binders for donut/stacked/spline charts | Keep transformation pure and side-effect free for easier testing |
+| `globalHelpers` (`ShowMessage`, `DownloadFile`, loaders) | Shared UI utilities | Global helper scripts referenced by both files | Always prefer existing helpers to ad-hoc DOM or alert logic |
+| `buildFilterParams` + `assembleRequestPayload` | Standard way to translate UI state into server payloads | Top-level filter and request sections | Keep these functions small; avoid reading DOM in deep callbacks |
+| `exportDispatcher` / `dispatchExport` | Central router for export actions | Infra and ToolView export sections | Register each export mode once and keep decision logic here |
+| `ajaxFetch` wrapper | Standardize AJAX configuration and error handling | Shared fetch helpers in both files | Use it instead of raw `$.ajax` so loaders and errors behave consistently |
+
+When you add new functionality, mirror existing patterns: derive inputs via `buildFilterParams`, assemble payloads centrally, use Highcharts builders for charts, and route exports through `exportDispatcher`. This keeps the codebase uniform and easier to reason about over time.

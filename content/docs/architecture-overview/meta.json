@@ -1,0 +1,8 @@
+{
+  "title": "Architecture, Entry Points & Cross-Cutting Utilities",
+  "pages": [
+    "root-infra-overview",
+    "web-controllers-overview",
+    "helpers-infrastructure-overview"
+  ]
+}

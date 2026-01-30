@@ -1,0 +1,514 @@
+---
+title: "Security Awareness & Users Area Controllers"
+description: "Developer guide for the Security_Awareness and Users area MVC controllers, focusing on QuizController, UserSyncController, SummaryController, their request flows, file handling, validation, and facade integrations."
+---
+
+## Purpose
+
+Security Awareness and Users area controllers sit at the HTTP boundary of the application. They accept web requests, coordinate validation and logging, and delegate actual work to facade layers.
+
+This page documents how `QuizController`, `UserSyncController`, and `SummaryController` behave. It explains their responsibilities, request flows, file handling, and how they integrate with `FlyingDataManager_SA`, `FlyingStarDataManager`, and shared helpers.
+
+Consistent controller patterns help new contributors avoid regressions, reuse helper logic, and reason about behavior when debugging production issues.
+
+```mermaid
+flowchart LR
+  QuizController --> FlyingDataManager_SA
+  QuizController --> LoggingHelper
+  QuizController --> ValidationHelper
+  QuizController --> NotificationHelper
+
+  UserSyncController --> FlyingStarDataManager
+  UserSyncController --> LoggingHelper
+  UserSyncController --> ValidationHelper
+
+  SummaryController --> FlyingStarDataManager
+  SummaryController --> LoggingHelper
+```
+
+## Scope
+
+This page sets boundaries so that controller development remains focused and consistent.
+
+**In scope:**
+
+- Responsibilities and patterns for:
+  - `Areas/Security_Awareness/Controllers/QuizController.cs`
+  - `Areas/Users/Controllers/UserSyncController.cs`
+  - `Areas/Users/Controllers/SummaryController.cs`
+- Request/response flows:
+  - GET/POST entry points
+  - Model binding and lightweight validation
+  - Anti-forgery handling where present
+- Integration with:
+  - `FlyingDataManager_SA` and `FlyingStarDataManager`
+  - `Validation` / `Validations` helpers
+  - `ErrorLog` / logging helpers
+  - Notification helpers (SMS/Email) and configuration utilities
+- File handling in `QuizController`:
+  - Excel uploads
+  - Image uploads via `UploadImageHelper`
+
+**Out of scope:**
+
+- Internal logic of `FlyingDataManager_SA` and `FlyingStarDataManager`
+- Database schemas, SQL, or stored procedures
+- Front-end UI implementation outside controller contracts
+- Full DTO/model reference for all domains (only types directly used by controllers)
+- Global filters, IoC configuration, and cross-cutting infrastructure not referenced by these controllers
+
+## Quick Facts
+
+These controllers follow standard ASP.NET MVC patterns but focus on different domains. The table below summarizes their main roles.
+
+| Item | Value |
+| --- | --- |
+| Security Awareness area route | `Security_Awareness/{controller}/{action}/{id}` (default `Index`) |
+| Users area route | `Users/{controller}/{action}/{id}` (default `Index`) |
+| Primary Security Awareness controller | `QuizController` |
+| Primary Users controllers | `UserSyncController`, `SummaryController` |
+| Dominant concerns (Security_Awareness) | Quiz/category CRUD, quiz answer processing, Excel/image upload orchestration |
+| Dominant concerns (Users) | User synchronization UI, summary graphs and counters, partial views |
+| Main facades | `FlyingDataManager_SA`, `FlyingStarDataManager` |
+| Typical response types | `ViewResult`, `PartialViewResult`, `JsonResult`, generic `ActionResult` |
+| Validation pattern | Local helpers + `Validation` / `Validations` utilities, model-level checks, anti-forgery attributes on sensitive POSTs |
+| Logging pattern | `try/catch` around facade calls, `ErrorLog.LogError` with controller/action context |
+
+Controllers Overview
+
+## Controllers Overview
+
+These controllers act as orchestration layers. They translate HTTP details (routes, form fields, files) into DTOs and invoke facades which own business logic.
+
+`QuizController` focuses on Security Awareness quizzes, while `UserSyncController` and `SummaryController` target user data flows and analytics in the Users area.
+
+```mermaid
+classDiagram
+  class QuizController {
+    +ActionResult Index()
+    +ActionResult Quiz()
+    +JsonResult FetchQuiz()
+    +JsonResult FetchCategory()
+    +JsonResult ProcessQuiz()
+    +JsonResult ProcessQuizQuestions()
+    +JsonResult ProcessCategory()
+    +JsonResult ProcessQuizAnswers()
+    +JsonResult UploadExcel()
+  }
+
+  class UserSyncController {
+    +ActionResult Index()
+    +JsonResult LoadMasters()
+    +JsonResult ProcessUserSync()
+    +JsonResult UpdateUserSync()
+  }
+
+  class SummaryController {
+    +ActionResult Index()
+    +JsonResult GetUserSummaryGraph()
+    +ActionResult GetUserSummaryCounter()
+    +PartialViewResult GetUserSummaryTable()
+  }
+```
+
+| Controller | Key Actions (examples) | Primary Response Types | Primary Facade |
+| --- | --- | --- | --- |
+| `QuizController` | `Index`, `Quiz`, `FetchQuiz`, `FetchCategory`, `ProcessQuiz`, `ProcessQuizQuestions`, `ProcessCategory`, `ProcessQuizAnswers`, `UploadExcel` | `ViewResult`, `PartialViewResult`, `JsonResult` | `FlyingDataManager_SA`, `FlyingStarDataManager` (for shared lookups) |
+| `UserSyncController` | `Index`, master-data loaders, `ProcessUserSync`, `UpdateUserSync` | `ViewResult`, `PartialViewResult`, `JsonResult` | `FlyingStarDataManager` |
+| `SummaryController` | graph JSON POST, `GetUserSummryCounter`, `GetUserSummryTable` | `ActionResult`, `JsonResult`, `PartialViewResult` | `FlyingStarDataManager` |
+
+Controllers remain thin and delegate to facades to keep HTTP handling separate from business rules.
+
+## Request Handling Flow
+
+All three controllers follow similar request lifecycles. They rely on model binding, centralized validation, and consistent error logging.
+
+The following diagram shows a typical synchronous controller flow that returns a view or JSON response.
+
+```mermaid
+flowchart TD
+  http[HTTP Request] --> binding[Model Binding]
+  binding --> validation[ValidationHelper]
+  validation -->|valid| controllerAction[Controller Action]
+  validation -->|invalid| errorResponse[Error JsonResult / View]
+
+  controllerAction --> facadeSA[FlyingDataManager_SA]
+  controllerAction --> facadeStar[FlyingStarDataManager]
+
+  facadeSA --> controllerAction
+  facadeStar --> controllerAction
+
+  controllerAction --> logging[LoggingHelper / ErrorLog]
+  controllerAction --> result[ActionResult / JsonResult]
+```
+
+For JSON-heavy POSTs, `QuizController` follows a predictable interaction pattern.
+
+```mermaid
+sequenceDiagram
+  participant client as Client
+  participant quiz as QuizController
+  participant validate as ValidationHelper
+  participant facade as FlyingDataManager_SA
+  participant log as LoggingHelper
+  participant formatter as ResponseFormatter
+
+  client->>quiz: POST /Security_Awareness/Quiz/ProcessQuizAnswers
+  quiz->>validate: Validate QuestionAnswers/QuizParticipants
+  validate-->>quiz: Validation result
+  alt valid
+    quiz->>facade: Process quiz answers DTO
+    facade-->>quiz: FacadeResult
+    quiz->>formatter: Map to JsonResult payload
+    formatter-->>quiz: Response object
+    quiz->>client: JsonResult { success, data }
+  else invalid
+    quiz->>client: JsonResult { success:false, errors }
+  end
+  quiz->>log: Log errors or unexpected states
+```
+
+These flows keep controller behavior predictable and make it easier to test failure paths independently from facade internals.
+
+## QuizController: Endpoints & Data Flows
+
+`QuizController` manages the Security Awareness quiz lifecycle: loading pages, managing categories and quizzes, processing answers, and handling Excel-based imports. It wires HTTP inputs to DTOs such as `QuizModel`, `QuizCategory`, `QuestionAnswers`, and `QuizParticipants`.
+
+The main data flows focus on quiz CRUD and answer processing.
+
+```mermaid
+flowchart LR
+  getQuizList[GetQuizList / FetchQuiz] --> facadeSA[FlyingDataManager_SA]
+  createUpdate[CreateOrUpdateQuiz / ProcessQuiz] --> facadeSA
+  processAnswers[ProcessQuizAnswers] --> facadeSA
+  uploadExcel[UploadExcel] --> parser[ExcelParser]
+  parser --> facadeSA
+  facadeSA --> resultPackaging[ResultPackaging]
+  resultPackaging --> json[JsonResult]
+```
+
+Excel uploads follow a controller → helper → facade sequence.
+
+```mermaid
+sequenceDiagram
+  participant client as Client
+  participant quiz as QuizController
+  participant excel as ExcelParser
+  participant facade as FlyingDataManager_SA
+  participant notify as NotificationHelper
+  participant json as JsonResult
+
+  client->>quiz: POST UploadExcel (HttpFile)
+  quiz->>excel: Convert Excel to DataTable
+  excel-->>quiz: Parsed rows
+  quiz->>facade: Persist/import quiz data
+  facade-->>quiz: FacadeResult (success/errors)
+  quiz->>notify: Send optional notification on completion
+  notify-->>quiz: Ack
+  quiz->>client: JsonResult { success, details }
+```
+
+### Endpoint catalog
+
+The following table summarizes the main endpoints. Names reflect actual actions or action groups present in `QuizController.cs`.
+
+| HTTP Method | Route (under `Security_Awareness/Quiz`) | Action | Input DTO/ViewModel | File Inputs | Response Type |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/Index` | `Index` | None | None | `ViewResult` (main landing page) |
+| GET | `/Quiz` | `Quiz` | None (uses `ViewBag` and view models) | None | `ViewResult` (quiz UI) |
+| POST | `/FetchQuiz` | `FetchQuiz` / `GetQuizList` | Filter DTO (e.g., quiz id/category) | None | `JsonResult` (quiz list or details) |
+| POST | `/FetchCategory` | `FetchCategory` | Category filter DTO | None | `JsonResult` (category list) |
+| POST | `/ProcessQuiz` | `ProcessQuiz` / `CreateOrUpdateQuiz` | `QuizModel` | Optional image via `UploadImageHelper` | `JsonResult` (create/update result) |
+| POST | `/ProcessQuizQuestions` | `ProcessQuizQuestions` | Question DTO collection | None | `JsonResult` |
+| POST | `/ProcessCategory` | `ProcessCategory` | `QuizCategory` | None | `JsonResult` |
+| POST | `/ProcessQuizAnswers` | `ProcessQuizAnswers` | `QuestionAnswers`, `QuizParticipants` | Optional Excel in some flows | `JsonResult` |
+| POST | `/UploadExcel` | `UploadExcel` | None (relies on `Request.Files`) | Excel (`HttpPostedFileBase`) | `JsonResult` (import status) |
+
+### DTOs and view-models
+
+`QuizController` uses several DTOs and view-models that act as the boundary between HTTP input and facade calls.
+
+| Type | Purpose | Key Fields (examples) |
+| --- | --- | --- |
+| `QuizModel` | Represents a quiz definition for create/update flows | Id, Title, CategoryId, Questions collection, Status |
+| `QuizCategory` | Represents quiz category metadata | Id, Name, Description, IsActive |
+| `QuestionAnswers` | Carries quiz answers from the client | QuizId, QuestionId, SelectedOptionId, FreeTextAnswer |
+| `QuizParticipants` | Represents participant details for quiz attempt | ParticipantId, Email, Department, Score |
+
+`QuizController` also contains a private `validateQuizCategory` helper that aggregates validation errors for `QuizCategory` before calling the facade. This keeps facade calls free of invalid data and centralizes basic checks.
+
+## User Sync & Summary Controllers
+
+The Users area exposes two controllers for user management data flows:
+
+- `UserSyncController` orchestrates synchronization workflows.
+- `SummaryController` provides summary and analytics endpoints.
+
+Both controllers rely heavily on `FlyingStarDataManager` and keep their own logic limited to mapping, validation, and result packaging.
+
+### User synchronization sequence
+
+```mermaid
+sequenceDiagram
+  participant client as Client
+  participant sync as UserSyncController
+  participant facade as FlyingStarDataManager
+  participant log as LoggingHelper
+  participant notify as NotificationHelper
+  participant status as SyncStatusStore
+
+  client->>sync: POST ProcessUserSync (JSON payload)
+  sync->>sync: validateAssetUserSync / validateEmployeeFilter
+  alt valid
+    sync->>facade: Run sync with DTO
+    facade-->>sync: Result (success, errors, counts)
+    sync->>status: Update internal/external sync status
+    sync->>notify: Optionally notify on completion/failure
+    sync-->>client: JsonResult { success, summary }
+  else invalid
+    sync-->>client: JsonResult { success:false, validationErrors }
+  end
+  sync->>log: Log errors and timings
+```
+
+### Summary data flow
+
+```mermaid
+flowchart LR
+  summary[SummaryController] --> facadeStar[FlyingStarDataManager]
+  facadeStar --> cache[CacheLayer]
+  cache --> graphBuilder[GraphBuilder]
+  graphBuilder --> view[View / PartialView]
+```
+
+`SummaryController` primarily passes through parameters (`t`, `dv`, `name`) to `GetUserSummryGraph`, `GetUserSummryCounter`, and `GetUserSummryTable`, then wraps results into JSON or partial view responses.
+
+### Sync and summary endpoints
+
+| Controller | Endpoint (example) | Trigger Type | Typical Latency | Response |
+| --- | --- | --- | --- | --- |
+| `UserSyncController` | `Index` | User navigates to sync page (GET) | Low | `ViewResult` with initial data via `ViewBag` |
+| `UserSyncController` | Master data loaders (e.g., designations, departments) | AJAX GET/POST from UI | Low | `JsonResult` or `PartialViewResult` with lookup lists |
+| `UserSyncController` | `ProcessUserSync` | AJAX POST from sync page | Medium to High (depends on data volume) | `JsonResult` with sync result lists and status |
+| `UserSyncController` | `UpdateUserSync` | AJAX POST from UI commit action | Medium | `JsonResult` with persisted update summary |
+| `SummaryController` | Graph JSON POST (`GetUserSummryGraph`) | AJAX POST from dashboard | Low to Medium | `JsonResult` with DataSet-derived graph data |
+| `SummaryController` | Counters (`GetUserSummryCounter`) | AJAX GET/POST | Low | `ActionResult` populating `ViewBag.TotalUsers`, `ViewBag.Total` |
+| `SummaryController` | Table partial (`GetUserSummryTable`) | AJAX POST | Low to Medium | `PartialViewResult` (`_NewUser` or `_UserLastLogin`) |
+
+These controllers prioritize responsiveness and rely on `FlyingStarDataManager` for heavy lifting, making them good candidates for performance instrumentation.
+
+## File Handling: Excel and Images
+
+`QuizController` manages file uploads for Excel-based quiz imports and optional image uploads. Controllers accept `HttpPostedFileBase` inputs, validate size and type, delegate parsing to helpers, and handle error reporting.
+
+### Excel upload flow
+
+```mermaid
+flowchart TD
+  upload[UploadExcel Action] --> httpFile[HttpFile from Request.Files]
+  httpFile --> validation[ValidationHelper]
+  validation -->|valid| excelParser[ExcelParser]
+  validation -->|invalid| error[Error JsonResult]
+
+  excelParser --> facadeSA[FlyingDataManager_SA]
+  facadeSA --> result[JsonResult / status DTO]
+  excelParser --> errorHandler[ErrorHandler]
+  errorHandler --> error
+```
+
+### File processing states
+
+```mermaid
+stateDiagram-v2
+  [*] --> Received
+  Received --> Parsed
+  Parsed --> Validated
+  Validated --> Processed
+  Parsed --> Failed
+  Validated --> Failed
+  Processed --> [*]
+  Failed --> [*]
+```
+
+### Validation rules and errors
+
+Controllers perform lightweight checks before invoking helpers.
+
+| File Type | Max Size (example) | Allowed Extensions | Typical Errors |
+| --- | --- | --- | --- |
+| Excel (quiz import) | Config-driven, e.g., 5–10 MB via `ConfigData` / `ConfigurationManager` | `.xls`, `.xlsx` | Invalid extension, size exceeds limit, unreadable workbook, missing required columns |
+| Image (quiz assets) | Config-driven, smaller than Excel | `.png`, `.jpg`, `.jpeg`, `.gif` | Invalid type, resolution not supported, size exceeds limit |
+
+Controllers treat file parsing failures as recoverable errors and return structured JSON messages so the UI can display precise feedback.
+
+## Validation, Logging & Error Handling
+
+All three controllers follow a similar pattern: validate inputs, short-circuit on validation failures, wrap facade calls in `try/catch`, and log errors through a central helper.
+
+```mermaid
+flowchart TD
+  binding[Model Binding] --> antiforgery[AntiForgery Check]
+  antiforgery --> validation[ValidationHelper]
+  validation -->|invalid| errorJson[Error response Json or ActionResult]
+  validation -->|valid| controllerAction[Controller Action]
+
+  controllerAction --> tryCatch[Try/Catch]
+  tryCatch --> facadeCall[Facade Call]
+  facadeCall --> tryCatch
+
+  tryCatch --> logging[LoggingHelper or ErrorLog]
+  tryCatch --> userResponse[Success or error Json or View]
+```
+
+Common patterns include:
+
+- `ValidateHeaderAntiForgeryToken` on `SummaryController` POST actions that accept JSON.
+- Local validation helpers:
+  - `validateQuizCategory` in `QuizController`.
+  - `validateAssetUserSync` and `validateEmployeeFilter` in `UserSyncController`.
+- `ErrorLog.LogError` in `catch` blocks with controller/action details and exception messages.
+
+### Log events and metrics
+
+| Event | When Emitted | Severity | Suggested Diagnostic Fields |
+| --- | --- | --- | --- |
+| Validation failure | Before facade call when a local helper detects invalid input | Warning | Controller, Action, ValidationErrors, UserId, RequestId |
+| Facade exception | `try/catch` around `FlyingDataManager_SA` or `FlyingStarDataManager` calls | Error | Controller, Action, FacadeMethod, ExceptionType, StackTrace, CorrelationId |
+| File upload failure | Excel or image parsing fails or validation rejects file | Warning or Error (based on failure cause) | FileName, FileSize, ContentType, Reason, UserId |
+| Long-running sync | `ProcessUserSync` exceeds expected duration | Warning | DurationMs, RecordsProcessed, Filters, Host, ThreadId |
+
+Consistent logging makes it easier to correlate user-facing issues with backend failures in monitoring tools.
+
+## Integration with Facades & Helpers
+
+Controllers delegate domain logic to facades and share cross-cutting concerns through helpers. They map HTTP models into facade DTOs and unwrap facade results into JSON or view models.
+
+### Controller → facade pattern
+
+```mermaid
+sequenceDiagram
+  participant action as Controller Action
+  participant dto as DTO Conversion
+  participant facadeSA as FlyingDataManager_SA
+  participant facadeStar as FlyingStarDataManager
+  participant facadeResp as FacadeResponse
+  participant formatter as ResponseFormatter
+
+  action->>dto: Map ViewModel to DTO
+  dto-->>action: DTO instance
+  alt Security Awareness
+    action->>facadeSA: Call SA facade (DTO)
+    facadeSA-->>action: FacadeResult<T>
+  else Users area
+    action->>facadeStar: Call Users facade (DTO)
+    facadeStar-->>action: FacadeResult<T>
+  end
+  action->>formatter: Map FacadeResult<T> to Json/View model
+  formatter-->>action: Response object
+  action-->>action: Set status flags / messages
+```
+
+### Facade interface shapes
+
+Even though controllers reference concrete classes, conceptually they expect facades to return a consistent wrapper type with status and error details.
+
+```mermaid
+classDiagram
+  class IFlyingDataManager_SA {
+    +ProcessQuiz(QuizModel): FacadeResult~QuizModel~
+    +ProcessQuizQuestions(...): FacadeResult~QuestionAnswers~
+    +ProcessCategory(QuizCategory): FacadeResult~QuizCategory~
+  }
+
+  class IFlyingStarDataManager {
+    +GetUserSummryGraph(...): FacadeResult~DataSet~
+    +GetUserSummryCounter(...): FacadeResult~DataSet~
+    +GetUserSummryTable(...): FacadeResult~DataSet~
+    +ProcessUserSync(...): FacadeResult~IEnumerable~
+  }
+
+  class FacadeResult~T~ {
+    +bool IsSuccess
+    +T Data
+    +IEnumerable~ErrorDetail~ Errors
+  }
+
+  class ErrorDetail {
+    +string Code
+    +string Message
+    +string Field
+  }
+
+  IFlyingDataManager_SA --> FacadeResult
+  IFlyingStarDataManager --> FacadeResult
+  FacadeResult --> ErrorDetail
+```
+
+### Facades and helpers referenced by controllers
+
+| Component | Role | Contract/Methods (examples) | Caller Controllers |
+| --- | --- | --- | --- |
+| `FlyingDataManager_SA` | Security Awareness business operations | `ProcessQuiz`, `ProcessQuizQuestions`, `ProcessCategory`, quiz/ category fetch methods | `QuizController` |
+| `FlyingStarDataManager` | User-related data and analytics | `GetUserSummryGraph`, `GetUserSummryCounter`, `GetUserSummryTable`, sync and master-data methods | `UserSyncController`, `SummaryController`, some shared lookups from `QuizController` |
+| `Validation` / `Validations` | Shared validation helpers | Field-level checks and message aggregation | All controllers via local validation methods |
+| `ErrorLog` / logging helper | Centralized exception logging | `LogError(controller, action, exception)` | All controllers |
+| `SMSEmail` / notification helper | Sends notifications after key flows | Methods for email/SMS dispatch | Mainly `QuizController`, `UserSyncController` |
+| `UploadImageHelper` / Excel helpers | File parsing and storage helpers | Excel-to-`DataTable`, image upload methods | `QuizController` |
+| `ConfigData` / `ConfigurationManager` | Access configuration values | File size limits, type lists, connection details | `QuizController`, `UserSyncController`, `SummaryController` |
+
+These integrations keep controllers thin and let other layers evolve without changing HTTP-facing contracts.
+
+## Testing, Observability & Performance
+
+Tests and telemetry for these controllers should focus on request orchestration, validation behavior, and error-handling logic. Facade calls can be mocked.
+
+### Suggested tests
+
+| Test Type | Target | Key Assertions | Sample Fixtures |
+| --- | --- | --- | --- |
+| Unit | `QuizController.ProcessQuiz` | Valid DTO invokes `FlyingDataManager_SA` once; invalid DTO returns JSON with errors and does not call facade | Valid/invalid `QuizModel` instances |
+| Unit | `QuizController.UploadExcel` | Invalid file type/size returns error JSON; valid file calls Excel helper and facade | Fake `HttpPostedFileBase` with matching/mismatching content types |
+| Unit | `UserSyncController.ProcessUserSync` | `validateAssetUserSync` and `validateEmployeeFilter` errors short-circuit before facade call | DTOs missing required fields |
+| Unit | `SummaryController` graph action | Valid parameters call `GetUserSummryGraph` and return JSON with expected shape | Sample `DataSet` from a stubbed facade |
+| Integration | End-to-end quiz CRUD | Round-trip through controller and facade with test DB or in-memory store | Full quiz/category/answers scenarios |
+
+### Telemetry and metrics
+
+| Metric | Why | Alerting Threshold |
+| --- | --- | --- |
+| Request latency per action | Detect slow endpoints (e.g., `ProcessUserSync`, `UploadExcel`) | p95 latency > defined SLO (e.g., 3–5 seconds) |
+| Error rate per controller | Catch regressions in validation or facade calls | Error percentage > 2–5% over 15-minute windows |
+| File upload failure count | Identify recurring issues with Excel templates or size limits | > N failures per hour for the same error code |
+| Sync job duration and size | Track scalability and capacity for user sync | Significant deviation from baseline (e.g., 2× median duration) |
+
+Focused tests and metrics improve resilience and shorten diagnosis time when issues appear in production.
+
+## Troubleshooting & Common Issues
+
+Controller issues usually surface as validation errors, file parsing failures, or facade timeouts. The table below lists frequent symptoms and how to approach them.
+
+| Symptom | Likely Cause | First Checks | Fix / Workaround |
+| --- | --- | --- | --- |
+| Quiz create/update fails with generic error JSON | `validateQuizCategory` or other validation failures before facade call | Inspect returned error messages and server logs; confirm required fields in request payload | Correct client payload; add missing fields; adjust validation rules if requirements changed |
+| Excel upload returns “invalid file” | Extension or size does not meet configured limits; Excel helper cannot parse workbook | Check `ContentType`, file extension, and size; validate against configuration values | Update file to allowed extension/size; update configuration and documentation if business requirements changed |
+| Excel upload returns parsing errors for specific rows | Template mismatch or missing required columns | Compare uploaded file with reference template; check Excel parser expectations | Update Excel template; add server-side checks to return clearer column-level errors |
+| User sync takes very long or times out | Large data set or facade-level performance issue | Check latency metrics; inspect `ProcessUserSync` logs and facade timings | Tune queries; introduce batching; increase timeouts where acceptable; improve indexing |
+| Summary graphs show empty data | `GetUserSummryGraph` receives unexpected parameters or facade returns empty sets | Check POST parameters (`t`, `dv`, `name`); inspect facade logs for filters | Correct UI parameters; adjust facade to handle new filter combinations |
+
+Most troubleshooting starts with controller logs and then pivots to facade-level diagnostics once inputs look correct.
+
+## References & Next Steps
+
+Use this section to locate source files and identify related documentation that deepens understanding of underlying layers.
+
+| File / Doc | Why Review | Owner / Contact |
+| --- | --- | --- |
+| `Areas/Security_Awareness/Controllers/QuizController.cs` | Main reference for quiz endpoints, validation logic, and Excel handling | Security Awareness feature owner |
+| `Areas/Users/Controllers/UserSyncController.cs` | Details of user sync workflows, validation helpers, and facade calls | Users area / identity owner |
+| `Areas/Users/Controllers/SummaryController.cs` | Implementation of summary graphs/counters and partial views | Users area / reporting owner |
+| `Areas/Security_Awareness/Security_AwarenessAreaRegistration.cs` | Area route configuration for Security Awareness controllers | Core MVC infrastructure owner |
+| `Areas/Users/UsersAreaRegistration.cs` | Area route configuration for Users controllers | Core MVC infrastructure owner |
+| `FlyingDataManager_SA` facade source | Business rules for quiz and category operations | Backend/facade team |
+| `FlyingStarDataManager` facade source | User sync, summary, and analytics logic | Backend/facade team |
+
+Next steps typically include aligning UI changes with these controller contracts, updating tests when adding new actions, and keeping facade contracts stable and versioned when behavior changes.
