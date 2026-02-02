@@ -185,9 +185,9 @@ export function ChatBubble() {
 
             {/* Chat Window */}
             {isOpen && (
-                <div className="fixed bottom-20 right-4 z-50 w-[350px] md:w-[400px] h-[500px] bg-popover border border-border rounded-lg shadow-xl flex flex-col overflow-hidden">
+                <div className="fixed bottom-20 right-4 z-50 w-[350px] md:w-[400px] h-[500px] bg-white dark:bg-zinc-950 border border-border rounded-lg shadow-xl flex flex-col overflow-hidden">
                     {/* Header */}
-                    <div className="p-4 border-b border-border bg-muted/50 flex justify-between items-center">
+                    <div className="p-4 border-b border-border bg-muted flex justify-between items-center">
                         <div className="flex items-center gap-2">
                             {showHistory ? (
                                 <h3 className="font-semibold text-foreground">History</h3>
@@ -263,8 +263,8 @@ export function ChatBubble() {
                                     >
                                         <div
                                             className={`max-w-[85%] rounded-lg p-3 text-sm ${msg.role === 'user'
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'bg-muted text-foreground'
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'bg-muted text-foreground'
                                                 }`}
                                         >
                                             <p className="whitespace-pre-wrap">{msg.content}</p>
