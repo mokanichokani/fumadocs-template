@@ -18,9 +18,9 @@ type DocRecord = {
   content: string;
   url: string;
   type: string;
-  hierarchy_l0?: string;
-  hierarchy_l1?: string;
-  hierarchy_l2?: string;
+  'hierarchy.lvl0'?: string;
+  'hierarchy.lvl1'?: string;
+  'hierarchy.lvl2'?: string;
   position: number;
 };
 
@@ -99,8 +99,13 @@ async function walkDir(dir: string): Promise<string[]> {
 
 async function ensureCollection() {
   try {
-    await typesense.collections(TYPESENSE_COLLECTION).retrieve();
-  } catch {
+    // Delete the collection if it exists to ensure schema consistency
+    try {
+      await typesense.collections(TYPESENSE_COLLECTION).delete();
+    } catch {
+      // Ignore error if collection doesn't exist
+    }
+
     await typesense.collections().create({
       name: TYPESENSE_COLLECTION,
       fields: [
@@ -109,13 +114,16 @@ async function ensureCollection() {
         { name: 'content', type: 'string' },
         { name: 'url', type: 'string' },
         { name: 'type', type: 'string' },
-        { name: 'hierarchy_l0', type: 'string', optional: true },
-        { name: 'hierarchy_l1', type: 'string', optional: true },
-        { name: 'hierarchy_l2', type: 'string', optional: true },
+        { name: 'hierarchy.lvl0', type: 'string', optional: true },
+        { name: 'hierarchy.lvl1', type: 'string', optional: true },
+        { name: 'hierarchy.lvl2', type: 'string', optional: true },
         { name: 'position', type: 'int32' },
       ],
       default_sorting_field: 'position',
     });
+  } catch (error) {
+    console.error('Failed to create/reset collection:', error);
+    throw error;
   }
 }
 
@@ -166,9 +174,9 @@ async function buildRecords() {
         content: text,
         url,
         type: section.type,
-        hierarchy_l0: hierarchyL0,
-        hierarchy_l1: pageTitle,
-        hierarchy_l2: section.heading !== pageTitle ? section.heading : undefined,
+        'hierarchy.lvl0': hierarchyL0,
+        'hierarchy.lvl1': pageTitle,
+        'hierarchy.lvl2': section.heading !== pageTitle ? section.heading : undefined,
         position: position++,
       };
 
@@ -187,11 +195,23 @@ async function main() {
     throw new Error('No records found to index.');
   }
 
-  await typesense.collections(TYPESENSE_COLLECTION).documents().import(records, {
-    action: 'upsert',
-  });
+  try {
+    const results = await typesense.collections(TYPESENSE_COLLECTION).documents().import(records, {
+      action: 'upsert',
+    });
 
-  console.log(`Indexed ${records.length} records into ${TYPESENSE_COLLECTION}.`);
+    // Check for failures in the results array (Typesense returns an array of results)
+    const failedItems = results.filter(r => !r.success);
+    if (failedItems.length > 0) {
+      console.error('Failed to index some items. First error:', JSON.stringify(failedItems[0], null, 2));
+      throw new Error(`Failed to index ${failedItems.length} items.`);
+    }
+
+    console.log(`Indexed ${records.length} records into ${TYPESENSE_COLLECTION}.`);
+  } catch (error) {
+    console.error('Indexing failed:', error);
+    throw error;
+  }
 }
 
 main().catch((error) => {

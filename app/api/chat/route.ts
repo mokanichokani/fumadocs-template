@@ -63,23 +63,27 @@ export async function POST(request: Request) {
     q: searchQuery,
     query_by: 'title,content,hierarchy.lvl0,hierarchy.lvl1,hierarchy.lvl2',
     query_by_weights: '6,4,2,3,1',
-    sort_by: '_text_match:desc,item_priority:desc',
+    sort_by: '_text_match:desc',
     per_page: 8,
     prioritize_exact_match: true,
   });
 
   const hits = searchResults.hits ?? [];
-  const sources = hits.map((hit) => ({
-    title: hit.document?.title as string | undefined,
-    url: hit.document?.url as string | undefined,
-    section: (hit.document as Record<string, unknown>)?.['hierarchy.lvl1'] as string | undefined,
-  }));
+  const sources = hits.map((hit) => {
+    const doc = hit.document as Record<string, unknown>;
+    return {
+      title: doc.title as string | undefined,
+      url: doc.url as string | undefined,
+      section: doc['hierarchy.lvl1'] as string | undefined,
+    };
+  });
 
   const context = hits
     .map((hit, index) => {
-      const title = hit.document?.title ?? 'Untitled';
-      const url = hit.document?.url ?? '';
-      const content = hit.document?.content ?? '';
+      const doc = hit.document as Record<string, unknown>;
+      const title = doc.title ?? 'Untitled';
+      const url = doc.url ?? '';
+      const content = doc.content ?? '';
       return `Source ${index + 1}: ${title}\nURL: ${url}\nContent: ${content}`;
     })
     .join('\n\n');
