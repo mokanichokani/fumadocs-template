@@ -1,0 +1,8 @@
+{
+  "title": "Cross-Cutting Modules & Shared Concepts",
+  "pages": [
+    "cross-cutting-auth-user",
+    "cross-cutting-docs-files",
+    "cross-cutting-ai"
+  ]
+}

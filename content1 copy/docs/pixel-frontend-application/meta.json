@@ -1,0 +1,9 @@
+{
+  "title": "Pixel Frontend Application",
+  "pages": [
+    "pixel-overview",
+    "pixel-ui",
+    "pixel-editor",
+    "pixel-utilities"
+  ]
+}

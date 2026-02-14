@@ -1,0 +1,451 @@
+---
+title: "Editor Sidebar Chat"
+description: "React context, hooks, GraphQL documents, and presentational components for the editor sidebar chat feature, including message composition, conversations, file mentions, and attachments."
+---
+
+## Purpose & Scope
+
+The `apps/pixel/src/components/organs/editor/sidebars/views/chat` directory implements the editor sidebar chat feature for the Pixel app. It provides React Context, custom hooks, GraphQL documents, and presentational components that manage chat state, message composition, conversations, file mentions, and attachments.
+
+This page covers the UI and state-management layer, including `ChatContextProvider`, `useBookmarkedFiles`, chat view components, context-aware inputs, file mention UI, and small dialogs for conversation rename and delete actions. It also describes the thin data-access boundary, such as GraphQL query and mutation documents used by the sidebar.
+
+Backend services, server-side logic, and non-chat editor features fall outside the scope. Detailed styling, theming, and unrelated editor-sidebars are also out of scope.
+
+## Quick Facts
+
+| Key | Value |
+| --- | ----- |
+| Directory | `apps/pixel/src/components/organs/editor/sidebars/views/chat` |
+| Architectural role | Presentation and UI/state-management layer with a thin data-access boundary for the editor sidebar chat |
+| Main state provider | `chat-context.tsx` (`ChatContextProvider`, `useChatContext`) |
+| Main data hook | `use-bookmarked-files.ts` (`useBookmarkedFiles`) |
+| Primary view | `index.tsx` (chat view components and helpers) |
+| Input components | `file-mention-input.tsx`, `context-aware-input.tsx` |
+| Dialog components | `conversation-rename-input.tsx`, `conversation-delete-dialog.tsx` |
+| Markdown renderer | `MarkdownMessage.tsx` |
+| Conversation list | Separate conversation directory that manages conversation list, grouping, selection, and infinite scroll |
+| Message stream | Message-stream directory that renders messages and exposes `useInfiniteMessages` for pagination |
+| ToC integration | Sidebar ToC/description directory that manages ToC rendering and description editing via GraphQL |
+| Data access | GraphQL query/mutation documents for chat view and conversations (query and mutation modules) |
+| Design patterns | React Context Provider, custom hooks, controlled components, DTO/adapters, optimistic updates, transport factory, observer/callback handlers |
+
+## Architecture Overview
+
+The chat view directory coordinates the editor sidebar chat experience. It wires React Context, hooks, GraphQL documents, and presentational components into a coherent UI for conversations and messages.
+
+Key architectural pieces:
+
+- Chat context provider and utilities in `chat-context.tsx`
+- Data hooks that connect to GraphQL (`use-bookmarked-files.ts` and infinite-scroll hooks in sibling directories)
+- Presentational components for chat view, file mentions, markdown, and dialogs
+- GraphQL query and mutation documents for chat data
+
+### Class diagram (high-level roles)
+
+```mermaid
+classDiagram
+    class ChatContextProvider {
+      +children
+      +contextData
+      +handler refs
+    }
+
+    class useChatContext {
+      +returns ChatContextValue
+    }
+
+    class useBookmarkedFiles {
+      +(documentId) : bookmarkedFiles[]
+    }
+
+    class ChatViewContent {
+      +loads conversations/messages
+      +creates chat transport
+      +optimistic message flow
+    }
+
+    class MessageStreamComponents {
+      +render paginated messages
+      +parse inline tags
+    }
+
+    ChatContextProvider <.. useChatContext
+    ChatViewContent ..> ChatContextProvider
+    ChatViewContent ..> useBookmarkedFiles
+    ChatViewContent ..> MessageStreamComponents
+```
+
+### Component groups and responsibilities
+
+| Component Group | Responsibility | Representative Source |
+| --------------- | -------------- | ---------------------- |
+| Chat context | Hold, normalize, and expose chat-related state and callbacks for the sidebar | `chat-context.tsx` |
+| Chat view | Render chat UI, message metadata, message content, and manage optimistic flows and pagination | `index.tsx` |
+| Message stream | Render loaders, skeletons, scrollable/paginated message list, message renderers, and parsing helpers | Message-stream directory (separate) |
+| Conversation list | Render conversation list with grouping, selection, renaming, delete actions, and infinite scroll | Conversation directory (separate) |
+| File mentions | Provide UI to insert and manage file mentions in chat input | `file-mention-input.tsx` |
+| Context-aware input | Compose file mention input with context pill, attachments, and send/attach/clear handlers | `context-aware-input.tsx` |
+| Bookmarked files hook | Fetch and map bookmarked files via GraphQL | `use-bookmarked-files.ts` |
+| Markdown rendering | Render chat/markdown content via a `Response` component | `MarkdownMessage.tsx` |
+| Dialogs | Rename and delete conversation dialogs/components | `conversation-rename-input.tsx`, `conversation-delete-dialog.tsx` |
+| ToC and description | Sidebar ToC and document description editing with GraphQL persistence | ToC/description directory (separate) |
+| GraphQL documents | Provide query/mutation documents for chat view and conversations | Query and mutation files in this feature |
+
+## Data Flow & Message Lifecycle
+
+The chat sidebar connects user inputs to context, transports, and backend GraphQL operations. It uses optimistic message flows and transport creation while adapting DTOs for UI and backend.
+
+### Flow: user input to backend
+
+```mermaid
+flowchart TD
+    userInput["User types message<br>in chat sidebar"] --> contextAwareInput["ContextAwareInput<br>context-aware-input.tsx"]
+    contextAwareInput --> fileMentionInput["FileMentionInput<br>file-mention-input.tsx"]
+    contextAwareInput --> chatContextProvider["ChatContextProvider<br>chat-context.tsx"]
+    chatContextProvider --> chatViewContent["ChatViewContent<br>index.tsx"]
+    chatViewContent --> transportFactory["createChatTransport<br>(index.tsx dependency)"]
+    transportFactory --> graphQLHooks["GraphQL queries/mutations<br>(chat view + message hooks)"]
+```
+
+- `context-aware-input.tsx` manages local draft state, context pill visibility, and attachments, then calls parent handlers for send/attach/clear
+- `file-mention-input.tsx` emits `onChange` and `onSend` to the parent, including file mention tokens and text
+- `chat-context.tsx` exposes registered handlers and chat context data to descendants
+- `index.tsx` (`ChatViewContent`) creates a chat transport via `createChatTransport`, connects to GraphQL hooks such as `useChat`, `useInfiniteConversations`, and `useInfiniteMessages`, and manages optimistic updates
+
+### Sequence: send message lifecycle
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant ContextAwareInput as ContextAwareInput\n`context-aware-input.tsx`
+    participant ChatViewContent as ChatViewContent\n`index.tsx`
+    participant ChatContext as ChatContextProvider\n`chat-context.tsx`
+    participant Backend as GraphQL backend
+
+    User->>ContextAwareInput: Type text / mentions / attachments
+    ContextAwareInput->>ChatViewContent: onSend(message draft)
+    ChatViewContent->>ChatContext: update contextData
+    ChatViewContent->>ChatViewContent: createChatTransport + optimistic uiMessages
+    ChatViewContent->>Backend: GraphQL mutation via chat transport
+    Backend-->>ChatViewContent: Response with final message data
+    ChatViewContent->>ChatContext: reconcile contextData with server state
+```
+
+`ChatViewContent` (within `index.tsx`) handles optimistic updates by creating temporary IDs and replacing them when the backend responds. It coordinates message selection, pagination, and the `uiMessages` view-model.
+
+## Components & Responsibilities
+
+This section maps major components and utilities to their roles so consumers know what to import and how to use them.
+
+### Major components table
+
+| Component | Role | Source file |
+| --------- | ---- | ----------- |
+| `ChatView` | Passthrough wrapper that delegates to `ChatViewContent` | `index.tsx` |
+| `ChatViewContent` | Main chat container: loads conversations/messages, creates chat transport, manages optimistic flow and selection | `index.tsx` |
+| `BaseMeta` | Presentational helper for per-message metadata | `index.tsx` |
+| `ExistingMeta` | UI for existing chat metadata editing/actions | `index.tsx` |
+| `NewMeta` | Form UI for creating/updating chat metadata | `index.tsx` |
+| `MessageMetadata` | DTO/type for per-message metadata | `index.tsx` |
+| `MyMessage` | Presentational component for messages authored by the current user | `index.tsx` |
+| `MessagePart` | Renders a discrete message segment | `index.tsx` |
+| `MessageContent` | Stateful editor for message draft/editing/attachments | `index.tsx` |
+| `extractText` | Pure helper to normalize message content into a string | `index.tsx` |
+| `FileMentionInput` | Controlled component for inserting and managing file mentions | `file-mention-input.tsx` |
+| `FilePill` | Presentational component that renders selected file tokens and exposes select/insert/remove interactions | `file-mention-input.tsx` |
+| `ContextAwareInput` | Chat input that renders text input, optional context pill, and attachment handling | `context-aware-input.tsx` |
+| `ConversationRenameInput` | Controlled text input that renames a conversation | `conversation-rename-input.tsx` |
+| `ConversationDeleteDialog` | Dialog that confirms deletion of a conversation | `conversation-delete-dialog.tsx` |
+| `MarkdownMessage` | Wrapper that renders chat/markdown content via `Response` with math normalization | `MarkdownMessage.tsx` |
+| `useBookmarkedFiles` | Hook that returns mapped bookmarked files for a document | `use-bookmarked-files.ts` |
+
+## Hooks & Context API
+
+### `ChatContextProvider` and utilities (`chat-context.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` defines the context layer for the chat sidebar.
+
+Key types and components:
+
+- `ChatContextData`: describes the normalized chat context data (exact fields not listed in the context)
+- `ChatContextValue`: describes the full value exposed via React Context (data plus handlers)
+- `ChatContextProviderProps`: describes props accepted by `ChatContextProvider` (children and optional configuration)
+- `ChatContextProvider`: React component that manages `contextData` and handler refs, and provides them via context
+- Utility functions for handler registration and context management:
+  - `clearContext`
+  - `triggerNewConversation`
+  - `triggerNewConversationWithContext`
+  - Setter functions such as `setNewConversationHandler` (and related registration functions)
+- `useChatContext`: guard hook that consumes the context and returns `ChatContextValue`
+
+Behaviors:
+
+- Uses `useState`, `useRef`, `useContext`, and `useEffect` for local state and handler refs
+- Stores handler refs for new conversation flows and exposes registration and trigger utilities (observer/callback registration pattern)
+- Normalizes and serializes chat context for the UI and backend using `ChatContextData` as a DTO/adapter
+
+### `useBookmarkedFiles` hook (`use-bookmarked-files.ts`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/use-bookmarked-files.ts` implements a data-access hook for bookmarked files.
+
+Characteristics:
+
+- Signature: `useBookmarkedFiles(documentId: string)`
+- Uses two Apollo `useQuery` calls:
+  - `DOCUMENT_BOOKMARKS`
+  - `LIST_FILES`
+- Derives a `Set` of bookmarked file IDs where `bookmark.sourceKind === 'FILE'`
+- Filters the `LIST_FILES` result to those IDs
+- Maps each file to a minimal shape with `id` and `originalName`
+- Uses `useMemo` to memoize the resulting array
+- `useQuery` uses cache-and-network behavior
+
+This hook belongs to the presentation/data-access layer. It acts as a lightweight repository for bookmarked file data in the UI.
+
+### Context and hook relationships
+
+```mermaid
+classDiagram
+    class ChatContextProvider {
+      +ChatContextData contextData
+      +register handlers
+      +clearContext()
+      +triggerNewConversation()
+    }
+
+    class useChatContext {
+      +() ChatContextValue
+    }
+
+    class useBookmarkedFiles {
+      +(documentId) : {id, originalName}[]
+    }
+
+    ChatContextProvider <.. useChatContext
+    useBookmarkedFiles ..> DOCUMENT_BOOKMARKS
+    useBookmarkedFiles ..> LIST_FILES
+```
+
+`ChatViewContent` uses `useBookmarkedFiles` to obtain file options for message composition and metadata, while descendant components use `useChatContext` to access and manipulate chat context.
+
+## UI Components & Presentational Pieces
+
+This directory and its sibling directories provide presentational components for chat view, message rendering, markdown, and Table of Contents integrations.
+
+### Presentational chat view components (`index.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx` defines the main chat view and several UI helpers.
+
+Main responsibilities:
+
+- `ChatView` and `ChatViewContent` manage the document-scoped chat UI in the sidebar
+- `ChatViewContent` wires:
+  - `useBookmarkedFiles` for bookmarked file data
+  - Infinite loaders (`useInfiniteConversations`, `useInfiniteMessages`) for conversations and messages
+  - `useChat` and `createChatTransport` for chat transport
+  - Optimistic message flow and message selection
+- Smaller components focus on rendering:
+  - `BaseMeta`, `ExistingMeta`, `NewMeta` for message metadata UIs
+  - `MyMessage` for current user messages
+  - `MessagePart` for discrete message segments
+  - `MessageContent` for draft/editing/attachment UI
+  - `extractText` to normalize message content into text
+
+Dependencies include React, `uuidv4`, `ai/@ai-sdk/react`, `lucide-react`, internal editor/chat hooks and services, UI primitives, date/format utilities, and i18n/context hooks.
+
+### Markdown renderer (`MarkdownMessage.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/MarkdownMessage.tsx` defines:
+
+- `interface Props { content: string }`
+- `MarkdownMessage` functional component
+
+`MarkdownMessage` delegates to a `Response` component configured with math normalization, and returns the resulting JSX. It does not transform the content and acts as a thin wrapper/decorator in the presentation layer.
+
+### Message stream components (separate directory)
+
+The message-stream directory (outside the immediate file list) provides:
+
+- Loaders and skeletons for message list states
+- Scrollable and paginated message list components
+- Message renderers that parse inline file/context tags
+- A `useInfiniteMessages` hook for paginated GraphQL fetching
+
+Patterns:
+
+- Presentational/stateless components
+- DTO-based prop shapes
+- Hook pattern for data fetching and pagination
+- Intersection observer for infinite scroll
+
+### Table of Contents and description (separate directory)
+
+The ToC/description directory provides:
+
+- Nested ToC rendering
+- Click handlers that move the editor selection and update the browser hash
+- Editable, collapsible document description component with inline edit/save/cancel flows
+- Apollo `useMutation` for description persistence, with toast-based error handling and revert-on-failure semantics
+
+These components integrate with tiptap/ProseMirror APIs and DOM scrolling, and use controlled components for the description input.
+
+### Presentational components table
+
+| Component / Group | Renders | Source file / Directory |
+| ----------------- | ------- | ------------------------ |
+| `ChatView` / `ChatViewContent` | Document-scoped chat UI, metadata, message content, pagination, and transport integration | `index.tsx` |
+| `BaseMeta`, `ExistingMeta`, `NewMeta` | Message metadata and editing forms | `index.tsx` |
+| `MyMessage` | Messages authored by the current user | `index.tsx` |
+| `MessagePart` | Discrete message segments | `index.tsx` |
+| `MessageContent` | Draft/editor view including attachments | `index.tsx` |
+| `MarkdownMessage` | Chat/markdown content via `Response` | `MarkdownMessage.tsx` |
+| Message stream components | Scrollable list, skeletons, message renderers, tag parsing helpers | Message-stream directory |
+| ToC components | Nested Table of Contents tree and selection handling | ToC/description directory |
+| Description editor | Editable document description with GraphQL persistence | ToC/description directory |
+
+## File Mentions & Attachments
+
+The chat sidebar supports inserting and managing file mentions, using bookmarked files and file DTOs.
+
+### File mention UI (`file-mention-input.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/file-mention-input.tsx` defines:
+
+- `FileMentionInput`: controlled React component
+- `FilePill`: small presentational component for file tokens
+- `FileMentionInputProps`: props interface describing callbacks and configuration
+
+Behavior:
+
+- Renders a resizable textarea with `@`-style autocomplete
+- Uses callbacks to detect mention queries and present filtered file dropdowns
+- Inserts and removes `FilePill` tokens for selected files
+- Emits `onChange` and `onSend` events that carry the current content and mentions
+- Uses `DocumentFileFragment`/attachment DTOs, `crypto.randomUUID`, `lucide-react` icons, and local avatar/thumbnail components
+
+### Bookmarked files source (`use-bookmarked-files.ts`)
+
+`useBookmarkedFiles` acts as the data source for file mention suggestions:
+
+- Fetches bookmarks (`DOCUMENT_BOOKMARKS`) and files (`LIST_FILES`) via Apollo
+- Filters bookmarks with `sourceKind === 'FILE'`
+- Maps matched files to `{ id, originalName }`
+- Returns a memoized array for a given document
+
+### Markdown rendering of mentions (`MarkdownMessage.tsx`)
+
+`MarkdownMessage` delegates to `Response` with math normalization. The code context states that message renderers in the message-stream directory parse inline file/context tags. `MarkdownMessage` participates as the markdown rendering layer where such content appears.
+
+### Flow: insert ```mermaid
+flowchart TD
+    bookmarkedHook[useBookmarkedFiles\n`use-bookmarked-files.ts`] --> mentionInput[FileMentionInput\n`file-mention-input.tsx`]
+    mentionInput --> userSelectsFile[User selects file from dropdown]
+    userSelectsFile --> filePill[FilePill rendered\nin textarea]
+    filePill --> contextAwareInput[ContextAwareInput\n`context-aware-input.tsx`]
+    contextAwareInput --> chatViewContent[ChatViewContent\n`index.tsx`]
+    chatViewContent --> markdownMessage[MarkdownMessage\n`MarkdownMessage.tsx`]
+```n`MarkdownMessage.tsx`]
+```
+
+Data roles:
+
+- `useBookmarkedFiles` provides file candidates
+- `FileMentionInput` and `FilePill` manage token insertion and removal
+- `ContextAwareInput` composes file mentions with other message content and attachments
+- `ChatViewContent` converts the composed message into `uiMessages` and sends it via transport
+- Message renderers and `MarkdownMessage` display the final content, including file mentions
+
+## Dialogs & Small Components
+
+The chat sidebar uses small, focused components for conversation rename and delete operations.
+
+### Conversation rename input (`conversation-rename-input.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/conversation-rename-input.tsx` defines:
+
+- `ConversationRenameInputProps`: props describing the conversation name and callbacks
+- `ConversationRenameInput` component
+- Handlers: `handleKeyDown`, `handleBlur`, `handleSave`
+
+Behavior:
+
+- Renders a controlled text input using a local `Input` component
+- Auto-focuses and selects text on mount via `useRef`/`useEffect`
+- Handles `Enter` to save and `Escape` to cancel
+- Emits `onSave` only when the trimmed value differs from the original name
+- Emits `onCancel` on cancel and on blur when needed
+
+Design patterns:
+
+- Controlled-component pattern
+- Props-as-DTO contract (`ConversationRenameInputProps`)
+- Observer/callback pattern for result handling
+
+### Conversation delete dialog (`conversation-delete-dialog.tsx`)
+
+`apps/pixel/src/components/organs/editor/sidebars/views/chat/conversation-delete-dialog.tsx` defines:
+
+- `ConversationDeleteDialogProps`: describes `conversation`, `open`, `onOpenChange`, `onConfirm`, and `loading`
+- `ConversationDeleteDialog` component
+- `handleConfirm` helper
+
+Behavior:
+
+- Renders `Dialog` primitives: `Dialog`, `DialogContent`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`
+- Displays the conversation title in the dialog
+- Provides cancel and destructive delete buttons using `Button` primitives
+- Disables actions while `loading` is `true`
+- `handleConfirm` performs a null check on `conversation` and calls `onConfirm(conversation.id)` when valid
+
+### Dialog responsibilities table
+
+| Dialog | Trigger | Source file |
+| ------ | ------- | ----------- |
+| `ConversationRenameInput` | Inline rename action in conversation list or chat header, controlled by parent state | `conversation-rename-input.tsx` |
+| `ConversationDeleteDialog` | Delete action on a conversation, controlled via `open` and `onOpenChange` | `conversation-delete-dialog.tsx` |
+
+Parents handle persistence and GraphQL mutations; these components only manage UI and callbacks.
+
+## Integration Points & Usage
+
+The chat sidebar exposes a set of integration points for mounting providers, composing views, and connecting hooks.
+
+### Provider and view integration
+
+- Mount `ChatContextProvider` from `chat-context.tsx` near the root of the editor sidebar chat view
+- Render `ChatView` or `ChatViewContent` from `index.tsx` as children of the provider
+- Use `useChatContext` inside descendant components to access chat context data and handlers
+- Use `ContextAwareInput` and `FileMentionInput` for message composition
+- Use `MarkdownMessage` and message-stream components for displaying messages
+- Use `useBookmarkedFiles` to supply file suggestions for file mentions in the context of a document
+
+### Sequence: typical integration flow
+
+```mermaid
+sequenceDiagram
+    participant Sidebar as EditorSidebar
+    participant Provider as ChatContextProvider\n`chat-context.tsx`
+    participant ChatView as ChatViewContent\n`index.tsx`
+    participant Hooks as Hooks & GraphQL
+    participant User as User
+
+    Sidebar->>Provider: Render with children
+    Provider->>ChatView: Provide ChatContextValue
+    ChatView->>Hooks: useBookmarkedFiles / useInfiniteConversations / useInfiniteMessages / useChat
+    Hooks->>Hooks: Apollo queries & mutations
+    User->>ChatView: Interact via ContextAwareInput, conversation list, dialogs
+    ChatView->>Provider: Update contextData via registered handlers
+```
+
+Other integration points:
+
+- Conversation directory components call GraphQL mutations using conversation mutation documents and update Apollo cache
+- Message-stream components call `useInfiniteMessages` and parse renderable content
+- ToC/description directory components integrate with editor commands and `useMutation` for description updates
+
+## Troubleshooting & Notes
+
+- Many details about `ChatContextData`, `ChatContextValue`, and the exact shape of `uiMessages` are not visible in the provided context. Consumers should inspect `chat-context.tsx` and `index.tsx` directly for exact types.
+- GraphQL operation details for chat view and conversation mutations are not included beyond their existence as query/mutation documents. Type signatures and field lists are not available here.
+- Message-stream and conversation directories are referenced by description only; this documentation does not include file-level APIs for those directories.
+- For any behavior not described above, treat it as "Context missing for this section" until you review the underlying source files.

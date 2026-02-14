@@ -1,0 +1,310 @@
+---
+title: "AI Module Overview"
+description: "Overview of the gilfoyle AI module: controllers, orchestration services, agent factory, and the AiModule wiring for text generation, embeddings, retrieval, and conversation persistence."
+---
+
+## Purpose & Scope
+
+The `apps/gilfoyle/src/modules/ai` directory implements the AI surface for the gilfoyle application. It groups the HTTP controller, orchestration services, an `AiAgentFactory`, and the `AiModule` that wires SDK clients, repositories, and providers.
+
+This page describes the architectural boundaries, responsibilities, and relationships between `AiController`, `AiService`, `AiAgentFactory`, the `BaseAgentService` abstraction, and `AiModule`. It focuses on conversational AI, embedding and vector search, agent composition, and dependency-injection-based provider composition.
+
+Out of scope: internal implementation details of external SDKs, tools, memory stores, and repositories that the AI module references but does not define in the provided context.
+
+## Quick Facts
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Module root | `apps/gilfoyle/src/modules/ai` | unnamed (Directory) |
+| Primary NestJS module | `AiModule` in `ai.module.ts` | unnamed (File) |
+| HTTP controller | `AiController` in `ai.controller.ts` | unnamed (File) |
+| Core orchestration service | `AiService` in `ai.service.ts` | unnamed (File) |
+| Agent factory | `AiAgentFactory` in `ai-agent-factory.ts` | unnamed (File) |
+| Base agent orchestration | `BaseAgentService` in its own directory | unnamed (Directory) |
+| Agent discriminator | `AgentType` enum in dedicated directory | unnamed (Directory) |
+| Prompt telemetry utilities | Prompt telemetry directory | unnamed (Directory) |
+| Embedding/vector orchestration | Embedding service directory | unnamed (Directory) |
+| AI provider/observability services | Vercel/observability/model/prompt services directory | unnamed (Directory) |
+| DTO definitions | AI DTO directory | unnamed (Directory) |
+| Architectural layers | Presentation (controller/DTOs), application/service, infrastructure/observability, DI/module | Context summary entries |
+| Key patterns | Controller/DTO, Service/Facade, Factory/Builder, Repository, Dependency Injection, Strategy/Adapter, Template Method, Guard-based authorization | Context summary entries |
+
+## Purpose & Scope (Architectural Boundaries)
+
+The AI module spans multiple layers of the gilfoyle application:
+
+- Presentation layer via `AiController` and DTOs.
+- Application/service layer via `AiService`, `AiAgentFactory`, `BaseAgentService`, and related AI services.
+- Infrastructure and observability via provider adapters, repositories, vector/embedding orchestration, and prompt telemetry.
+
+The module focuses on:
+
+- Conversational AI flows and message persistence.
+- Embedding generation and vector retrieval for retrieval-augmented workflows.
+- Agent composition and runtime lifecycle management.
+- Dependency injection and provider composition for pluggable LLM, embedding, and vector backends.
+
+```mermaid
+flowchart LR
+  appRoot[apps/gilfoyle/src/modules]
+  aiModuleDir[ai/ (AI module directory)]
+  controllers[Controllers]
+  services[Services & Factories]
+  infra[Providers, Repositories, SDKs]
+  telemetry[Prompt Telemetry]
+
+  appRoot --> aiModuleDir
+  aiModuleDir --> controllers
+  aiModuleDir --> services
+  aiModuleDir --> infra
+  aiModuleDir --> telemetry
+```
+
+## Component Overview
+
+### Main Components and Responsibilities
+
+| Component | Role | Source |
+| --- | --- | --- |
+| `AiController` | HTTP controller that exposes and secures AI-related endpoints, maps inputs to DTOs, runs auth guards, and delegates to `AiService`. | `apps/gilfoyle/src/modules/ai/ai.controller.ts` |
+| `AiService` | NestJS service that orchestrates conversational AI flows, coordinates embeddings, vector retrieval, LLM calls, and conversation persistence. | `apps/gilfoyle/src/modules/ai/ai.service.ts` |
+| `AiAgentFactory` | Factory service that assembles fully configured AI agent instances from model clients, tools, memory, vector stores, and prompts. | `apps/gilfoyle/src/modules/ai/ai-agent-factory.ts` |
+| `BaseAgentService` | Abstract service that centralizes agent lifecycle orchestration, preprocessing/postprocessing, tool and memory interactions, events, and run persistence. | BaseAgentService directory |
+| `AgentType` | Enum that categorizes agent kinds and acts as a discriminator for agent creation, routing, and configuration. | AgentType directory |
+| `AiModule` | NestJS module that wires AI controllers, services, repositories/providers, and external SDK clients, and exports AI functionality. | `apps/gilfoyle/src/modules/ai/ai.module.ts` |
+| Vercel/model/prompt/observability services | Services that adapt provider calls, manage model records, assemble prompts, and map telemetry. | AI services directory |
+| Embedding/vector service | Service that converts text/doc DTOs to embeddings and manages vector-store operations. | Embedding/vector directory |
+| Prompt telemetry utilities | Stable prompt identifiers and Langfuse-compatible telemetry adapter. | Prompt telemetry directory |
+| AI DTOs | DTOs for AI request payloads with validation/transformation. | AI DTO directory |
+
+### Class Relationships
+
+```mermaid
+classDiagram
+  class AiController {
+    <<Controller>>
+  }
+
+  class AiService {
+    <<Service>>
+  }
+
+  class AiAgentFactory {
+    <<Factory>>
+  }
+
+  class BaseAgentService {
+    <<Abstract Service>>
+  }
+
+  class AgentType {
+    <<Enum>>
+  }
+
+  AiController --> AiService : uses
+  AiService --> AiAgentFactory : uses
+  AiService --> BaseAgentService : coordinates with
+  AiAgentFactory --> AgentType : selects agent by
+```
+
+## Data & Control Flow (Conversation request)
+
+### Sequence: Conversational Call
+
+`AiController` receives HTTP requests, applies guards, and delegates to `AiService`. `AiService` orchestrates embeddings, retrieval, LLM calls, and persistence, potentially using `AiAgentFactory` and base/agent services.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant AiController
+  participant AiService
+  participant AiAgentFactory
+  participant Providers as Embedding/LLM/Repo
+
+  Client->>AiController: HTTP AI request (DTO)
+  AiController->>AiService: call with validated DTO and user context
+  AiService->>Providers: embeddings, vector retrieval
+  AiService->>AiAgentFactory: request configured agent (optional per flow)
+  AiAgentFactory-->>AiService: configured agent instance
+  AiService->>Providers: LLM invocation, persistence calls
+  AiService-->>AiController: AI response DTO
+  AiController-->>Client: HTTP response
+```
+
+### Control Flow and Provider Selection via `AiModule`
+
+`AiModule` wires controllers, services, and providers. Services use injected providers for embeddings, LLMs, vector stores, and repositories.
+
+```mermaid
+flowchart TD
+  httpReq[HTTP AI Request]
+  aiControllerNode[AiController]
+  aiServiceNode[AiService]
+  aiModuleNode[AiModule]
+  providersNode[LLM/Embedding/Vector/Repo Providers]
+
+  httpReq --> aiControllerNode
+  aiControllerNode --> aiServiceNode
+  aiModuleNode --> aiControllerNode
+  aiModuleNode --> aiServiceNode
+  aiModuleNode --> providersNode
+  aiServiceNode --> providersNode
+```
+
+## Agent Composition & Runtime
+
+The AI module separates agent composition and runtime orchestration:
+
+- `AiAgentFactory` constructs ready-to-run agents from configuration and context.
+- `BaseAgentService` coordinates agent lifecycles and interactions with tools, memory, and persistence.
+- `AgentType` acts as an enum discriminator that callers pass into factories and services.
+
+`AiAgentFactory` responsibilities:
+
+- Accept agent configuration plus contextual inputs such as user, org, or request context.
+- Resolve model clients, tool sets, memory/vector stores, embeddings, and prompts.
+- Compose these into chains/agents and return a final agent object.
+
+`BaseAgentService` responsibilities:
+
+- Accept agent configs and requests.
+- Run preprocessing and postprocessing steps.
+- Invoke model clients and manage tool and memory interactions.
+- Emit events and persist run state via repositories.
+
+```mermaid
+classDiagram
+  class AiAgentFactory {
+    +createAgent(config, context)
+  }
+
+  class BaseAgentService {
+    +runAgent(request)
+    +preprocess()
+    +postprocess()
+  }
+
+  class AgentType {
+    <<Enum>>
+  }
+
+  AiAgentFactory --> AgentType : uses for selection
+  BaseAgentService --> AiAgentFactory : requests agents
+```
+
+## Dependency Injection & Provider Composition
+
+`AiModule` wires AI-related controllers, services, repositories/providers, and external SDK clients.
+
+`AiModule` responsibilities:
+
+- Declare and register `AiController`, `AiService`, `AiAgentFactory`, and other AI services as providers.
+- Integrate TypeORM and other infrastructure modules where required.
+- Compose external SDK clients, such as OpenAI-style or vector DB clients, into NestJS providers.
+- Export AI services so other application modules can inject them.
+
+The broader modules directory groups feature modules (including the AI module) to act as application-level glue between controllers and domain/infrastructure services.
+
+```mermaid
+flowchart LR
+  aiModule[AiModule]
+  aiController[AiController]
+  aiService[AiService]
+  aiAgentFactory[AiAgentFactory]
+  infraProviders[SDK Clients / Repositories]
+
+  aiModule --> aiController
+  aiModule --> aiService
+  aiModule --> aiAgentFactory
+  aiModule --> infraProviders
+  aiService --> infraProviders
+  aiAgentFactory --> infraProviders
+```
+
+## Persistence, Retrieval & DTO Conversion
+
+`AiService` and the embedding/vector service coordinate persistence and retrieval:
+
+- `AiService` persists and retrieves conversation state via repository-layer dependencies.
+- The embedding/vector service converts text and document DTOs into embeddings, manages chunking and metadata, and orchestrates upsert and query operations against a vector store.
+
+The AI DTO directory:
+
+- Defines DTOs for incoming AI requests.
+- Normalizes and validates payloads before controllers pass them to services.
+
+```mermaid
+flowchart TD
+  req[Incoming AI Request]
+  dtoLayer[AI DTOs]
+  aiController[AiController]
+  aiService[AiService]
+  embedService[Embedding/Vector Service]
+  repoLayer[Conversation/Vector Repositories]
+
+  req --> dtoLayer --> aiController
+  aiController --> aiService
+  aiService --> embedService
+  aiService --> repoLayer
+  embedService --> repoLayer
+```
+
+## Prompt Telemetry
+
+The prompt telemetry directory centralizes observability for prompts and messages:
+
+- Provides stable prompt identifiers via DTO/enum patterns.
+- Implements an adapter that normalizes internal prompt/message models into Langfuse-compatible payloads.
+- Enriches telemetry with environment and configuration metadata.
+- Acts as a cross-cutting infrastructure component that AI services and agents call.
+
+```mermaid
+flowchart LR
+  aiService[AiService]
+  baseAgent[BaseAgentService]
+  telemetryDir[Prompt Telemetry Utilities]
+  langfuse[Langfuse Client]
+
+  aiService --> telemetryDir
+  baseAgent --> telemetryDir
+  telemetryDir --> langfuse
+```
+
+## Security & Authorization (brief)
+
+`AiController` uses Guard-based authorization:
+
+- Uses authentication and authorization guards such as `JwtAuthGuard` and user decorators (per context summary).
+- Secures AI-related HTTP endpoints at the presentation layer.
+
+`AiService` executes under the authenticated context provided by `AiController`.
+
+## Where This Module Integrates
+
+The AI module integrates across presentation, application, and infrastructure layers:
+
+- `AiController` exposes HTTP endpoints and validates requests.
+- `AiService` orchestrates AI workflows and delegates to `AiAgentFactory`, embedding/vector services, provider adapters, and repositories.
+- `AiModule` wires controllers, services, repositories, and external SDK clients.
+
+Change impact:
+
+- Changes to `AiController` affect the HTTP surface and DTO mapping.
+- Changes to `AiService` affect orchestration logic and how providers and repositories interact.
+- Changes to `AiModule` affect DI wiring, provider selection, and which services are available to the rest of the app.
+
+```mermaid
+flowchart LR
+  client[Client]
+  aiController[AiController]
+  aiService[AiService]
+  aiModule[AiModule]
+  providers[AI Providers / Repositories]
+
+  client --> aiController
+  aiController --> aiService
+  aiModule --> aiController
+  aiModule --> aiService
+  aiModule --> providers
+  aiService --> providers
+```

@@ -1,0 +1,219 @@
+---
+title: "Agent Framework & Base Types"
+description: "Overview of the abstract BaseAgentService and related AI agent orchestration services in the gilfoyle application, focusing on responsibilities, integration points, DTO/validation, and extension hooks."
+---
+
+## Purpose & Scope
+
+The `apps/gilfoyle/src/modules/ai/agents/base-agent.service.ts` file defines an abstract `BaseAgentService` that centralizes AI agent lifecycle orchestration in the gilfoyle application. It accepts agent configs and requests, validates and shapes them through DTOs, coordinates preprocessing and postprocessing, invokes LLM/model clients, manages tool and memory interactions, emits events, and persists run state.
+
+This page describes the responsibilities of `BaseAgentService`, how it fits into the application/service orchestration layer, and how concrete agent services and presentation layers interact with it. It also summarizes the surrounding directories that implement the AI surface, DTOs, and concrete agent services (chat, compose, outline, autocomplete, draft, Mastra-based agents).
+
+Out of scope: low-level LLM/model client implementations, repository internals, and detailed controller or resolver logic, which the context does not describe at code level.
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| Core abstract base | `BaseAgentService` in `apps/gilfoyle/src/modules/ai/agents/base-agent.service.ts` |
+| Primary responsibility | Centralize agent lifecycle orchestration (configs, requests, preprocessing, LLM/model calls, tools, memory, postprocessing, events, persistence) |
+| Architectural layer | Application/service orchestration layer |
+| Input contract | DTOs validated via `class-validator` and `class-transformer` |
+| HTTP exposure | HTTP handlers/endpoints for agent operations in the `BaseAgentService` directory |
+| Key collaborators | LLM/AI service clients, tools registry/strategy, memory and run repositories, event emitter/telemetry, logger, Node HTTP utilities |
+| Related AI surface | AI controllers, `AiService`, `AiAgentFactory`, and `AiModule` in the AI surface directory |
+| Concrete agent services | Mastra-based agents, autocomplete agent, outline agent, compose agent, chat agent, draft agent |
+| Dominant patterns | Template Method, Strategy/Plugin, Observer/Event, Repository, DTO/validation, Dependency Injection |
+
+## Architecture Overview
+
+The architecture centers `BaseAgentService` in the application/service layer and wires it to presentation and infrastructure components.
+
+Key elements:
+
+- `BaseAgentService` orchestrates agent configs, validated requests, preprocessing, model calls, tools, memory, events, and persistence.
+- The AI surface directory exposes controllers and HTTP endpoints, and wires `AiService`, `AiAgentFactory`, and `AiModule` so other parts of the app can invoke agents.
+- Mastra-based agent services, draft, compose, chat, autocomplete, and outline services act as concrete orchestrators that adapt `BaseAgentService`-style orchestration to specific workflows.
+- DTOs and validation define strict input and output contracts between controllers/resolvers and services.
+
+### Flow of control and data
+
+```mermaid
+flowchart TD
+  httpSurface[AI surface (controllers, AiService, AiAgentFactory, AiModule)] --> baseAgent[BaseAgentService]
+  baseAgent --> dtoValidation[DTO validation (class-validator/class-transformer)]
+  baseAgent --> preprocess[Preprocessing hooks]
+  baseAgent --> llmClients[LLM/AI service clients]
+  baseAgent --> toolsRegistry[Tools registry/strategy]
+  baseAgent --> memoryRepos[Memory & run repositories]
+  baseAgent --> postprocess[Postprocessing hooks]
+  baseAgent --> eventsTelemetry[Event emitters & telemetry]
+  baseAgent --> httpResponse[HTTP handlers / agent responses]
+```
+
+Roles:
+
+- The AI surface directory spans presentation and application/infrastructure layers, exposing HTTP endpoints and composing agents via `AiAgentFactory` and `AiModule`.
+- `BaseAgentService` sits below controllers and above LLM/tool/memory infrastructure.
+- Infrastructure collaborators (LLM clients, repositories, telemetry) integrate through dependency injection.
+
+## Runtime Flow (Interaction Sequence)
+
+The runtime sequence for a single agent request flows through validation, orchestration, external calls, and persistence.
+
+Key steps:
+
+- A controller or resolver in the AI surface receives an HTTP or GraphQL request and maps it to a DTO.
+- DTOs pass through `class-validator` and `class-transformer` to enforce input contracts.
+- `BaseAgentService` entry points (`run`/`handle`) route data through Template Method style hooks for preprocessing and postprocessing.
+- LLM/model clients, tools, and memory repositories handle core AI and state operations.
+- The service persists run state and emits events/telemetry.
+
+```mermaid
+sequenceDiagram
+  participant HttpHandler as HTTP/GraphQL handler
+  participant DtoLayer as DTO validation
+  participant BaseAgent as BaseAgentService
+  participant LLM as LLM/AI client
+  participant Tools as Tools registry/strategy
+  participant Memory as Memory & run repositories
+  participant Events as Event emitter/telemetry
+
+  HttpHandler->>DtoLayer: Validate incoming agent DTO
+  DtoLayer->>BaseAgent: Validated agent request
+  BaseAgent->>BaseAgent: Preprocessing hooks
+  BaseAgent->>LLM: Invoke model (sync or streaming)
+  BaseAgent->>Tools: Invoke tools / strategies
+  BaseAgent->>Memory: Load/update memory and run state
+  BaseAgent->>BaseAgent: Postprocessing hooks
+  BaseAgent->>Memory: Persist final run state
+  BaseAgent->>Events: Emit events/telemetry
+  BaseAgent-->>HttpHandler: Structured response / stream
+```
+
+Concrete services such as the outline, compose, chat, draft, autocomplete, and Mastra-based agent services follow this orchestration shape while applying workflow-specific prompt assembly, tool selection, and postprocessing.
+
+## Type & Class Relationships
+
+`BaseAgentService` defines the abstract orchestration surface. Concrete services extend or mirror this pattern to implement specific agent behaviors.
+
+Relevant types and services:
+
+- `BaseAgentService` (abstract class) in `apps/gilfoyle/src/modules/ai/agents/base-agent.service.ts`
+- Mastra-based agent services in the Mastra agent directory
+- `AutocompleteAgentService` in the autocomplete agent directory
+- `ChatAgentService` and `ChatAgentPayload` in the chat-agent directory
+- Outline agent DTOs and `OutlineAgentService` in the outline agent directory
+- Compose agent DTOs/context and `ComposeAgentService` in the compose agent directory
+- `DraftAgentService` and `DraftAgentPayload` in the draft agent directory
+
+```mermaid
+classDiagram
+  class BaseAgentService {
+    <<abstract>>
+    +run(...) 
+    +handle(...)
+    #preprocess(...)
+    #postprocess(...)
+    #invokeTools(...)
+    #handleMemory(...)
+  }
+
+  class MastraAgentServices {
+    +orchestrate Mastra workflows
+  }
+
+  class AutocompleteAgentService {
+    +build prompts
+    +invoke LLM
+    +stream/return completions
+  }
+
+  class ChatAgentService {
+    +handle ChatAgentPayload
+    +route tools and models
+    +update memory & telemetry
+  }
+
+  BaseAgentService <|.. MastraAgentServices
+  BaseAgentService <|.. AutocompleteAgentService
+  BaseAgentService <|.. ChatAgentService
+```
+
+Notes:
+
+- The context states that the Mastra-based agents, autocomplete, compose, chat, outline, and draft agent services act as orchestrators with Template Method and Strategy patterns; it does not provide exact inheritance signatures. The diagram reflects conceptual relationships only.
+
+## Extensibility & Hook Points
+
+`BaseAgentService` applies a Template Method style design with overridable hooks and pluggable strategies.
+
+Features from the context:
+
+- Public `run`/`handle` entry points route data through protected hooks and helpers.
+- Preprocessing and postprocessing hooks allow subclasses to adjust prompt construction, message shaping, and result normalization.
+- Tool and memory interactions flow through helper methods that integrate with a tools registry/strategy and memory/run repositories.
+- Event emission and persistence run through repository and event/telemetry abstractions wired via dependency injection.
+
+### Common hooks and extension points
+
+| Hook | Purpose | Typical override |
+| --- | --- | --- |
+| Preprocessing hooks | Adjust requests before model invocation (prompt/message composition, context assembly) | Concrete agents (chat, compose, draft, outline, autocomplete, Mastra-based services) tailor prompts and context to their workflows |
+| Postprocessing hooks | Normalize and validate model outputs, map to DTOs or agent actions | Services parse LLM responses into typed DTOs, structured outlines, chat flows, completions, or draft content |
+| Tool invocation helpers | Coordinate tool execution via Strategy/Plugin or registry patterns | Services select and execute tools, retrievers, or external actions appropriate to the agent (e.g., retrieval, document QA, enrichment) |
+| Memory handling helpers | Load, enrich, and update memory and run state via repositories | Services manage conversation history, draft state, outline records, and other stored AgentRun data |
+| Event/telemetry integration | Emit events and metrics related to agent runs | Services configure side effects, notifications, and telemetry for agent interactions |
+
+The context states that subclassing and composition rely on dependency injection to configure collaborators such as LLM clients, tools, repositories, and event emitters.
+
+## Validation & DTOs
+
+DTOs and validation form the input and output contracts for agent operations.
+
+Key aspects:
+
+- `BaseAgentService` enforces DTO validation via `class-validator` and `class-transformer`.
+- The AI surface directory uses controllers and DTOs as part of an MVC-style pattern.
+- The outline, compose, chat, draft, autocomplete, and description-generation modules each define DTOs for input and result shaping.
+- GraphQL resolvers use DTOs and validation pipes to enforce contracts and authorization.
+
+### Agent input DTO directories and responsibilities
+
+| DTO Directory | Purpose | Notes |
+| --- | --- | --- |
+| Outline agent DTOs directory | Defines `ContextMessage` and `OutlineAgentPayload` DTOs for structured outline generation | Uses `class-transformer` and `class-validator` for validation; DTOs define the API contract between controllers/clients and `OutlineAgentService` |
+| Chat-agent directory | Defines `ChatAgentPayload` and related `MessageMeta` metadata | Validated input DTO establishes the chat-agent surface; ties to `ChatAgentService` orchestration and telemetry |
+| Compose agent directory | Contains typed DTOs and context objects that shape compose flows | DTOs define validated requests and runtime state passed to `ComposeAgentService` |
+| Draft agent directory | Defines `DraftAgentPayload` for draft generation requests | DTO validates incoming draft-agent requests and shapes run/persistence of AgentRun/draft records |
+| Autocomplete agent directory | Contains GraphQL DTOs for autocomplete inputs and outputs | DTOs back a NestJS GraphQL resolver that exposes autocomplete endpoints |
+| Agent description GraphQL directory | Defines DTOs for input, generation result, and scoring result shapes | DTOs include validation and serialization rules and support resolver-level validation and authorization |
+
+## Operational Concerns & Observability
+
+`BaseAgentService` and related services coordinate persistence, events, and dependency injection for AI agent runs.
+
+Key operational responsibilities:
+
+- Run-state persistence through memory and run repositories, following a Repository pattern.
+- Event emission and telemetry through Observer/Event patterns and event emitters.
+- DI-based wiring of LLM/AI clients, tools registries/strategies, repositories, and loggers via modules such as `AiModule` and Mastra integration modules.
+- Conversation and session persistence through repositories for chat, compose, and draft flows.
+
+### Persistence and events in the lifecycle
+
+```mermaid
+flowchart TD
+  httpLayer[AI surface (controllers/resolvers)] --> baseAgent[BaseAgentService]
+  baseAgent --> runRepo[Run & memory repositories]
+  baseAgent --> llmInfra[LLM/AI clients & tools]
+  baseAgent --> eventInfra[Event emitter & telemetry]
+  runRepo --> baseAgent
+  llmInfra --> baseAgent
+  eventInfra --> observability[Logs / metrics / side effects]
+```
+
+Summary:
+
+- The AI surface directory delegates orchestration to `BaseAgentService` and concrete services, while modules configure DI for SDK clients, repositories, and providers.
+- `BaseAgentService` integrates repository and event/telemetry collaborators, ensuring that every agent run persists relevant state and emits observable signals aligned with the surrounding NestJS infrastructure.

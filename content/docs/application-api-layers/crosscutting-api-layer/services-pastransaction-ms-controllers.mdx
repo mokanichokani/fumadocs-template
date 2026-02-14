@@ -1,0 +1,206 @@
+---
+title: "PASTransaction_MS – API Controllers"
+description: "This page documents the ASP.NET Core Web API controllers in the PASTransaction_MS service, outlining their role as thin presentation-layer orchestrators that expose HTTP endpoints for receipts, payouts, endorsements, cache inspection, accounting, cash deposits, stamp duty, bank guarantees, credit lines, policies, and common operations. It explains how these controllers model-bind DTOs, delegate to injected services, and map GenericAPIResponse<T> results to HTTP responses, providing a structured understanding of the API surface and its integration points. The page is important for understanding controller responsibilities, endpoint organization, and the architectural boundaries between the API layer and business services."
+---
+
+## Purpose & Scope
+The Controllers directory in the PASTransaction_MS service represents the presentation layer of an ASP.NET Core Web API that exposes HTTP endpoints for a broad set of transaction concerns, including receipts, payouts, endorsements, cache inspection, accounting, cash deposits, stamp duty, bank guarantees, credit lines, policies, and shared operations. The controllers are explicitly described as thin orchestration layers that model-bind request DTOs, delegate the actual business logic to injected service abstractions, and then map `GenericAPIResponse<T>` results into HTTP responses such as `Ok`, `BadRequest`, or custom status codes. This thin-controller approach emphasizes separation of concerns: the controllers handle HTTP semantics and coordination, while the service layer owns domain logic and persistence interactions.
+
+The role of these controllers is crucial within the larger PASTransaction_MS system because they define the externally visible API surface and the boundary where HTTP requests are translated into application-level actions. They form the entry points that callers interact with and enforce consistent patterns such as asynchronous execution (`async/await`), DTO-based request and response modeling, and explicit response mapping. Several controllers also serialize service results into JSON streams, which indicates a deliberate response-shaping or streaming strategy for certain endpoints. The directory therefore provides a unified, maintainable mechanism for exposing transaction-related operations over HTTP.
+
+This documentation covers the HTTP endpoints exposed by the controllers, the orchestration patterns they follow, and their integration points with service abstractions. It describes each controller’s primary responsibility area (for example, receipts or bank guarantees), the set of action types it supports (such as save, update, list, block, or close operations), and the common patterns they share, including dependency injection and `GenericAPIResponse<T>` mapping. Where endpoints perform JSON streaming to a `MemoryStream`, the documentation highlights that pattern at a conceptual level.
+
+The scope explicitly excludes detailed service-layer behavior, database interactions, or domain rules, because those concerns are implemented in downstream services like `IReceiptService`, `IBankGuaranteeService`, or `IPolicyService`. The controllers are documented only as far as they interface with these services. If a method’s full signature or internal logic is not available in the provided context, the documentation states that detailed context is not available rather than inferring or inventing additional behavior.
+
+Architecturally, the controllers sit within the MVC Web API surface of PASTransaction_MS and are wired via the startup/composition root. The startup directory is responsible for creating the WebApplication, configuring middleware, enabling Swagger/OpenAPI, and registering controllers and services through dependency injection. This means the controllers are invoked through the configured ASP.NET Core pipeline, and their dependencies are provided by the DI container configured at application startup.
+
+## Quick Facts
+The following table summarizes the Controllers directory and each controller file. It captures the primary concern, architectural role, and key patterns (such as DI and response mapping) that recur across the API surface.
+
+| Name | Type | Primary Concern/Endpoints | Architectural Role | Key Patterns | Notes |
+|---|---|---|---|---|---|
+| Controllers (directory) | ASP.NET Core Web API controller layer | Receipts, payouts, endorsements, cache inspection, accounting, cash deposits, stamp duty, bank guarantees, credit lines, policies, common operations | Presentation/API layer of PASTransaction_MS | MVC controller pattern, DI, DTO model binding, async/await, `GenericAPIResponse<T>` mapping, JSON streaming | Orchestrates HTTP requests and delegates business logic to services |
+| `ReceiptController` | Controller (`ControllerBase`) | Receipt creation, updates, rollback, querying, status updates, document acknowledgements, limits, unblocking | Thin HTTP facade over `IReceiptService` | Constructor injection, async/await, response status mapping, JSON stream serialization | Multiple POST endpoints; uses `GenericAPIResponse<T>` for status mapping |
+| `BankGuaranteeController` | Controller (`ControllerBase`) | Bank guarantee save/update/list/close/block/unblock and info retrieval | Thin HTTP facade over `IBankGuaranteeService` | DI, async, JSON streaming, status mapping | Uses route constants (`ApiRoutes`) and DTOs |
+| `CashDepositController` | Controller (`ControllerBase`) | Cash deposit block/unblock, save/update/close, list and info retrieval | Thin HTTP facade over `ICashDepositService` | DI, async, JSON stream serialization | Emphasizes response mapping and DTO validation |
+| `CreditLineController` | Controller (`ControllerBase`) | Credit line create/update/close, list, block/unblock amounts and limits, details | Thin HTTP facade over `ICreditLineService` | DI, async, response mapping, JSON streaming | Multiple POST endpoints with DTO inputs |
+| `PasTransactionCacheController` | Controller (`ControllerBase`) | Cache inspection, key list/search, value size, invalidate/clear entries | Thin HTTP facade over `IMemoryCacheService` | DI, async, `GenericAPIResponse<T>` mapping | Uses cache-specific DTOs like `CacheKeyInfo` |
+| `PolicyController` | Controller (`ControllerBase`) | Policy info, modal point history, rollback proposal, convert proposal | Thin HTTP facade over `IPolicyService` | DI, async, response mapping, JSON streaming | Several POST endpoints for policy operations |
+| `StampDutyController` | Controller (`ControllerBase`) | Save/update/delete/retrieve stamp duty statements | Thin HTTP facade over `IStampDutyService` | DI, async, response mapping, message wrapper usage | Uses `IMessageWrapper` for localized responses |
+| `PayoutController` | Controller (`ControllerBase`) | Payout initiation, validation, receipt impact handling | Thin HTTP facade over `IPayoutService` | DI, async, JSON serialization in some endpoints | Handles payout-related operations |
+| `PASTransactionCommonController` | Controller (`ControllerBase`) | Common operations like bulk copy and message list update | Thin HTTP facade over `IPASTransactionCommonService` | DI, async, response status mapping | Focuses on shared/common operations |
+| `EndorsementController` | Controller (`ControllerBase`) | Execute endorsement operation | Thin HTTP facade over `IEndorsementService` | DI, async, JSON stream serialization | Accepts `BuySellTransactionAdapter` (unused) |
+| `ReceiptValidationController` | Controller (`ControllerBase`) | Validate receipt for additional amount | Thin HTTP facade over `IReceiptValidationService` | DI, async, status mapping | Single POST endpoint |
+| `AccountingController` | Controller (`ControllerBase`) | Accounting operations (details not provided) | Thin HTTP facade over `IAccountingService` | DI, DTO pattern, controller/service separation | Detailed endpoint list not available |
+
+## Architecture/Structure
+The Controllers directory is organized as a collection of ASP.NET Core MVC controllers, each dedicated to a specific transaction domain area. This modular structure means that concerns like receipts or bank guarantees are encapsulated within their own controller classes, while shared operations are consolidated into `PASTransactionCommonController`. The directory acts as the public API surface, and each controller adheres to an orchestration pattern: accept HTTP requests, model-bind DTOs, forward them to services, and then return mapped responses.
+
+Within the broader application architecture, the Controllers directory sits above the service layer and below the hosting/middleware pipeline configured by the startup/composition root. The startup directory is responsible for registering controllers, configuring the DI container with service implementations, and enabling middleware such as Swagger/OpenAPI. This design enforces a clean boundary between HTTP handling and business logic, which is a hallmark of ASP.NET Core Web API applications.
+
+Request flow begins when ASP.NET Core routes an HTTP request to a controller action based on route constants (`ApiRoutes`) and HTTP attributes (`HttpPost`). Model binding converts request payloads into strongly typed DTOs, which the controller then passes to service interfaces such as `IReceiptService` or `ICreditLineService`. The controllers are asynchronous, and they typically propagate `CancellationToken` where provided. Service results are returned as `GenericAPIResponse<T>`, and controllers map these to HTTP responses through `IActionResult` types.
+
+Some controllers use JSON streaming, where a service response is serialized into a `MemoryStream` via JSON serializers (`System.Text.Json` or `Newtonsoft.Json`). This indicates that certain endpoints are optimized for streaming or raw JSON output rather than default object serialization. The presence of both `System.Text.Json` and `Newtonsoft.Json` across controllers implies variation in serialization practices but still within the controller’s orchestration responsibilities.
+
+### Structural Overview Diagram
+```mermaid
+classDiagram
+class ControllersDirectory {
+  <<directory>>
+  +ASP.NET Core Web API Controllers
+}
+class ReceiptController
+class BankGuaranteeController
+class CashDepositController
+class CreditLineController
+class PasTransactionCacheController
+class PolicyController
+class StampDutyController
+class PayoutController
+class PASTransactionCommonController
+class EndorsementController
+class ReceiptValidationController
+class AccountingController
+class StartupCompositionRoot {
+  <<directory>>
+  +Program/WebApplication
+  +ServiceCollection Extensions
+}
+
+ControllersDirectory --> ReceiptController : contains
+ControllersDirectory --> BankGuaranteeController : contains
+ControllersDirectory --> CashDepositController : contains
+ControllersDirectory --> CreditLineController : contains
+ControllersDirectory --> PasTransactionCacheController : contains
+ControllersDirectory --> PolicyController : contains
+ControllersDirectory --> StampDutyController : contains
+ControllersDirectory --> PayoutController : contains
+ControllersDirectory --> PASTransactionCommonController : contains
+ControllersDirectory --> EndorsementController : contains
+ControllersDirectory --> ReceiptValidationController : contains
+ControllersDirectory --> AccountingController : contains
+StartupCompositionRoot ..> ControllersDirectory : configures
+note for ControllersDirectory "Presentation/API layer of PASTransaction_MS"
+note for StartupCompositionRoot "DI registration, middleware, hosting"
+```
+
+## Key Components
+The key components of this API layer are the individual controller classes, each of which focuses on a specific transaction domain. Despite different business concerns, the controllers share a consistent design: constructor injection of a service abstraction, `HttpPost` action methods that accept DTOs, asynchronous calls to the service, and mapping of `GenericAPIResponse<T>` status codes to `IActionResult` responses. This pattern ensures that controllers remain thin and maintainable.
+
+Each controller acts as a façade that translates HTTP requests into service calls. For example, `ReceiptController` handles multiple receipt-related operations such as create, update, and rollback, while `BankGuaranteeController` exposes operations for managing bank guarantees like save, update, block/unblock, and close. `PasTransactionCacheController` is specialized for cache inspection and invalidation, and `StampDutyController` manages CRUD operations for stamp duty statements using both `IStampDutyService` and `IMessageWrapper` for messaging.
+
+Controllers that serialize responses to JSON streams demonstrate a specific output pattern. In these cases, the controller takes the service result, serializes it to JSON, writes it to a `MemoryStream`, and returns it as the response payload. This approach is visible in controllers such as `ReceiptController`, `BankGuaranteeController`, `CashDepositController`, `CreditLineController`, `PolicyController`, `PayoutController`, and `EndorsementController` based on the context provided.
+
+### Controller Catalog
+| Controller/File | Endpoints/Concern | Responsibilities | Inputs/DTOs (if known) | Outputs/Responses (if known) | Patterns/Notes |
+|---|---|---|---|---|---|
+| `ReceiptController` | Receipt creation, update, rollback, querying, status update, limit/block/unblock | Orchestrates receipt workflow by delegating to `IReceiptService` | Various request DTOs (names not fully enumerated); uses `CancellationToken` | `IActionResult` mapped from `GenericAPIResponse<T>`; JSON stream for some endpoints | Uses `ApiRoutes`, model binding, async/await |
+| `BankGuaranteeController` | Save/update/list/get/close/block/unblock bank guarantees | Forwards requests to `IBankGuaranteeService` and maps response status | `SaveBankGuaranteeRequestDto`, `BankGuaranteeListRequest`, other DTOs | `GenericAPIResponse<T>` mapped to `Ok/BadRequest/StatusCode`; JSON stream for some responses | Uses `JsonConvert` and `MemoryStream` for streaming |
+| `CashDepositController` | Block/unblock, save/update, close, list, info for cash deposits | Delegates to `ICashDepositService` with DTOs | `BlockAmountRequestDto`, `SaveCashDepositRequestDto`, etc. | `GenericAPIResponse<T>` mapped to HTTP; JSON streaming for some endpoints | Thin orchestration; Swagger attributes present |
+| `CreditLineController` | Create/update/close, list, block/unblock amounts and limits | Delegates to `ICreditLineService` | Request DTOs for credit line operations | HTTP responses mapped from `GenericAPIResponse<T>` | Uses `JsonConvert` and `MemoryStream` in some actions |
+| `PasTransactionCacheController` | Cache inspection, key listing, invalidation, value size, raw value | Delegates to `IMemoryCacheService` and maps status codes | Cache requests; `CacheKeyInfo` | `IActionResult` responses based on `GenericAPIResponse<T>` | Focused on cache operations; uses `System.Text.Json` |
+| `PolicyController` | Get policy info, modal point history, rollback, convert proposal | Delegates to `IPolicyService` | `policyinforequest`, `policymodalpointhistoryrequestdto`, etc. | `GenericAPIResponse<T>` mapped; JSON stream for `GetAllPolicyInfo` | Thin orchestration; uses `System.Text.Json` |
+| `StampDutyController` | Save/update/delete/get stamp duty statement | Delegates to `IStampDutyService` and uses `IMessageWrapper` | `saveupdatestampdutyrequestdto`, `deletestampdutyrequestdto`, filters dictionary | `GenericAPIResponse<T>` mapped to `IActionResult` | Emphasizes messaging and response mapping |
+| `PayoutController` | Initiate payout, validate receipt, handle payout impact | Delegates to `IPayoutService` | Payout request DTOs | `GenericAPIResponse<T>` mapped to HTTP; JSON stream in `InitiatePayout` | Thin controller pattern |
+| `PASTransactionCommonController` | Common ops: update message list, bulk copy | Delegates to `IPASTransactionCommonService` | `commonbulkcopydto`, `messagelistdto` | `GenericAPIResponse<T>` mapped to HTTP | Shared operations for the service |
+| `EndorsementController` | Execute endorsement | Delegates to `IEndorsementService` | `ExecuteEndorsement` request DTO | JSON stream response with HTTP status mapping | Constructor also accepts `BuySellTransactionAdapter` |
+| `ReceiptValidationController` | Validate receipt for additional amount | Delegates to `IReceiptValidationService` | `ValidateReceiptForAdditionalAmountRequest` | `GenericAPIResponse<bool>` mapped to `IActionResult` | Single POST endpoint |
+| `AccountingController` | Accounting operations (details not specified) | Delegates to `IAccountingService` | DTOs (names not specified) | `IActionResult` responses | Detailed endpoint list not provided |
+
+### Code Examples and Availability
+Detailed code snippets are available by file path and range, but the snippet contents are not present in the provided context. As a result, explicit code blocks cannot be included without violating the strict data constraints. The controller-level behavior described above is derived directly from the contextual descriptions of each file and adheres to the documented patterns (DI, DTO model binding, async/await, and `GenericAPIResponse<T>` mapping).
+
+## Usage/Integration
+Clients interact with the PASTransaction_MS controllers exclusively over HTTP, and the controllers are designed to be called through POST endpoints defined via `ApiRoutes` constants. Each controller action binds incoming request payloads to a specific DTO type and optionally receives a `CancellationToken` to support request cancellation. The action then calls the relevant service method asynchronously and maps the resulting `GenericAPIResponse<T>` into an `IActionResult` response with status codes like `Ok`, `BadRequest`, or other custom status codes returned by the service.
+
+This usage pattern is consistent across the controllers. For example, receipt operations are orchestrated by `ReceiptController` with multiple POST endpoints, while bank guarantee operations are orchestrated by `BankGuaranteeController`. In both cases, the controller’s job is to validate input binding, call the service, and translate the response into HTTP semantics. Cache inspection endpoints are similarly structured but focused on GET-like semantics over POST endpoints, allowing listing and invalidation of cache entries through the API.
+
+Where JSON streaming is used, the controller explicitly serializes the service response into a JSON string (using either `System.Text.Json` or `Newtonsoft.Json`) and writes it to a `MemoryStream`. This stream is then returned as the HTTP response, preserving the JSON payload as a raw byte stream. The controllers that apply this pattern include `ReceiptController`, `BankGuaranteeController`, `CashDepositController`, `CreditLineController`, `PolicyController`, `PayoutController`, and `EndorsementController`. This design allows the API to return payloads in a streaming format rather than relying solely on ASP.NET Core’s default object serialization pipeline.
+
+### Typical Request/Response Flow
+```mermaid
+sequenceDiagram
+actor Client
+participant Controller as ASP.NET Core Controller
+participant Service as Injected Service
+participant Response as HTTP Response
+
+Client->>Controller: HTTP POST with DTO payload
+Controller->>Controller: Model bind DTO, validate input
+Controller->>Service: Call async service method
+Service-->>Controller: GenericAPIResponse<T>
+Controller->>Controller: Map statusCode to IActionResult
+Controller-->>Response: Ok/BadRequest/StatusCode with payload
+note over Controller,Service: Some actions serialize JSON to MemoryStream
+```
+
+### Usage Guidance
+- Always provide a request body that matches the expected DTO type for the specific endpoint, because the controllers depend on model binding to construct the request object.
+- Use POST semantics for all documented operations, even those that conceptually read data (for example, cache inspection or list retrieval). This is consistent with the controller implementations.
+- Handle `GenericAPIResponse<T>`-based responses by inspecting both HTTP status codes and the response payload, because the controller mappings depend on the `statusCode` returned by the service.
+- For endpoints that return JSON streams, client code should be prepared to handle raw JSON payloads as byte streams rather than structured objects, depending on the API consumption framework.
+
+## Dependencies/Relationships
+Controllers in PASTransaction_MS depend primarily on service abstractions injected via dependency injection. Each controller has a constructor that receives its corresponding service interface, such as `IReceiptService`, `IBankGuaranteeService`, `ICashDepositService`, or `IMemoryCacheService`. This ensures a strict separation between HTTP handling and business logic and makes the controller layer independent of service implementation details.
+
+The startup/composition root is responsible for wiring these dependencies into the DI container. It configures the ASP.NET Core `WebApplication`, registers controllers, configures JSON options, and adds application services, repositories, and DbContexts. As a result, the controllers can be instantiated by the runtime with all required dependencies resolved at startup, without manual instantiation or direct coupling to concrete implementations.
+
+Controllers also rely on shared infrastructure such as `GenericAPIResponse<T>` for response wrapping, `ApiRoutes` for route definitions, and JSON serializers (`System.Text.Json` or `Newtonsoft.Json`) for certain output formats. These shared dependencies ensure consistent routing and response semantics across the API surface and simplify client expectations regarding response shapes and status mapping.
+
+### Dependency Relationship Diagram
+```mermaid
+flowchart TD
+Startup["Startup/Composition Root\nProgram + ServiceCollection"] --> DI["Dependency Injection Container"]
+DI --> ReceiptController
+DI --> BankGuaranteeController
+DI --> CashDepositController
+DI --> CreditLineController
+DI --> PasTransactionCacheController
+DI --> PolicyController
+DI --> StampDutyController
+DI --> PayoutController
+DI --> PASTransactionCommonController
+DI --> EndorsementController
+DI --> ReceiptValidationController
+DI --> AccountingController
+ReceiptController --> IReceiptService
+BankGuaranteeController --> IBankGuaranteeService
+CashDepositController --> ICashDepositService
+CreditLineController --> ICreditLineService
+PasTransactionCacheController --> IMemoryCacheService
+PolicyController --> IPolicyService
+StampDutyController --> IStampDutyService
+PayoutController --> IPayoutService
+PASTransactionCommonController --> IPASTransactionCommonService
+EndorsementController --> IEndorsementService
+ReceiptValidationController --> IReceiptValidationService
+AccountingController --> IAccountingService
+note right of DI "Controllers resolve services via constructor injection"
+note bottom of ReceiptController "Maps GenericAPIResponse<T> to IActionResult"
+```
+
+## Error Handling/Edge Cases
+Controllers consistently map service outcomes encapsulated in `GenericAPIResponse<T>` into HTTP responses. The `statusCode` from the service response governs the `IActionResult` used by the controller, typically `Ok`, `BadRequest`, or a `StatusCode` result. This pattern allows services to dictate the HTTP status while the controller focuses on orchestration, ensuring a consistent response shape across different endpoints.
+
+Model binding errors and invalid inputs are managed implicitly by ASP.NET Core MVC’s model binding pipeline. Controllers accept strongly typed DTOs, so invalid payloads can result in model binding failures or invalid state. The context does not detail explicit validation logic beyond model binding, so detailed validation behaviors should be documented when direct code access is available. In the current evidence, controllers are described as validating inputs in general, but specifics are not provided.
+
+Service-layer failures are surfaced through `GenericAPIResponse<T>` status codes. Since the controllers do not implement complex error handling in the provided descriptions, they rely on the service layer to supply appropriate status codes and error payloads. This reinforces the pattern where the business layer owns error semantics, while the controller ensures HTTP responses reflect those semantics accurately.
+
+### Edge Case Considerations
+- Invalid DTO payloads may fail model binding, resulting in automatic 400 responses depending on MVC configuration.
+- Service responses with non-success `statusCode` values will be mapped to `BadRequest` or `StatusCode` responses, keeping controller logic thin.
+- JSON streaming endpoints must ensure serialization is successful; failures in serialization would surface as runtime exceptions or error responses, though explicit handling is not described in the provided context.
+
+## Related Components
+The Controllers directory is closely tied to the startup/composition root, which configures ASP.NET Core hosting and registers services. This relationship is foundational: without DI configuration, controller dependencies such as `IReceiptService` or `IPolicyService` cannot be resolved. The startup directory therefore enables the entire controller layer by wiring services, repositories, and middleware.
+
+While controllers define the API surface, the startup directory configures middleware, Swagger/OpenAPI documentation, JSON options, and security schemes. This means that the way controllers are exposed and documented to clients is largely influenced by startup configuration. The startup components also set up routing and endpoint mapping, ensuring controller actions are discoverable and callable at runtime.
+
+### Related Components Table
+| Component/Path | Type | Relationship to Controllers | Description | Notes |
+|---|---|---|---|---|
+| `Services/PASTransaction_MS/Controllers` | Directory | Primary subject | Contains ASP.NET Core Web API controllers for transaction operations | Presentation layer and API entry points |
+| Startup/Composition Root Directory | Directory | Enables controller activation and routing | Hosts `Program` and service collection extensions that configure DI, middleware, Swagger, and routing | Controls application bootstrap and dependency configuration |
+
+### Additional Notes
+Detailed configuration details for DI registrations, middleware ordering, or Swagger setup are not provided in the current context. Documentation for those concerns should be sourced from the startup directory when direct code access is available, but the relationship between controllers and the composition root is explicitly established by the context.

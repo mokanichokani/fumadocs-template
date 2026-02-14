@@ -1,0 +1,183 @@
+---
+title: "RAG Services & Pipelines"
+description: "Application-level NestJS RAG service for chunking, enrichment, embedding generation, and vector-store orchestration in the gilfoyle app."
+---
+
+## Purpose & Scope
+
+This directory implements an application-level NestJS service that converts text and document DTOs into vector embeddings for retrieval-augmented workflows in the gilfoyle application. It focuses on chunking and normalization, metadata enrichment, embedding provider invocation, vector record construction, and upsert/query operations against a vector store.
+
+The directory operates in the application/service layer. It orchestrates composition of chunking, enrichment, embedding, and persistence helpers rather than defining new low-level interfaces. The service prepares and manages vectors for RAG use and relies on pluggable embedding providers and vector DB backends.
+
+Out of scope are low-level database drivers, direct embedding provider SDK logic, and HTTP controller concerns. Those concerns live in the AI module controllers, the `VectorEmbedRepository`, and the TypeORM entities.
+
+## Quick Facts
+
+| Item | Value |
+| --- | --- |
+| Architectural role | Application/service layer NestJS RAG orchestration |
+| Primary service | `apps/gilfoyle/src/modules/ai/rag/vector-embed.service.ts` (`VectorEmbedService`) |
+| Inputs | Text DTOs and document DTOs |
+| Core tasks | Chunking/normalization, metadata enrichment, embedding provider invocation, vector record construction, vector-store upsert/query |
+| Persistence collaborators | `VectorEmbedRepository`, `ChunkRow`, `VectorEmbed` (TypeORM entity) |
+| Persistence tech | TypeORM, pgvector-backed vector embeddings |
+| Provider pattern | Strategy/plugin for embedding providers and vector DB backends |
+| Transaction support | Decorator-based transactional integration via `@nestjs-cls/transactional` and repository layer |
+| Related AI surface | AI module controllers, coordinating `AiService`, `AiAgentFactory`, `AiModule` wiring |
+| Domain constants | `SourceKind` enum for RAG source type selection |
+
+## Service Responsibilities
+
+The core application-level service lives in `apps/gilfoyle/src/modules/ai/rag/vector-embed.service.ts` and exposes the `VectorEmbedService` class.
+
+`VectorEmbedService` responsibilities:
+
+- Accept text and document DTO inputs
+- Coordinate input chunking and normalization using internal chunking helpers
+- Enrich chunks with metadata and DTO-derived information
+- Invoke an embeddings provider from the internal AI module to generate numeric vector embeddings
+- Construct vector records that combine embeddings, chunk data, and metadata
+- Upsert vector records into the vector store via a vector repository/adapter
+- Query vector records from the vector store for retrieval operations
+- Use NestJS dependency injection, configuration, and logging
+
+The service does not define new interfaces or constants. It composes existing helpers, DTOs, and adapters to keep chunking, enrichment, embedding, and persistence concerns separate.
+
+```mermaid
+flowchart TD
+  dto["Incoming DTO (text / document)"] --> chunk["Chunking / normalization"]
+  chunk --> enrich["Metadata enrichment"]
+  enrich --> embedCall["Embedding provider invocation"]
+  embedCall --> vecRecord["Vector record construction"]
+  vecRecord --> upsertQuery["Upsert / query operations"]
+  upsertQuery --> store["Vector store via repository"]
+```
+
+## Pluggable Providers & Adapters
+
+The RAG pipeline relies on pluggable providers and adapters to separate orchestration from infrastructure.
+
+Key patterns:
+
+- Strategy/plugin approach for embedding providers and vector DB backends
+- Repository/Adapter pattern for persistence
+- DTO-driven shapes for inputs and outputs
+- Dependency Injection for wiring providers in the AI module and RAG service
+
+The `VectorEmbedService` depends on:
+
+- An internal AI/embeddings provider implemented in the AI module
+- Chunking and enrichment helpers
+- A vector-store adapter/repository (Pinecone/Weaviate/Qdrant-style backends, abstracted)
+
+The `SourceKind` enum directory defines allowed RAG source types and acts as a typed constant for source-specific behavior. RAG services and modules use `SourceKind` as a key in Factory or Strategy-style dispatch.
+
+The vector repository directory provides `VectorEmbedRepository` and mapping/serialization helpers. It adapts between domain DTOs and the TypeORM/pgvector persistence model.
+
+### Implementation map
+
+| Component | Location | Role |
+| --- | --- | --- |
+| `VectorEmbedService` | `apps/gilfoyle/src/modules/ai/rag/vector-embed.service.ts` | Application-level RAG service for chunking, enrichment, embedding, and vector-store orchestration |
+| AI controllers | AI surface directory | HTTP boundary for conversational AI, embeddings, retrieval, and conversation persistence |
+| `AiService` | AI surface directory | Coordinating service that orchestrates AI operations and calls RAG facilities |
+| `AiAgentFactory` | AI surface directory | Factory for assembling agent runtimes |
+| `AiModule` | AI surface directory | Module wiring for SDK clients, repositories, and providers (LLM, embeddings, vector backends) |
+| `VectorEmbedRepository` | Vector repository directory | Repository/Adapter for persisting, updating, querying vector embeddings and chunks, with transactional support |
+| `ChunkRow` | Vector repository directory | Persistence entity for document chunks and metadata in the RAG subsystem |
+| `VectorEmbed` | VectorEmbed entity directory | TypeORM entity for embedding vectors, document/source identifiers, namespace, JSON metadata, timestamps |
+| `SourceKind` | SourceKind enum directory | Enum that constrains allowed RAG source types and drives Strategy/Factory dispatch |
+
+## Data Flow & Interaction
+
+The AI surface and RAG service interact through controllers, services, providers, and repositories.
+
+High-level interaction:
+
+- AI controllers receive HTTP requests for embeddings, retrieval, or conversational flows
+- Controllers call `AiService` and related AI orchestration utilities
+- `AiService` uses `VectorEmbedService` for embedding and RAG-related work
+- `VectorEmbedService` invokes embeddings providers and the `VectorEmbedRepository`
+- `VectorEmbedRepository` interacts with the vector store using TypeORM entities and pgvector-backed embeddings
+
+### Upsert sequence
+
+```mermaid
+sequenceDiagram
+  participant Ctrl as controllers
+  participant AiSvc as AiService
+  participant RagSvc as VectorEmbedService
+  participant EmbedProv as embedding provider
+  participant Repo as VectorEmbedRepository
+  participant Store as vector store
+
+  Ctrl->>AiSvc: Request to upsert text/document DTOs
+  AiSvc->>RagSvc: Call to prepare and upsert vectors
+  RagSvc->>RagSvc: Chunk / normalize / enrich inputs
+  RagSvc->>EmbedProv: Generate embeddings
+  EmbedProv-->>RagSvc: Embedding vectors
+  RagSvc->>Repo: Upsert vector records
+  Repo->>Store: Persist embeddings and metadata
+  Store-->>Repo: Upsert result
+  Repo-->>RagSvc: Persistence outcome
+  RagSvc-->>AiSvc: Upsert summary / DTOs
+  AiSvc-->>Ctrl: HTTP response
+```
+
+### Upsert vs query flow
+
+```mermaid
+flowchart TD
+  op["Upsert / query operations"] -->|Upsert| chunk["Chunking / normalization"]
+  chunk --> enrich["Metadata enrichment"]
+  enrich --> embedCall["Embedding provider invocation"]
+  embedCall --> vecRecord["Vector record construction"]
+  vecRecord --> storeUpsert["Vector store (upsert via repository)"]
+
+  op -->|Query| qEmbedCall["Embedding provider invocation (query vector)"]
+  qEmbedCall --> storeQuery["Vector store (nearest-neighbour query via repository)"]
+```
+
+## Persistence Model
+
+The RAG subsystem uses a TypeORM-based entity to store vector embeddings.
+
+The VectorEmbed entity directory contains a `VectorEmbed` model with these characteristics:
+
+- TypeORM entity for vector embeddings in the RAG subsystem
+- Maps embedding vectors to database columns using pgvector types
+- Stores document and source identifiers
+- Stores namespace and JSON metadata
+- Stores timestamps for lifecycle tracking
+
+This entity lives in the persistence/data-access (infrastructure) layer. Repositories and services use `VectorEmbed` when they interact with the database.
+
+```mermaid
+classDiagram
+  class TypeORM
+  class VectorEmbed {
+    <<entity>>
+    +embedding vector
+    +document identifiers
+    +source identifiers
+    +namespace
+    +metadata (JSON)
+    +timestamps
+  }
+
+  VectorEmbed ..> TypeORM : uses ORM mapping
+```
+
+The vector repository directory also defines a `ChunkRow` entity for document chunks and metadata, plus mapping helpers that translate between domain DTOs and TypeORM/vector-store representations.
+
+## Operational considerations
+
+Operational behavior centers on orchestration, transactional safety, and flexibility.
+
+Key points:
+
+- `VectorEmbedService` stays in the application/service layer and does not manage raw database connections
+- The repository layer exposes transactional unit-of-work semantics using decorator-based transaction integration
+- The repository handles upsert, nearest-neighbour query, and delete operations for vector embeddings and chunks
+- The service composes chunking, enrichment, embedding, and persistence helpers so teams can swap embedding providers or vector DB backends without changing orchestration logic
+- The AI module aggregates controllers, `AiService`, `AiAgentFactory`, and module wiring so text generation, embeddings, retrieval, and conversation persistence remain reusable across the application

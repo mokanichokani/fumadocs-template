@@ -1,0 +1,8 @@
+{
+  "title": "Kotler Backend & GraphQL",
+  "pages": [
+    "apps-kotler-src-backend",
+    "apps-kotler-src-backend-generated",
+    "apps-kotler-src-frontend-lib-backend-interop"
+  ]
+}

@@ -1,0 +1,223 @@
+---
+title: "AI Integration Services"
+description: "Overview of the NestJS services that coordinate AI operations in the gilfoyle application, including provider adapters, model lifecycle management, prompt handling, and observability."
+---
+
+## Purpose & Scope
+
+The `apps/gilfoyle/src/modules/ai/services` directory implements NestJS services that coordinate AI operations for the gilfoyle application. These services handle provider integration, model lifecycle, prompt handling, and telemetry for AI calls.
+
+The services in this directory focus on the application/infrastructure service layer. They sit between controllers in the AI module and external systems such as AI providers, persistence layers, and telemetry exporters. They use NestJS dependency injection and run as singleton services.
+
+This documentation covers the responsibilities, interactions, and patterns of `ModelService`, `PromptService`, `ObservabilityService`, and `VercelAiService`. It does not describe controller logic, repository implementations, or external provider SDK internals beyond what the context states.
+
+## Quick Facts
+
+| Entity | Role | Kind / Path hint |
+| --- | --- | --- |
+| `apps/gilfoyle/src/modules/ai/services` | Coordinates AI operations: provider integration, model lifecycle, prompt handling, telemetry, request/response normalization | Directory (`services/`) |
+| `apps/gilfoyle/src/modules/ai/services/model.service.ts` | Manages model records and configuration; resolves provider clients; dispatches inference and embedding requests | File (`ModelService`, resolver/factory, `ModelOptions`) |
+| `apps/gilfoyle/src/modules/ai/services/prompt.service.ts` | Assembles, templates, validates, and dispatches prompts; centralizes pre/post-processing and normalization of responses | File (`PromptService`) |
+| `apps/gilfoyle/src/modules/ai/services/observability.service.ts` | Instruments AI operations; maps inputs and outputs to telemetry; exports traces, metrics, and events | File (`ObservabilityService`, `ObservabilityInput`) |
+| `apps/gilfoyle/src/modules/ai/services/vercel-ai.service.ts` | Adapts the Vercel AI endpoint; formats and sends requests (including streaming); normalizes responses and errors | File (`VercelAiService`) |
+| `apps/gilfoyle/src/modules/ai` | Exposes the AI surface: controllers, coordinating `AiService`, `AiAgentFactory`, and `AiModule` for wiring and composition | Directory (AI module surface) |
+
+## Architecture Overview
+
+The AI services form an application/infrastructure service layer between controllers in the AI module and external systems. They collaborate through NestJS dependency injection and distinct responsibilities.
+
+### High-level flow
+
+```mermaid
+flowchart LR
+  aiControllers[AI controllers<br/>apps/gilfoyle/src/modules/ai] --> promptService[PromptService<br/>prompt.service.ts]
+  aiControllers --> modelService[ModelService<br/>model.service.ts]
+
+  promptService --> modelService
+
+  modelService --> vercelAiService[VercelAiService<br/>vercel-ai.service.ts]
+  modelService --> otherProviders[Other provider SDKs / HTTP clients]
+  modelService --> modelPersistence[Model persistence / repository]
+
+  promptService --> cacheTokenizer[Cache / tokenizer / metrics hooks]
+
+  observabilityService[ObservabilityService<br/>observability.service.ts] --> telemetryExporters[Telemetry exporters<br/>OpenTelemetry / logging / Sentry]
+
+  promptService -. instrumentation .-> observabilityService
+  modelService -. instrumentation .-> observabilityService
+  vercelAiService -. instrumentation .-> observabilityService
+```
+
+### Design patterns mapping
+
+| Design Pattern | Responsible entity | Notes |
+| --- | --- | --- |
+| Service layer | `ModelService`, `PromptService`, `VercelAiService`, `ObservabilityService` | Each class implements application/infrastructure logic as Nest services and runs as singleton providers. |
+| Adapter / Facade | `VercelAiService` | Wraps the Vercel AI endpoint, formats requests, handles streaming, and normalizes responses and errors. |
+| Adapter / Facade | `ObservabilityService` | Wraps telemetry providers and exporters; maps AI events into OpenTelemetry spans and metrics. |
+| Service / Domain service | `ModelService` | Coordinates model lifecycle, configuration validation, provider resolution, and request dispatch. |
+| Factory / Strategy | Model resolver/factory inside `model.service.ts` | Resolves model identifiers to provider-specific clients and configurations. |
+| Factory / Builder | `PromptService` | Assembles and templates prompts using builder-like methods and supports multiple providers via strategy/adapter integration. |
+| Repository | Persistence layer used by `ModelService` | `ModelService` coordinates with a repository layer (for example `ModelRepository`/Prisma) for model persistence. |
+| DTO | `ModelOptions`, `ObservabilityInput`, request/response DTOs in prompt handling and provider calls | Shape invocation settings and telemetry inputs and normalize request/response payloads. |
+| Observer / Instrumentation | `ObservabilityService` | Observes AI operations and emits traces, metrics, and events. |
+| Dependency Injection / Singleton | `apps/gilfoyle/src/modules/ai/services` providers | NestJS DI composes controllers, services, provider adapters, repositories, and telemetry exporters as singletons.
+
+## Request Flow (brief)
+
+The following sequence describes a typical high-level request across the AI service layer. It reflects the described roles but does not represent a complete or exhaustive flow.
+
+```mermaid
+sequenceDiagram
+  participant Controller as AI controller<br/>apps/gilfoyle/src/modules/ai
+  participant PromptService as PromptService<br/>prompt.service.ts
+  participant ModelService as ModelService<br/>model.service.ts
+  participant VercelAiService as VercelAiService<br/>vercel-ai.service.ts
+  participant ObservabilityService as ObservabilityService<br/>observability.service.ts
+
+  Controller->>PromptService: Receive input DTOs / messages + context
+  PromptService->>PromptService: Assemble templates, substitute variables, validate length
+  PromptService->>ObservabilityService: Record prompt-related telemetry (context, prompt, metadata)
+  PromptService->>ModelService: Dispatch normalized prompt + model identifier
+  ModelService->>ModelService: Resolve model definition and provider client
+  ModelService->>ObservabilityService: Record model resolution and invocation metadata
+  ModelService->>VercelAiService: Call Vercel AI endpoint (optionally streaming)
+  VercelAiService->>ObservabilityService: Record provider call metrics and response metadata
+  VercelAiService-->>ModelService: Normalized provider response / error
+  ModelService-->>PromptService: Normalized model response
+  PromptService-->>Controller: Normalized response DTO
+```
+
+## Model & Prompt Reference
+
+### Class relationships
+
+```mermaid
+classDiagram
+  class ModelService {
+    <<NestJS Service>>
+    // Lifecycle and invocation methods
+    // Signature details not available
+  }
+
+  class PromptService {
+    <<NestJS Service>>
+    // Prompt assembly and dispatch methods
+    // Signature details not available
+  }
+
+  class VercelAiService {
+    <<NestJS Service>>
+    // Vercel AI request/streaming methods
+    // Signature details not available
+  }
+
+  class ObservabilityService {
+    <<NestJS Service>>
+    // Telemetry instrumentation methods
+    // Signature details not available
+  }
+
+  PromptService --> ModelService : dispatches prompts
+  ModelService --> VercelAiService : provider adapter calls
+  ModelService --> ObservabilityService : model telemetry
+  PromptService --> ObservabilityService : prompt telemetry
+  VercelAiService --> ObservabilityService : provider telemetry
+```
+
+### Service responsibilities
+
+| Service | Primary responsibilities | Persistence / integration touchpoints |
+| --- | --- | --- |
+| `ModelService` (`model.service.ts`) | Manage AI model records and configuration; validate and transform model configuration; resolve provider-specific clients and configuration; dispatch inference and embedding requests to external providers; expose lifecycle and invocation operations | Coordinates with a repository layer (`ModelRepository`/Prisma or similar) for persistence; uses external provider SDKs and HTTP clients (such as `ai`, `@ai-sdk/azure`, OpenAI, Anthropic, and Azure SDKs); may use optional caching layers; uses NestJS `ConfigService` and logging. |
+| Model resolver / provider factory (inside `model.service.ts`) | Map model identifiers to concrete provider clients and normalized model descriptors | Integrates with provider SDK imports, configuration values, and logging hooks. |
+| `ModelOptions` (`model.service.ts`) | Describe invocation parameters for model calls as a DTO-like type/interface | Passed to provider clients and repository logic as part of invocation configuration. |
+| `PromptService` (`prompt.service.ts`) | Accept input DTOs or user messages plus contextual state; assemble and template prompts; apply variable substitution; perform optional token and length checks; integrate caching and metrics hooks; delegate prompts to an LLM client/provider; normalize outputs into response DTOs; centralize pre- and post-processing for prompts | Collaborates with a template engine, conversation/context services, LLM client/provider wrappers (e.g. an OpenAI adapter), logger, cache utilities, tokenizer utilities, DTOs for inputs and outputs, and `langfuse`. |
+| `ObservabilityService` (`observability.service.ts`) | Collect, annotate, and export telemetry for AI operations; instrument traces, metrics, and events; enrich telemetry with contextual metadata; buffer and aggregate where needed; flush exports on shutdown | Uses OpenTelemetry packages (`@opentelemetry/auto-instrumentations-node`, `@opentelemetry/sdk-node`), `langfuse-vercel`, `ai` project types/clients, logger/Sentry integrations, and exporter clients configured through NestJS DI. |
+
+## Observability & Telemetry
+
+`apps/gilfoyle/src/modules/ai/services/observability.service.ts` implements `ObservabilityService`, which acts as the observability-focused service for AI operations.
+
+### Instrumentation flow
+
+```mermaid
+flowchart TD
+  promptService[PromptService<br/>prompt.service.ts]
+  modelService[ModelService<br/>model.service.ts]
+  vercelAiService[VercelAiService<br/>vercel-ai.service.ts]
+  observabilityService[ObservabilityService<br/>observability.service.ts]
+  telemetryBackends[Telemetry exporters<br/>OpenTelemetry / logging / Sentry]
+
+  promptService --> observabilityService
+  modelService --> observabilityService
+  vercelAiService --> observabilityService
+
+  observabilityService --> telemetryBackends
+```
+
+### ObservabilityService responsibilities
+
+- Collect traces, metrics, and events for AI operations.
+- Enrich telemetry with contextual metadata such as prompts, model responses, errors, and context IDs.
+- Buffer or aggregate telemetry when needed.
+- Flush telemetry exports on application shutdown.
+- Normalize observability-related inputs using an `ObservabilityInput` DTO-like type.
+
+### Telemetry artifacts table
+
+| Telemetry artifact | Origin service | Notes / mapping |
+| --- | --- | --- |
+| Traces representing AI invocation lifecycles | `ObservabilityService` | `ObservabilityService` maps AI invocation inputs (prompts, model responses, errors, context IDs) into OpenTelemetry spans using configured tracing clients. |
+| Metrics about AI operations | `ObservabilityService` | Uses OpenTelemetry meter clients and related exporter integrations to emit metrics for AI calls. |
+| Events and logs for AI prompts and responses | `ObservabilityService` | Forwards enriched events to logging and Sentry integrations using NestJS-managed exporter clients. |
+
+## Provider Adapter: VercelAiService (brief)
+
+`apps/gilfoyle/src/modules/ai/services/vercel-ai.service.ts` implements `VercelAiService` as a thin adapter around the Vercel AI endpoint.
+
+### Adapter boundary flow
+
+```mermaid
+flowchart LR
+  modelService[ModelService<br/>model.service.ts]
+  vercelAiService[VercelAiService<br/>vercel-ai.service.ts]
+  vercelEndpoint[Vercel AI endpoint]
+
+  modelService --> vercelAiService
+  vercelAiService --> vercelEndpoint
+```
+
+### VercelAiService responsibilities
+
+- Format prompts and conversation messages for the Vercel AI endpoint.
+- Issue HTTP or SDK-based requests to Vercel AI, including streaming requests.
+- Normalize responses and errors into application-friendly DTO-like results.
+- Use NestJS `HttpService`, `ConfigService`, and `Logger`, plus the `ai` Vercel SDK or a fetch client.
+- Act as an Adapter/Facade so callers interact with a stable service API instead of the raw Vercel AI client.
+
+## Implementation notes & patterns
+
+### Directory-level role
+
+`apps/gilfoyle/src/modules/ai/services` acts as the application/infrastructure service layer for AI operations. It sits between:
+
+- Controllers, service orchestrators, and factories in `apps/gilfoyle/src/modules/ai`.
+- External providers such as Vercel AI, OpenAI, Anthropic, Azure SDKs, and other model or telemetry backends.
+- Persistence layers and repositories that store model records and related configuration.
+
+All services in this directory register as NestJS singleton providers and use dependency injection for configuration and collaborators.
+
+### Design patterns and local examples
+
+| Pattern | Local example entity | Why it matters |
+| --- | --- | --- |
+| Adapter / Facade | `VercelAiService` (`vercel-ai.service.ts`) | Encapsulates the Vercel AI endpoint behind a NestJS service that standardizes request/response formats and streaming behavior. |
+| Adapter / Facade | `ObservabilityService` (`observability.service.ts`) | Encapsulates telemetry providers and exporters behind a single service that maps AI events to spans, metrics, and logs. |
+| Service / Application service | `ModelService` (`model.service.ts`), `PromptService` (`prompt.service.ts`) | Centralize AI-related business logic, such as model lifecycle management and prompt processing, so controllers and higher-level AI orchestration stay thin. |
+| Factory / Strategy | Model resolver/factory component inside `model.service.ts` | Resolves model identifiers into concrete provider clients and configurations, enabling multiple model backends. |
+| Builder / Template | `PromptService` (`prompt.service.ts`) | Assembles prompts from templates, variables, and context, and applies validation and token checks before dispatch. |
+| Repository | Persistence integration used by `ModelService` | `ModelService` coordinates CRUD operations for model records with a repository layer (such as `ModelRepository`/Prisma). |
+| DTO | `ModelOptions`, `ObservabilityInput`, and prompt/request/response DTOs | Provide explicit structures for model invocation options, telemetry inputs, and normalized request/response payloads. |
+| Observer / Instrumentation | `ObservabilityService` (`observability.service.ts`) | Observes AI operations across services and emits telemetry through OpenTelemetry, `langfuse-vercel`, and logging/Sentry integrations. |
+| Dependency Injection / Singleton | All services in `apps/gilfoyle/src/modules/ai/services` | NestJS DI wires services, clients, repositories, and exporters, and maintains them as singleton providers across the application.

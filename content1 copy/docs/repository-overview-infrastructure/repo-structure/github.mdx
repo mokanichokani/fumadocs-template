@@ -1,0 +1,131 @@
+---
+title: "GitHub Configuration & Workflows"
+description: "Repository-level .github configuration, workflows, and governance for CI/CD and contributor automation."
+---
+
+## Purpose & Scope
+
+The `.github` directory centralizes repository-level configuration and automation for the development lifecycle and repository governance. It focuses on GitHub Actions workflows, contributor templates, ownership settings, dependency management, and related metadata.
+
+These files belong to the infrastructure and automation layer, not the application runtime. They coordinate CI/CD, automated dependency handling, and contributor workflows rather than domain logic or presentation concerns.
+
+This page covers the roles of `.github`, `.github/workflows`, and related helper automation in the repository root. It does not describe internal application design patterns beyond their high-level relationship to CI/CD and governance.
+
+## Quick Facts
+
+| Item | Location | Why it matters |
+| --- | --- | --- |
+| Repository composition root | `repository root` | Hosts top-level source, configuration, build and deployment scripts, and documentation; acts as the integration and orchestration point for application domains and DevOps wiring. |
+| GitHub configuration and governance hub | `.github/` | Centralizes repository-level automation and governance, including workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. |
+| Workflow definitions for CI/CD | `.github/workflows/` | Stores GitHub Actions workflow files that implement CI/CD and automation for build, test, lint, and deployment tasks. |
+| Custom Actions and automation components | GitHub Actions directory (context: custom actions directory under automation) | Provides reusable action components and automation programs that workflows invoke for CI/CD, testing, linting, and release tasks. |
+| Helper automation scripts | GitHub-oriented automation scripts directory (context: helper scripts under `.github` or repository root) | Supplies DevOps and tooling scripts that CI pipelines and developer workflows call for tasks such as release, versioning, changelog generation, and publishing. |
+
+## Workflows (CI/CD pipeline overview)
+
+The `.github/workflows` directory contains the workflow definitions that implement CI/CD and repository automation.
+
+- Workflows automate continuous integration and related tasks for the repository.
+- Definitions follow an infrastructure-as-code style, with declarative steps for build, test, lint, and deployment.
+- These workflows sit in the infrastructure/devops layer and orchestrate tools that operate on code and configuration in the `repository root`.
+
+### Flow from repository to runner
+
+```mermaid
+flowchart TD
+  repoRoot[repository root] --> ghDir[.github]
+  ghDir[.github] --> workflowsDir[.github/workflows]
+  workflowsDir[.github/workflows] --> ghaRunner[GitHub Actions runner]
+  ghaRunner --> repoRoot
+```
+
+### Event-to-execution sequence
+
+```mermaid
+sequenceDiagram
+  participant Developer
+  participant Repo as repository root
+  participant Workflows as .github/workflows
+  participant Runner as GitHub Actions runner
+
+  Developer->>Repo: Pushes changes / opens PR
+  Repo->>Workflows: Triggers workflow configuration
+  Workflows->>Runner: Sends jobs and steps definition
+  Runner->>Repo: Executes build/test/lint/deploy tasks
+```
+
+### Where to find workflow definitions
+
+| What to inspect | Path/glob | What to check |
+| --- | --- | --- |
+| Workflow definitions for CI/CD | `.github/workflows/` | Review files that define build, test, lint, deployment, and other automated repository tasks. |
+| Workflow-event relationships | `.github/workflows/` | Inspect how workflows connect repository activity to CI/CD jobs and automation pipelines. |
+
+## Templates & Governance (issue/PR templates, CODEOWNERS, Dependabot, funding)
+
+Context mentions that `.github` centralizes governance and contributor experience artifacts.
+
+- `.github` hosts issue and pull request templates that standardize contributor workflows.
+- `.github` includes `CODEOWNERS` configuration that enforces ownership patterns for files and directories.
+- `.github` includes Dependabot settings and funding metadata for dependency automation and funding configuration.
+
+### Governance and template inventory
+
+The context confirms types of files but not specific filenames in this repository. The table reflects only the confirmed categories.
+
+| Filename | Path | Purpose/Effect |
+| --- | --- | --- |
+| Issue templates (generic) | `.github/` issue template area | Guide reporters and contributors when they open issues; align issue content with repository expectations. |
+| Pull request templates (generic) | `.github/` pull request template area | Standardize pull request descriptions and checklist-style contributor workflows. |
+| `CODEOWNERS` | `.github/` | Enforces ownership rules for paths; integrates with reviews and governance at repository level. |
+| Dependabot configuration (generic) | `.github/` | Automates dependency management according to repository policies. |
+| Funding metadata (generic) | `.github/` | Publishes funding information at repository level. |
+
+## Custom Actions & Helper Scripts (brief)
+
+Context describes dedicated locations for custom GitHub Actions and helper scripts connected to `.github` workflows.
+
+- A directory in the repository holds custom GitHub Actions and supporting scripts.
+- These artifacts act as reusable action components that workflows in `.github/workflows` invoke.
+- Another directory contains GitHub-oriented automation and helper scripts that support CI/CD, release/versioning, changelog generation, and publishing.
+- Both directories operate in the infrastructure/automation layer alongside `.github` and the `repository root`.
+
+### Invocation pattern for local actions and scripts
+
+```mermaid
+sequenceDiagram
+  participant Root as repository root
+  participant GHDir as .github
+  participant Workflows as .github/workflows
+
+  Root->>GHDir: Provides configuration and governance context
+  GHDir->>Workflows: References workflow definitions
+  Workflows->>Root: Calls custom actions and helper scripts located in repository automation directories
+```
+
+## Operational Practices & Editing Guidance
+
+Context focuses on the architectural role of `.github` and `.github/workflows` rather than specific editing steps. This section limits itself to confirmed relationships.
+
+- Changes in `.github/workflows` alter CI/CD behavior for the repository.
+- Changes in `.github` governance artifacts affect contributor workflows and ownership enforcement.
+- The `repository root` integrates these automation changes with the rest of the project configuration and build scripts.
+
+### Checklist for modifying workflows and governance files
+
+The repository context does not provide concrete step-by-step procedures. The table summarizes only what changes affect.
+
+| Step | Reason | Files to inspect |
+| --- | --- | --- |
+| Assess impact on CI/CD automation | Ensure that updates align with desired CI/CD behavior and infrastructure patterns. | `.github/workflows/`, CI-related scripts in `repository root` |
+| Assess impact on governance and contributor experience | Align ownership and contributor flows with project policies. | `.github/` governance and template artifacts |
+| Align automation with project composition | Keep CI/CD and helper scripts consistent with project layout and domains. | `repository root`, `.github/`, automation script directories |
+
+## Troubleshooting & Observability (brief)
+
+Context describes the architectural placement of workflows but not specific observability mechanisms.
+
+- Workflow behavior depends on `.github/workflows` definitions and their orchestration role.
+- Failures in CI/CD flows usually relate to workflow configuration, automation scripts in the repository, or their interaction with build and deployment scripts at the `repository root`.
+
+Context missing for this section beyond these high-level relationships.

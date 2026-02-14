@@ -1,0 +1,210 @@
+---
+title: "Infrastructure – Adapters and External Integrations"
+description: "This page documents the Infrastructure directory as the adapters layer that connects domain logic to external systems like persistence, messaging, caching, logging, and cloud/provider services. It outlines how infrastructure implementations are organized across microservice-specific directories and the role they play in wiring concrete adapters to higher-level interfaces. The plan focuses on structure, integration patterns, and usage guidance based on the available directory-level context."
+---
+
+## Purpose & Scope
+
+The Infrastructure directory exists to house the code that integrates the application with external systems and platform concerns such as persistence, messaging, caching, logging, and cloud/provider services. Its core purpose is to bridge domain logic and external resources by providing concrete implementations of interfaces defined by higher-level modules. This resolves the core architectural problem of keeping domain and application code independent from low-level technical details while still enabling connectivity to databases, message brokers, external APIs, and operational platforms.
+
+Within the larger system, this directory serves as the infrastructure/adapters layer. It acts as the glue between domain logic and external resources, allowing higher-level modules to depend on abstractions while the Infrastructure layer supplies concrete adapters. The context explicitly describes the use of design patterns commonly evident at this layer, including Repository/Gateway for data access, Adapter/Bridge for external API clients, Factory/Provider for resource and configuration creation, and Dependency Injection/Service Registration to wire implementations into the application. These patterns emphasize a decoupled architecture and centralized wiring of infrastructure concerns.
+
+This documentation covers the directory-level organization of the Infrastructure layer, the role of microservice-specific infrastructure directories, and the architectural patterns that are visible in the provided context. It also documents the conceptual responsibilities related to persistence, messaging, external integrations, configuration, and observability as described for each microservice. Because the evidence is limited to directory-level descriptions, the coverage focuses on structure, relationships, and integration responsibilities rather than concrete code entities.
+
+Out of scope are any implementation details, class or function signatures, or specific technology choices, because no code snippets or entity manifests are provided. This page does not enumerate concrete adapters, repositories, or configuration classes, and it does not specify database types, queue technologies, or third-party providers. Detailed internal module structures, method behaviors, and error handling mechanisms are not documented here due to the absence of code-level evidence.
+
+Architecturally, this layer is a boundary where higher-level abstractions meet external systems. The context indicates that dependency injection and service registration are central to wiring these concrete implementations to higher-level interfaces. The Infrastructure layer therefore plays a key role in deployment and runtime composition, while keeping domain and application layers free of direct external dependencies.
+
+## Quick Facts
+
+The Infrastructure layer is a foundational component of the system architecture. The following table summarizes the key metadata and architectural patterns based strictly on the available context.
+
+| Attribute | Value | Description | Example/Notes |
+| --- | --- | --- | --- |
+| Page ID | Infrastructure | Identifier for this documentation page. | Used for navigation and cross-referencing. |
+| Category | Infrastructure/Adapters Layer | The directory functions as the infrastructure/adapters layer. | It integrates the application with external systems and platform concerns. |
+| Primary Responsibilities | Integration with external systems | Persistence, messaging, caching, logging, and cloud/provider services are mentioned. | These concerns are handled by concrete adapters and implementations. |
+| Architectural Role | Bridge between domain logic and external resources | Provides concrete implementations of interfaces defined by higher-level modules. | Enables decoupling and separation of concerns. |
+| Common Patterns | Repository/Gateway; Adapter/Bridge; Factory/Provider; DI/Service Registration | Patterns identified in the context. | Used to implement data access, external API clients, and configuration creation. |
+| Organization | Microservice-specific infrastructure directories | Infrastructure concerns are implemented per service/bounded context. | healthms, commonms, lifems, transactiondetailsms, customer, API Gateway, usermanagement. |
+| Evidence Scope | Directory-level descriptions | No code snippets or entity manifest entries provided. | Details are derived from directory descriptions only. |
+
+## Architecture/Structure
+
+The Infrastructure directory is organized into microservice-specific subdirectories, each containing the infrastructure implementation for a particular bounded context or service. This structural approach allows each microservice to implement its own concrete adapters for persistence, external integrations, configuration, and operational concerns while maintaining consistent architectural layering across the system.
+
+At a high level, the root Infrastructure directory contains the overall adapters layer that integrates the application with external systems. Each subdirectory under it is described as the infrastructure layer for a specific service: healthms, commonms, lifems, transactiondetailsms, customer, API Gateway, and usermanagement. These directories collectively provide the concrete implementations that fulfill interfaces used by domain and application layers, thereby ensuring separation of concerns and enabling dependency injection to wire services together at runtime.
+
+The context explicitly indicates that dependency injection and service registration are a key part of how these concrete implementations are wired into higher-level modules. Although the internal wiring details are not present, the architectural intent is clear: interfaces defined in higher layers are backed by infrastructure-specific implementations that are configured and registered in a centralized manner within each microservice.
+
+### Structural Overview
+
+The following class diagram represents the structural organization of the Infrastructure directory and its microservice-specific subdirectories. This is a high-level conceptual view aligned with the directory-level evidence.
+
+```mermaid
+classDiagram
+  class InfrastructureRoot {
+    <<Directory>>
+    Integrates application with external systems and platform concerns
+  }
+  class healthmsInfrastructure {
+    <<Directory>>
+    Infrastructure concerns for the healthms bounded context
+  }
+  class commonmsInfrastructure {
+    <<Directory>>
+    Infrastructure implementation for the commonms service
+  }
+  class lifemsInfrastructure {
+    <<Directory>>
+    Low-level technical implementations for lifems
+  }
+  class transactiondetailsmsInfrastructure {
+    <<Directory>>
+    Concrete implementations for transactiondetailsms
+  }
+  class customerInfrastructure {
+    <<Directory>>
+    Infrastructure-level implementations and adapters for customer service
+  }
+  class apiGatewayInfrastructure {
+    <<Directory>>
+    Infrastructure artifacts for the API Gateway microservice
+  }
+  class usermanagementInfrastructure {
+    <<Directory>>
+    Infrastructure-level components for usermanagement
+  }
+
+  InfrastructureRoot --> healthmsInfrastructure : contains
+  InfrastructureRoot --> commonmsInfrastructure : contains
+  InfrastructureRoot --> lifemsInfrastructure : contains
+  InfrastructureRoot --> transactiondetailsmsInfrastructure : contains
+  InfrastructureRoot --> customerInfrastructure : contains
+  InfrastructureRoot --> apiGatewayInfrastructure : contains
+  InfrastructureRoot --> usermanagementInfrastructure : contains
+
+  note for InfrastructureRoot "Acts as the adapters layer between domain logic and external resources"
+```
+
+### Wiring and Dependency Injection
+
+The context specifies that this layer uses Dependency Injection and Service Registration to wire concrete implementations into the application. While the exact wiring code is not visible, the architectural intent is that higher-level modules depend on interfaces, and the Infrastructure layer supplies implementations at composition time. This is consistent with the role of adapters and repositories described in each service-specific directory.
+
+Detailed context not available for internal module structures, constructors, or registration methods. The explanation above is constrained to directory-level organization and pattern descriptions provided in the evidence.
+
+## Key Components
+
+The Infrastructure directory is composed of several microservice-specific subdirectories that act as key components within the broader adapters layer. Each component is responsible for implementing the concrete integrations required by its bounded context or service. This includes persistence, messaging, configuration, external API access, and other operational concerns as described in the context.
+
+The key components correspond directly to the service-level directories identified in the context. Each directory is described as the infrastructure layer for a bounded context and includes concrete adapters and wiring required at runtime. These adapters implement interfaces from domain or application layers and encapsulate the technical details required to connect to external resources such as databases, message brokers, caches, or third-party APIs.
+
+Because there are no code snippets or internal module details, the documentation focuses on the directory-level responsibilities and the patterns explicitly mentioned in the context. Guidance on where to locate adapters, repositories, or provider/factory implementations is necessarily high-level and scoped to these directories.
+
+### Component Catalog
+
+| Component (Directory) | Scope/Service | Primary Responsibilities | Integration Types | Notes |
+| --- | --- | --- | --- | --- |
+| healthms | healthms bounded context | Infrastructure concerns including data persistence, external API clients, messaging/adapters, configuration, and health/telemetry support. | Databases, message brokers, third‑party services, configuration and telemetry. | Described as bridging application/domain layers to external systems using Repository, Adapter/Port, Service/Provider, DI, and factory-style initialization. |
+| commonms | commonms service | Shared cross-cutting concerns such as persistence, messaging, external integrations, configuration, and observability. | Databases, message brokers, caches, external APIs, observability systems. | Supplies concrete implementations of interfaces from domain/application layers using Repository, Adapter/Bridge, Service layer, and DI/Factory approaches. |
+| lifems | lifems bounded context | Low-level technical implementations for persistence, external integrations, configuration, and operational concerns. | Data access, messaging, third‑party service clients. | Uses Repository/Data Access abstractions, Adapter/Facade wrappers, and Dependency Injection. |
+| transactiondetailsms | transaction details microservice | Persistence, messaging/integration, configuration, and external gateway adapters for transaction, payment, and audit domains. | Database access, message bus integration, third‑party API clients. | Uses Repository and likely Unit of Work for data access, Adapter/Gateway for external integrations, Service/Handler layer for processing. |
+| customer | customer service | Infrastructure implementations and adapters supporting customer-related operations. | Repositories/adapters for databases or external services, messaging, logging, configuration. | Acts as infrastructure/adapter layer using Repository, Adapter, Service/Provider, and DI. |
+| API Gateway | API Gateway microservice | Edge concerns such as routing, authentication/authorization, request transformation and middleware, traffic management, TLS/edge configuration, and observability/metrics. | Reverse proxy, middleware/filter chains, protocol translation, configuration-as-code, sidecar/proxy integration. | Serves as infrastructure/edge layer enforcing security and cross-cutting policies. |
+| usermanagement | usermanagement microservice | Platform concerns such as persistence, external integrations (identity providers, messaging), and configuration. | Database access, external identity providers, messaging systems. | Uses Repository/DAO, Adapter/Gateway, service-layer and DI wiring; may include event/consumer patterns. |
+
+### Where to Look for Adapters and Providers
+
+Each microservice-specific infrastructure directory is the expected location for concrete implementations of repositories, gateways, adapters, and provider/factory constructs. The context indicates that these directories are responsible for wiring and runtime composition through dependency injection and service registration, so integration points are likely centralized within these directories.
+
+Detailed context not available for the internal file structures, class names, or specific adapter implementations. Developers should use the service-level infrastructure directories listed above as the primary entry points when locating infrastructure integrations.
+
+## Usage/Integration
+
+Higher-level modules consume infrastructure adapters via interfaces and dependency injection, as described in the context. The Infrastructure layer provides concrete implementations of those interfaces, ensuring that domain logic and application services remain free of direct dependencies on external systems. This is a standard architectural pattern reflected in the provided descriptions for each microservice.
+
+Usage typically follows the repository/gateway access pattern for persistence and adapter/bridge usage for external APIs. The context explicitly names these patterns as commonly evident at the infrastructure level. Configuration and provider/factory setup are also highlighted as common, reflecting the need to create and configure resources such as database connections, message bus clients, or external API clients in a consistent and centralized manner.
+
+Because no code snippets are available, this section focuses on conceptual usage based on the provided context. It does not describe concrete methods, parameters, or return values. The guidance is limited to the architectural role of the Infrastructure layer and how higher-level modules depend on it.
+
+### Conceptual Usage Patterns
+
+- **Repository/Gateway for data access**: Higher-level modules depend on repository or gateway interfaces, while infrastructure provides concrete data access implementations. This aligns with the context descriptions for healthms, commonms, lifems, transactiondetailsms, customer, and usermanagement.
+- **Adapter/Bridge for external APIs**: Infrastructure adapters encapsulate external API clients and protocol translation. This pattern is explicitly mentioned across multiple service directories.
+- **Factory/Provider for resource creation**: Infrastructure uses factory-style initialization and provider layers to build configured resources. The context explicitly notes these patterns.
+- **Dependency Injection and Service Registration**: Concrete implementations are wired into the application at runtime, enabling interface-based dependencies. This is a central theme in the Infrastructure directory description.
+
+### Integration Points by Service
+
+Each microservice-specific Infrastructure directory is the primary location for integration points. For example, external system integration for healthms is described as including persistence, API clients, and messaging; for API Gateway, integration points include routing, middleware, and edge security. Detailed context not available for specific configuration files or registration mechanisms.
+
+### Code Examples
+
+No code snippets are available for this section. Detailed usage examples, parameter descriptions, and return value explanations cannot be provided without concrete code evidence.
+
+## Dependencies/Relationships
+
+The Infrastructure layer depends on external systems and exposes concrete implementations to higher-level domain and application modules. The relationship is designed so that higher layers depend on interfaces, while Infrastructure supplies the concrete adapters that fulfill those contracts. This dependency direction aligns with the adapter and repository patterns described in the context.
+
+Each microservice-specific infrastructure directory acts as a boundary between internal logic and external resources. The context explicitly mentions that these directories integrate with databases, message brokers, external APIs, caches, and observability systems. This positions Infrastructure as the layer responsible for external system dependencies while protecting domain logic from direct coupling.
+
+The following diagram illustrates the dependency direction at a high level. It uses the microservice-specific infrastructure directories as nodes and connects them to abstract external system categories, reflecting the evidence provided.
+
+```mermaid
+flowchart TD
+  A[Higher-level Modules (Domain/Application)] --> B[Infrastructure Root]
+  B --> C[healthms Infrastructure]
+  B --> D[commonms Infrastructure]
+  B --> E[lifems Infrastructure]
+  B --> F[transactiondetailsms Infrastructure]
+  B --> G[customer Infrastructure]
+  B --> H[API Gateway Infrastructure]
+  B --> I[usermanagement Infrastructure]
+
+  C --> J[External Systems: Databases, Message Brokers, Third‑Party Services]
+  D --> K[External Systems: Databases, Caches, Messaging, External APIs]
+  E --> L[External Systems: Data Access, Messaging, Third‑Party Clients]
+  F --> M[External Systems: Databases, Message Bus, External Gateways]
+  G --> N[External Systems: Databases or External Services, Logging]
+  H --> O[External Systems: Routing, Auth, Middleware, TLS, Observability]
+  I --> P[External Systems: Identity Providers, Messaging, Databases]
+
+  note right of A "Higher-level modules depend on interfaces"
+  note right of B "Infrastructure provides concrete implementations"
+```
+
+Detailed context not available for specific dependency graphs, class dependencies, or module imports. The diagram above is constrained to the directory-level evidence and the external system categories explicitly mentioned in the context.
+
+## Error Handling/Edge Cases
+
+Infrastructure adapters are the layer where external system failures are detected and translated into application-level errors. This includes handling unavailable services, timeouts, and error responses from external APIs or message brokers. The context does not provide concrete error handling implementations, but these concerns are generally inherent to the adapter and gateway responsibilities described.
+
+Expected responsibilities at this layer include retry logic, timeout handling, and translation of external failures into structured errors that higher layers can interpret. These responsibilities are consistent with the infrastructure role of integrating with external systems, but the context does not specify any particular implementation or error taxonomy.
+
+Edge cases specific to external integrations include inconsistent data sources, partial failures in messaging systems, and interruptions in external API availability. The Infrastructure layer is the appropriate location to encapsulate such behaviors and protect higher layers from low-level technical error details.
+
+Detailed context not available for this section. No code evidence exists to document specific error handling behaviors, exception classes, or retry policies.
+
+## Related Components
+
+The Infrastructure layer interacts with higher-level modules that define the interfaces it implements. While specific modules or pages are not documented in the available context, the microservice-specific infrastructure directories imply corresponding domain and application layers for each bounded context. These related components are the consumers of the infrastructure adapters and the sources of interface contracts.
+
+This section provides conceptual relationships and placeholders for related documentation. Concrete links are not available because the only evidence provided pertains to the Infrastructure directories themselves. The relationships described are based on the architectural role of Infrastructure as the adapters layer.
+
+### Related Components Table
+
+| Related Component | Relationship Type | Description | Link/Reference |
+| --- | --- | --- | --- |
+| healthms domain/application modules | Interface consumer | The healthms infrastructure directory provides concrete implementations for interfaces defined by higher-level healthms modules. | Link not available in current context. |
+| commonms domain/application modules | Interface consumer | The commonms infrastructure directory supplies shared concrete implementations for cross-cutting concerns. | Link not available in current context. |
+| lifems domain/application modules | Interface consumer | The lifems infrastructure directory implements low-level technical details used by higher layers. | Link not available in current context. |
+| transactiondetailsms domain/application modules | Interface consumer | The transactiondetailsms infrastructure directory provides adapters for transaction, payment, and audit integrations. | Link not available in current context. |
+| customer domain/application modules | Interface consumer | The customer infrastructure directory provides adapters for customer data access and external integrations. | Link not available in current context. |
+| API Gateway service configuration | Edge integration | The API Gateway infrastructure directory enforces routing, authentication, and middleware at the system edge. | Link not available in current context. |
+| usermanagement domain/application modules | Interface consumer | The usermanagement infrastructure directory provides concrete adapters for persistence and external identity systems. | Link not available in current context. |
+
+### Interaction Summary
+
+Each related component relies on Infrastructure implementations to connect to external systems. This relationship is mediated through interfaces in higher layers and concrete adapters in the Infrastructure layer, aligned with the repository, adapter, and gateway patterns described in the context.
+
+Detailed context not available for cross-module references, interface definitions, or dependency injection configuration files. This section is limited to conceptual relationships derived from the directory-level evidence.

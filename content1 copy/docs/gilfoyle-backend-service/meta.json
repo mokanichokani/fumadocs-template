@@ -1,0 +1,10 @@
+{
+  "title": "Gilfoyle Backend Service",
+  "pages": [
+    "gilfoyle-overview",
+    "gilfoyle-common",
+    "gilfoyle-auth",
+    "gilfoyle-chat",
+    "gilfoyle-docs-files-search"
+  ]
+}

@@ -1,0 +1,238 @@
+---
+title: "ApiConfig_MS – Overview, Controllers & Services"
+description: "This page documents the ApiConfig_MS microservice structure with emphasis on configuration and document services across composition root, controllers, services, and DTO/model layers. It explains how the service is bootstrapped via DI, configuration, EF Core contexts, repositories, and hosted services, and how controllers delegate to service interfaces using DTOs. The page is intended to give developers a clear map of responsibilities, boundaries, and integration points for maintaining or extending API configuration capabilities."
+---
+
+## Purpose & Scope
+ApiConfig_MS is a microservice focused on API configuration management and related document or payload orchestration. The available context indicates a layered architecture with a composition root that wires the service, controllers that expose HTTP endpoints, a service layer that owns business logic and orchestration, and DTO/POCO models that carry data between layers. This documentation explains how these layers are expected to fit together, based strictly on the available controllers and DTO definitions and the high‑level directory descriptions.
+
+This microservice sits as a configuration and coordination layer in a broader system. Its controllers and services provide a cohesive API surface that accepts configuration payloads, validates and orchestrates changes, and returns standardized responses. The emphasis on `GenericAPIResponse<T>` in controllers suggests a unified response envelope for success and error cases, which is important for client‑side consistency and for middleware or API gateways that rely on predictable response shapes.
+
+The scope of this page includes the composition root (startup and dependency registration), controller endpoints, the service layer responsibilities, and DTO/POCO structures that move through the API. It explicitly covers how controllers delegate to service interfaces, how DTOs are bound and returned, and how dependency injection is expected to wire the system. The documentation also clarifies what is not visible in evidence, such as exact DI registrations, validator implementations, repository methods, or full service logic.
+
+Out of scope are details that are not present in the code snippets or directory descriptions, such as actual EF Core entity definitions, specific repository methods, concrete caching implementations, or detailed middleware pipelines. When details are missing, this page calls that out explicitly rather than inferring behavior. The documentation remains grounded in the existing controllers and DTOs and the stated directory responsibilities.
+
+Architecturally, ApiConfig_MS follows common ASP.NET Core layering patterns: a composition root performs `Program/Main` wiring, the controller layer provides a thin HTTP façade, the service layer implements application logic, and DTO/POCO classes provide serialization‑friendly data contracts. The documentation highlights this flow and calls attention to integration points like validators, hosted listeners, and Swagger/OpenAPI wiring that are referenced in the composition root directory description.
+
+## Quick Facts
+The quick facts table summarizes the ApiConfig_MS project unit, its core layers, and missing standard repository documentation files. It provides a compact view of the system inventory so developers can orient themselves before exploring each layer in detail. The entries are strictly derived from the provided context and entity manifest.
+
+The project does not list standard repository documentation files (`README.md`, `CONTRIBUTING.md`, `LICENSE`), which is important for onboarding and governance. This section makes those gaps explicit to encourage documentation hygiene and clarify why some behavior details are not available.
+
+| Name | Type | Purpose | Layer/Category | Notes |
+| --- | --- | --- | --- | --- |
+| ApiConfig_MS | ProjectUnit | Microservice for API configuration and related payload/document orchestration | Service Boundary | High‑level unit for all layers in this page |
+| Composition and startup infrastructure (unnamed directory) | Directory | Program/Main, DI registration extensions, DbContexts, repositories, validators, hosted listeners, Swagger/middleware wiring | Composition Root | Detailed implementation not available in snippets |
+| Controllers (unnamed directory) | Directory | ASP.NET Core MVC controllers exposing HTTP endpoints; thin façade over service interfaces | Presentation Layer | Includes UiApiConfigController and APIConfigController |
+| Service implementation layer (unnamed directory) | Directory | Business/application logic, validation, caching, external integration orchestration | Application Layer | High‑level description only |
+| DTO/POCO directory (unnamed directory) | Directory | Request/response and configuration payload DTOs; mapping and upload models | Data Contracts | DTOs are passive carriers |
+| POCO model/DTO directory (unnamed directory) | Directory | Persistence entities, log models, mapping entities, export/archival structures | Data Contracts / Persistence Models | Used across controllers/services/repositories |
+| README.md | MissingFile | Standard project overview and setup documentation | Documentation | Missing from evidence |
+| CONTRIBUTING.md | MissingFile | Contribution guidelines and workflow | Documentation | Missing from evidence |
+| LICENSE | MissingFile | Licensing terms | Documentation | Missing from evidence |
+
+## Architecture/Structure
+The ApiConfig_MS architecture is described as a layered system with a composition root responsible for bootstrapping, a controller layer for HTTP handling, a service layer for orchestration, and DTO/POCO layers for data exchange. The structure aligns with standard ASP.NET Core practices, where dependency injection wires controllers to services and services to infrastructure components such as repositories and EF Core DbContexts. The description emphasizes that DTOs are passive and contain no business logic.
+
+The composition root is responsible for wiring `Program/Main`, DI registration extensions, read/write `DbContext` instances, repositories, validators, hosted listeners, middleware, and Swagger/OpenAPI. This provides the boundary between the ASP.NET Core host and the application/service layer. The evidence does not include the actual `Program` code or DI registration methods, so this section describes those responsibilities at a high level.
+
+Controllers (`UiApiConfigController` and `APIConfigController`) are presented as thin HTTP façades that bind DTOs from requests, call into service interfaces, and translate `GenericAPIResponse<T>` into `IActionResult` responses. The controller responsibilities are supported by the code snippet availability and the action names listed in the context. Each action name indicates a clear configuration‑oriented responsibility (e.g., saving API masters, updating mappings, or fetching configuration data).
+
+The service layer is described as orchestrating validation, external provider integrations, caching, and other business logic. The details of service implementations are not present in snippets, so this documentation focuses on the role and expected interactions rather than concrete algorithms. DTO/POCO layers provide serialization‑friendly payloads such as API master records, step mappings, request/response envelopes, upload models, and common configuration properties.
+
+### Architectural Flow Diagram
+The following diagram depicts the layer flow from the composition root into controllers, services, and DTO/POCO models. It includes infrastructure components mentioned in the directory description, such as DbContexts and hosted services, without inventing implementation detail.
+
+```mermaid
+flowchart TD
+    A[ApiConfig_MS ProjectUnit] --> B[Composition Root: Program/Main + DI + DbContexts + Repositories + Validators + Hosted Services + Middleware + Swagger]
+    B --> C[Controllers: UiApiConfigController, APIConfigController]
+    C --> D[Service Implementation Layer]
+    D --> E[DTO/POCO Directory: configuration payloads, request/response models]
+    D --> F[POCO model/DTO Directory: persistence and log entities]
+    note1["Controllers are thin HTTP façades; services orchestrate logic"]:::note
+    note2["DTO/POCO types are passive data carriers"]:::note
+    C -.-> note1
+    E -.-> note2
+    classDef note fill:#f5f5f5,stroke:#999,stroke-width:1px,color:#333
+```
+
+### Composition Root Responsibilities
+The composition root establishes the dependency graph for the application. Based on the directory description, it includes:
+- `Program/Main` bootstrapping for the ASP.NET Core host
+- DI registration extensions for repositories, services, and validators
+- EF Core `DbContext` registration (read/write contexts)
+- hosted listener services for background tasks
+- configuration loading for connection strings and feature flags
+- middleware and Swagger/OpenAPI registration
+
+Detailed implementation is not available in the code snippets, so this documentation does not specify method names or DI extensions. The expected role is to assemble infrastructure dependencies and expose them to the controller and service layers through constructor injection.
+
+### Controller Layer Responsibilities
+The controller layer uses ASP.NET Core MVC to define HTTP endpoints. Each controller is described as a thin façade that binds inputs and delegates to service interfaces. The controller actions and their names are visible in the context, providing a clear list of configuration operations:
+- `UiApiConfigController` actions such as `SaveNewApi`, `DeleteAPIMasterNew`, `SaveServiceMaster`, `UpdateServiceMaster`, and `SaveEncryptionMaster`
+- `APIConfigController` actions such as `GetApiProcess`, `UpdateJSONUploadMaster`, `UpdateAPIMaster`, and `GetDataBaseMasters`
+
+Actions typically return `GenericAPIResponse<T>` wrapped into `IActionResult`. The response envelope indicates a normalized response pattern for success/failure reporting.
+
+### Service Layer Responsibilities
+The service implementation layer is described as the business logic and orchestration component. It coordinates validation, caching, external provider integration, and configuration persistence. The code snippets do not contain service implementations, so the documentation focuses on the described responsibilities and patterns (service/orchestrator, adapter, facade, strategy) without attributing specific code to those patterns.
+
+### DTO/POCO Layer Responsibilities
+DTO and POCO directories hold serialized payload structures used between controllers, services, and persistence layers. Snippets show DTOs such as `apiprocess`, `ApiConfigCommonDTO`, `uiapimasterwithstepapimap`, `uistepapimapdto`, and `apirequestconfigmap`. These are described as public property containers with no behavior. Additional DTOs such as `apijsonrequest`, `apijsonresponse`, `uploadfile`, and `uiapiencryptionmasterdto` are referenced in the context, but their exact structures are not provided in snippets.
+
+## Key Components
+Key components in ApiConfig_MS include the two controllers, the service layer, and a set of DTOs/POCOs that define the API’s request and response shapes. The controllers are central to the API surface area, and the DTOs provide a stable data contract across layers. This section catalogs these components and explains their responsibilities as supported by the available evidence.
+
+Controllers are deliberately thin: they perform model binding, call a service interface, await a `GenericAPIResponse<T>`, and convert it into an HTTP response. This pattern enforces separation of concerns: controllers focus on HTTP handling while services encapsulate validation and domain logic. The DTOs are designed for serialization and map to the specific configuration tasks represented by each controller action.
+
+### Controllers
+`UiApiConfigController` and `APIConfigController` are the main presentation layer endpoints. Both are described as delegating logic to service interfaces. The action list demonstrates a focus on configuration masters, mappings, and upload operations. Because the exact action signatures are not visible in the snippet list, only the action names are documented here.
+
+```text
+UiApiConfigController actions: SaveNewApi, DeleteAPIMasterNew, SaveServiceMaster, UpdateServiceMaster, GetAllUIJsonUploadMaster, SavePartnervaluemapNew, DownloadProductJsonNew, GetAPIConfigSuggestedKey, SaveEncryptionMaster
+APIConfigController actions: GetApiProcess, UpdateJSONUploadMaster, UpdateModuleFormApiMaster, UpdateAPIMaster, Updatemessagelistfromdb, CompareAPI, GetDataBaseMasters, SaveModuleFormApiMaster, GetFileData, GetModuleFormApiMaster
+```
+
+### DTOs and POCOs
+The DTOs in the `DTOs` directory are passive data structures. The files available in snippets show that each DTO uses public properties without methods or logic, aligning with a data‑carrier role. The presence of multiple mapping and configuration DTOs indicates that the API supports detailed configuration scenarios such as step‑to‑API mapping and request configuration mapping.
+
+```text
+DTOs with snippet evidence: apiprocess, ApiConfigCommonDTO, uiapimasterwithstepapimap, uistepapimapdto, apirequestconfigmap
+Referenced DTOs without snippet detail: apijsonrequest, apijsonresponse, uploadfile, uiapiencryptionmasterdto
+```
+
+### DTO Relationship Diagram
+The following class diagram illustrates the conceptual relationships between DTOs based on naming and usage context. It is intentionally high‑level and does not imply specific properties or methods beyond existence.
+
+```mermaid
+classDiagram
+    class UiApiConfigController
+    class APIConfigController
+    class apiprocess
+    class ApiConfigCommonDTO
+    class uiapimasterwithstepapimap
+    class uistepapimapdto
+    class apirequestconfigmap
+
+    UiApiConfigController --> ApiConfigCommonDTO : binds/returns
+    UiApiConfigController --> uiapimasterwithstepapimap : binds/returns
+    UiApiConfigController --> uistepapimapdto : binds/returns
+    APIConfigController --> apiprocess : binds/returns
+    APIConfigController --> apirequestconfigmap : binds/returns
+    uiapimasterwithstepapimap --> uistepapimapdto : aggregates
+    note "DTOs are passive carriers with no business logic" as N1
+    N1 .. apiprocess
+```
+
+### Component Catalog
+The table below lists core components and their responsibilities. Where method signatures or properties are not available, the entry notes that only high‑level responsibilities are known.
+
+| Component | Type | Purpose/Responsibility | Key Methods or Properties | Used By |
+| --- | --- | --- | --- | --- |
+| UiApiConfigController | Controller | Exposes UI‑focused API configuration endpoints; delegates to `IUiApiConfigService` | Actions: `SaveNewApi`, `DeleteAPIMasterNew`, `SaveServiceMaster`, `UpdateServiceMaster`, `GetAllUIJsonUploadMaster`, `SavePartnervaluemapNew`, `DownloadProductJsonNew`, `GetAPIConfigSuggestedKey`, `SaveEncryptionMaster` | UI clients, service layer |
+| APIConfigController | Controller | Exposes core API configuration endpoints; delegates to API config service | Actions: `GetApiProcess`, `UpdateJSONUploadMaster`, `UpdateModuleFormApiMaster`, `UpdateAPIMaster`, `Updatemessagelistfromdb`, `CompareAPI`, `GetDataBaseMasters`, `SaveModuleFormApiMaster`, `GetFileData`, `GetModuleFormApiMaster` | API consumers, service layer |
+| apiprocess | DTO | Transfers API process configuration data | Public properties only; no methods (full list not available) | APIConfigController, services |
+| ApiConfigCommonDTO | DTO | Encapsulates common API configuration properties such as IDs and endpoint metadata | Public properties only; no methods (full list not available) | Controllers, services |
+| uiapimasterwithstepapimap | DTO | Aggregates a UI API master record with step‑to‑API mapping collection | Public properties only; no methods | UiApiConfigController, services |
+| uistepapimapdto | DTO | Represents step‑to‑API configuration mappings | Public properties only; no methods | UiApiConfigController, services |
+| apirequestconfigmap | DTO | Represents mappings between incoming API request characteristics and config metadata | Public properties only; no methods | APIConfigController, services |
+
+## Usage/Integration
+ApiConfig_MS exposes its functionality through the two controllers. Clients interact by sending DTO‑shaped JSON payloads to endpoints, and the controller methods delegate to the service layer. The service layer returns a `GenericAPIResponse<T>`, which the controller maps to an `IActionResult`. This consistent response envelope standardizes how clients handle success and failure across the API.
+
+The usage flow is intentionally thin in the controller: no complex logic is present at the HTTP boundary, and DTOs are bound directly from the request. This pattern promotes maintainability and testability because the service layer becomes the single place where validation and orchestration occur. The exact HTTP route templates and attribute decorations are not visible in the snippets, so clients should verify route definitions directly in the controller files when integrating.
+
+### Typical Request/Response Flow
+The following sequence diagram shows a high‑level request flow based on the available controller and DTO context.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant UiApiConfigController
+    participant APIConfigController
+    participant ServiceLayer
+    participant DTOs
+
+    Client->>UiApiConfigController: Send request with DTO payload
+    UiApiConfigController->>ServiceLayer: Call service interface with DTO
+    ServiceLayer->>DTOs: Use DTOs for mapping/validation
+    ServiceLayer-->>UiApiConfigController: Return GenericAPIResponse<T>
+    UiApiConfigController-->>Client: IActionResult with GenericAPIResponse<T>
+
+    note over UiApiConfigController,ServiceLayer: Controllers are thin; services orchestrate validation and logic
+```
+
+### Endpoint Catalog
+The table lists known actions and their general usage. HTTP methods are not specified in the provided context and should be confirmed in controller attributes.
+
+| Controller | Action | HTTP Method | Input DTO | Output/Response Type | Purpose/Notes |
+| --- | --- | --- | --- | --- | --- |
+| UiApiConfigController | SaveNewApi | Not specified in context | ApiConfigCommonDTO or related DTO | `GenericAPIResponse<T>` | Saves new API configuration master record |
+| UiApiConfigController | DeleteAPIMasterNew | Not specified in context | Identifier DTO (not shown) | `GenericAPIResponse<T>` | Deletes API configuration master |
+| UiApiConfigController | SaveServiceMaster | Not specified in context | DTO not shown | `GenericAPIResponse<T>` | Saves service master configuration |
+| UiApiConfigController | UpdateServiceMaster | Not specified in context | DTO not shown | `GenericAPIResponse<T>` | Updates service master configuration |
+| UiApiConfigController | SaveEncryptionMaster | Not specified in context | uiapiencryptionmasterdto (structure not shown) | `GenericAPIResponse<T>` | Saves encryption master configuration |
+| APIConfigController | GetApiProcess | Not specified in context | apiprocess (likely query payload) | `GenericAPIResponse<T>` | Retrieves API process configuration |
+| APIConfigController | UpdateAPIMaster | Not specified in context | ApiConfigCommonDTO or related DTO | `GenericAPIResponse<T>` | Updates API master configuration |
+| APIConfigController | GetDataBaseMasters | Not specified in context | None/DTO not shown | `GenericAPIResponse<T>` | Fetches database master configuration list |
+| APIConfigController | GetFileData | Not specified in context | uploadfile (structure not shown) | `GenericAPIResponse<T>` | Retrieves file data (upload/download support) |
+
+### Integration Guidance
+New endpoints should follow the same thin‑controller pattern:
+- Define a DTO class in the DTO/POCO directories for any payload or response that crosses the API boundary.
+- Add a controller action that binds the DTO from the request and calls a service interface.
+- The service implementation should perform validation, orchestration, repository access, and return `GenericAPIResponse<T>`.
+- Controllers should map the response to `IActionResult` without introducing business logic.
+
+Detailed route definitions, attribute usage, and HTTP method selections must be validated in the controller source files because the snippet list does not expose those annotations.
+
+## Dependencies/Relationships
+ApiConfig_MS layers depend on each other in a clear, directional manner. Controllers depend on service interfaces, services depend on repositories, DbContexts, validators, and hosted services, and DTO/POCO models are shared across all layers. The composition root is responsible for wiring these dependencies using dependency injection, configuration, and middleware registration.
+
+The dependency structure minimizes coupling between presentation and infrastructure. Controllers do not instantiate services directly; instead they receive service interfaces through constructor injection as implied by the context. Services depend on infrastructure such as EF Core DbContexts and repositories, and validators are registered in the composition root to enforce request and configuration rules. Hosted listeners and middleware are likewise registered at startup to provide background processing and cross‑cutting concerns.
+
+### Dependency Flow Diagram
+The following flowchart visualizes the dependency relationships based on the directory responsibilities. It does not include specific class names where they are not available in evidence.
+
+```mermaid
+flowchart LR
+    CR[Composition Root: Program/Main + DI + DbContexts + Validators + Hosted Services + Middleware] --> C[Controllers]
+    C --> S[Service Implementation Layer]
+    S --> D1[DTO/POCO Directory]
+    S --> D2[POCO Model/DTO Directory]
+    S --> R[Repositories/DbContexts]
+    D1 -. shared .- C
+    D2 -. shared .- C
+    note "Controllers depend on service interfaces; services depend on infrastructure" as N2
+    N2 .. S
+```
+
+### Composition Root Wiring
+The composition root is the single place where dependencies are registered. While the actual registration code is not visible, the directory description indicates the following relationships are configured there:
+- Controller to service interface registrations
+- Service layer to repositories and DbContexts
+- Validator registration for DTOs and configuration entities
+- Hosted listener services for background tasks
+- Swagger/OpenAPI and middleware integration
+
+## Error Handling/Edge Cases
+The controllers return `GenericAPIResponse<T>` wrapped in `IActionResult`, which implies a structured approach to communicating errors and success states. The exact error schema and status code mapping are not visible in the snippets, but the use of a generic response envelope suggests standardized fields such as status, code, and message.
+
+Validation is likely enforced in the service layer and through validators registered in the composition root. The directory description explicitly mentions validators, which implies that requests and configuration payloads are checked before persistence or further processing. Because validator implementations are not in evidence, this section does not list specific rules.
+
+Edge cases are inferred from the configuration domain and available DTOs:
+- Invalid or incomplete API configuration payloads (e.g., missing IDs or endpoint metadata in `ApiConfigCommonDTO`)
+- Missing mapping relationships for step‑to‑API mappings (`uistepapimapdto` and `uiapimasterwithstepapimap`)
+- File upload or retrieval errors for `uploadfile` DTO scenarios
+
+Specific error conditions, exception handling logic, or logging behavior must be verified in the service layer code and middleware, which are not present in the snippets. This documentation therefore limits itself to the structural patterns and response envelope usage described in the context.
+
+## Related Components
+ApiConfig_MS relies on DTO/POCO directories that are likely shared with other services or layers, especially for configuration and mapping payloads. When creating cross‑links to other documentation pages, prioritize repositories, DbContexts, validators, and middleware, as these are central to the composition root but are not detailed in this page.
+
+Related directories include:
+- DTO/POCO directory with configuration payloads, mappings, encryption/save models, CSV upload models, and request/response shapes
+- POCO model/DTO directory with persistence entities, request/response logging models, and changelog or export/archival records
+
+Documentation gaps are apparent due to missing `README.md`, `CONTRIBUTING.md`, and `LICENSE` files. These should be created or linked from project‑level documentation to improve onboarding and clarify development and licensing practices.

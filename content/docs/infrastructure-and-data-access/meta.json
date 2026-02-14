@@ -1,0 +1,7 @@
+{
+  "title": "Infrastructure and Data Access",
+  "pages": [
+    "infra-database-and-repositories",
+    "infra-platform-and-integrations"
+  ]
+}

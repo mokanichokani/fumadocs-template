@@ -1,0 +1,106 @@
+---
+title: ".github/scripts – CI/CD Helper Scripts"
+description: "Overview of the .github/scripts directory as a collection of repository-level automation and helper scripts that support CI/CD workflows, releases, changelog generation, and publishing tasks."
+---
+
+## Purpose & Scope
+
+The `.github/scripts` directory provides GitHub-oriented automation and helper scripts for repository workflows. These workflows include CI/CD pipelines, release and versioning processes, changelog generation, and publishing tasks.
+
+The directory focuses on DevOps automation and developer tooling. It does not contain application runtime code or traditional application layers.
+
+This page describes the directory’s role, its responsibilities within repository automation, and how it connects to workflows that live under `.github`.
+
+```mermaid
+flowchart LR
+  repoDevelopers[Developers] --> scriptsDir[`.github/scripts`]
+  ciPipelines[CI/CD pipelines] --> scriptsDir
+  scriptsDir --> releaseProcess[Release process]
+  scriptsDir --> devWorkflows[Developer workflows]
+```
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| Location | `.github/scripts` |
+| Primary role | Repository-level automation and helper scripts |
+| Main domains | DevOps automation and developer tooling |
+| Excluded scope | Application runtime code and traditional application layers |
+| Integration point | GitHub-oriented workflows under `.github` |
+| Architectural layer | Infrastructure and automation for the development lifecycle |
+
+## Architecture & Responsibilities
+
+The `.github/scripts` directory sits inside `.github`, which centralizes repository-level configuration and automation. The scripts support the development lifecycle and repository governance rather than runtime concerns.
+
+The scripts follow a task-runner and automation pattern. They favor modular, reusable helpers and composition of small scripts over traditional application patterns such as MVC or Repository.
+
+### Flow of responsibilities
+
+```mermaid
+flowchart TD
+  scriptsDir[`.github/scripts`] --> helperUtilities[Helper utilities]
+  scriptsDir --> taskRunnerModules[Task-runner modules]
+  taskRunnerModules --> workflowEntrypoints[Workflow entrypoints]
+  helperUtilities --> workflowEntrypoints
+  workflowEntrypoints --> repoAutomation[Repository automation layer]
+```
+
+### Primary responsibilities
+
+| Domain | Example tasks | Notes |
+| --- | --- | --- |
+| Release and versioning | Release automation and version management | Part of CI/CD release flows |
+| Changelog generation | Produce or update changelog data | Supports transparent release history |
+| Publishing tasks | Support publishing-related automation | Runs as part of repository workflows |
+| General CI/CD helpers | Common helper steps for pipelines | Focus on reusable script helpers |
+| Developer tooling | Repository-level utilities for developers | Complements, not replaces, application code |
+
+## Integration with CI/CD Workflows
+
+The `.github` directory centralizes GitHub Actions workflows and other configuration. These workflows use `.github/scripts` as an automation layer for CI/CD and governance.
+
+Workflows trigger scripts for release and versioning, changelog generation, publishing, and other helper tasks. The scripts act as the implementation detail for these repository-level workflows.
+
+```mermaid
+sequenceDiagram
+  participant gha as GitHub Actions
+  participant ciRunner as CI runner
+  participant scriptsDir as `.github/scripts`
+  participant artifactRegistry as Artifact registry
+
+  gha->>ciRunner: Start workflow job
+  ciRunner->>scriptsDir: Run automation scripts (CI/CD, release, changelog, publishing)
+  scriptsDir->>artifactRegistry: Perform publishing-related actions
+  scriptsDir-->>ciRunner: Return task results
+  ciRunner-->>gha: Report workflow status
+```
+
+## Common Tasks & Developer Workflows
+
+The `.github/scripts` directory collects tasks that support automation around releases, changelogs, publishing, and related CI/CD helper operations. These tasks provide building blocks for repository workflows configured under `.github`.
+
+### Typical tasks
+
+Context missing for this section
+
+## Maintenance & Contribution Guidance
+
+The scripts under `.github/scripts` form part of the repository’s infrastructure and automation layer. They support CI pipelines, releases, changelog generation, publishing, and developer workflows.
+
+Maintain contributors should:
+
+- Keep scripts small and focused so they compose cleanly
+- Favor reusable helpers that multiple workflows can share
+- Align changes with the DevOps automation and developer tooling focus, not application runtime concerns
+
+## Security & Execution Model
+
+Scripts in `.github/scripts` run as CI and automation helpers within the repository’s development lifecycle. They operate as part of GitHub-oriented workflows configured under `.github` and interact with CI/CD processes, release flows, changelog generation, and publishing tasks.
+
+High-level expectations:
+
+- Treat scripts as automation that runs in CI or similar execution environments
+- Keep security-sensitive behavior aligned with how repository workflows manage secrets and runner permissions
+- Ensure scripts fit within the repository governance and automation patterns defined under `.github` without introducing runtime application logic

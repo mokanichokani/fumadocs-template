@@ -1,0 +1,8 @@
+{
+  "title": "Backend Microservices",
+  "pages": [
+    "backend-core-services",
+    "backend-config-and-doc",
+    "backend-product-and-ui-config"
+  ]
+}

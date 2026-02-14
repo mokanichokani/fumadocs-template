@@ -1,0 +1,315 @@
+---
+title: "Conversation & Message Services"
+description: "Overview and developer-facing reference for ConversationService and ConversationMessageService in the chat module, focusing on business rules, orchestration, transactions, and side effects."
+---
+
+## Purpose & Scope
+
+`ConversationService` and `ConversationMessageService` form the core application/service layer for chat conversations and messages under `apps/gilfoyle/src/modules/chat/services/`.
+
+These services implement conversation and message business rules, coordinate repositories/ORM, and orchestrate downstream services such as user/participant, attachment/file, notification/socket, and event emitters.
+
+This page focuses on responsibilities, control flow, transaction and event patterns, and integration points. Controller/resolver, gateway, and low-level infrastructure details stay in their own modules and do not appear here beyond how these services interact with them.
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| Location | `apps/gilfoyle/src/modules/chat/services/` |
+| Core services | `ConversationService`, `ConversationMessageService` |
+| Architectural layer | Application/service layer (business logic and orchestration) |
+| Primary responsibilities | Conversation lifecycle, message lifecycle, participants, metadata, access control, side effects |
+| Persistence access | Delegates to repositories/ORM (TypeORM, Conversation/Message repositories) |
+| DTO handling | Validates and transforms controller DTOs using `class-transformer` |
+| Transactions | Uses `@nestjs-cls/transactional` decorators for unit-of-work boundaries |
+| Side effects | Emits events/notifications after transactional updates, integrates with notification/socket services |
+| Downstream services | User/participant services, attachment/file services, notification/socket services, event emitter |
+| Design patterns | Service layer, Repository pattern, DTO/entity mapping, Observer/event-emitter, transactional/unit-of-work |
+
+## Architecture Overview
+
+The chat module directory for services contains `ConversationService` and `ConversationMessageService`. These services sit between presentation components (GraphQL resolvers, controllers, gateways) and persistence/infrastructure components (repositories/ORM, notification and socket subsystems).
+
+### Request and Orchestration Flow
+
+```mermaid
+flowchart TD
+  controller[Controller / GraphQL Resolver]
+  convService[ConversationService]
+  msgService[ConversationMessageService]
+  orm[Repository / ORM]
+  userSvc[User/Participant Service]
+  attachSvc[Attachment/File Service]
+  notifySvc[Notification/Socket Service]
+  eventEmitter[Event Emitter]
+
+  controller --> convService
+  controller --> msgService
+
+  convService --> orm
+  convService --> userSvc
+  convService --> msgService
+  convService --> eventEmitter
+
+  msgService --> orm
+  msgService --> attachSvc
+  msgService --> notifySvc
+  msgService --> eventEmitter
+```
+
+Key points:
+
+- Presentation layer in the chat module accepts GraphQL/HTTP/WebSocket requests and delegates business logic to these services.
+- `ConversationService` focuses on conversations, participants, metadata, access control, and transaction orchestration.
+- `ConversationMessageService` focuses on message lifecycle, including persistence, attachments/mentions, and notifications/websocket events.
+- Both services use repositories/ORM for data access and emit events after transactional updates for notifications and real-time delivery.
+
+## ConversationService Responsibilities
+
+The `ConversationService` implementation in `apps/gilfoyle/src/modules/chat/services/conversation.service.ts` encapsulates the conversation lifecycle and related business rules.
+
+### Responsibility Overview
+
+- Manage conversation lifecycle: create, read, update, delete conversations.
+- Manage participants and conversation-level metadata.
+- Coordinate messages and participants at the conversation level.
+- Enforce access and authorization for conversation operations.
+- Run transactional updates via `@nestjs-cls/transactional` decorators.
+- Emit side effects (events/notifications) after transactional updates.
+- Accept controller inputs such as IDs, DTOs, and pagination parameters.
+- Validate and authorize inputs before persistence.
+- Delegate persistence to a conversation repository/ORM client (TypeORM/Prisma-style via Repository pattern).
+- Call downstream services such as message services and user/participant services.
+- Return persisted entities or DTOs to callers.
+
+### Class-Level View
+
+```mermaid
+classDiagram
+  class ConversationService {
+    <<service>>
+    // Methods for CRUD
+    // Methods for participant management
+    // Methods for orchestration and access control
+  }
+
+  class ConversationRepository {
+    <<repository>>
+  }
+
+  class UserParticipantService {
+    <<service>>
+  }
+
+  class AccessControl {
+    <<component>>
+  }
+
+  class EventEmitter {
+    <<observer>>
+  }
+
+  ConversationService --> ConversationRepository : persistence
+  ConversationService --> UserParticipantService : participants
+  ConversationService --> AccessControl : access checks
+  ConversationService --> EventEmitter : emit events
+```
+
+(Signatures not available; diagram reflects roles only.)
+
+### Responsibilities → Side Effects
+
+| Responsibility | Side effects / Downstream service |
+| --- | --- |
+| Create/update/delete conversations | Conversation repository/ORM for persistence; event emitter to notify about lifecycle changes |
+| Manage participants (add/remove/update) | User/participant services for participant data; repository/ORM for membership changes; event emitter for participant updates |
+| Manage conversation metadata | Repository/ORM for metadata persistence; event emitter for metadata change events |
+| Enforce access rules | Access control logic within service; user/participant services for identity and membership checks |
+| Coordinate messages at conversation level | Delegation to `ConversationMessageService` or message repository; event emitter for derived events |
+| Run transactional updates | `@nestjs-cls/transactional` to wrap repository calls in a unit-of-work; events emitted after successful commit |
+| Accept and validate controller DTOs | `class-transformer` for DTO/entity mapping; error handling and authorization within the service |
+
+## ConversationMessageService Responsibilities
+
+The `ConversationMessageService` implementation in `apps/gilfoyle/src/modules/chat/services/conversation-message.service.ts` centralizes message-level business logic.
+
+### Responsibility Overview
+
+- Handle message lifecycle: create, update, delete, retrieve, mark messages.
+- Coordinate message persistence through repositories/ORM.
+- Validate and transform controller DTOs into entities using `class-transformer`.
+- Perform post-processing steps such as uploads, mentions, and attachments.
+- Integrate with attachment/file services for message attachments.
+- Emit notifications and socket events after message persistence.
+- Return persisted entities or DTOs back to callers.
+- Serve as the primary location for message rules, persistence behavior, and notification/socket integration changes.
+- Use transactional/unit-of-work decorators from `@nestjs-cls/transactional` to bound message operations.
+
+### Class-Level View
+
+```mermaid
+classDiagram
+  class ConversationMessageService {
+    <<service>>
+    // Methods for message CRUD
+    // Methods for marking messages
+    // Helper methods for post-processing
+  }
+
+  class MessageRepository {
+    <<repository>>
+  }
+
+  class AttachmentFileService {
+    <<service>>
+  }
+
+  class NotificationSocketService {
+    <<service>>
+  }
+
+  class EventEmitter {
+    <<observer>>
+  }
+
+  ConversationMessageService --> MessageRepository : persistence
+  ConversationMessageService --> AttachmentFileService : attachments
+  ConversationMessageService --> NotificationSocketService : notifications/websockets
+  ConversationMessageService --> EventEmitter : emit message events
+```
+
+(Signatures not available; diagram reflects roles only.)
+
+### Message Lifecycle Phases
+
+| Phase | Primary action |
+| --- | --- |
+| Input handling | Accept controller DTOs and IDs; validate input; map DTOs to entities using `class-transformer` |
+| Persistence | Call repositories/ORM to create, update, delete, retrieve, or mark messages inside transactional boundaries |
+| Post-processing | Handle uploads, mentions, and attachments through attachment/file services and internal helper methods |
+| Event/notification emission | Emit events and notifications after successful persistence; integrate with notification/socket services and websocket gateway |
+| Output mapping | Map entities to DTOs or output structures for return to controllers/resolvers |
+
+## Transaction & Event Flow (brief)
+
+Both `ConversationService` and `ConversationMessageService` rely on transactional decorators and event emission patterns.
+
+- Use `@nestjs-cls/transactional` to create unit-of-work boundaries around operations that change conversations or messages.
+- Call repositories/ORM inside the transaction to persist changes.
+- Emit events and trigger notification/socket side effects after transaction commits.
+
+```mermaid
+sequenceDiagram
+  participant controller as Controller
+  participant convService as ConversationService
+  participant msgService as ConversationMessageService
+  participant orm as Repository/ORM
+  participant eventEmitter as EventEmitter
+  participant notifySvc as Notification/Socket Service
+
+  controller->>convService: Invoke conversation operation
+  convService->>orm: Transactional update (conversation)
+  orm-->>convService: Persisted conversation
+  convService->>eventEmitter: Emit conversation event (post-commit)
+  eventEmitter->>notifySvc: Dispatch notifications
+
+  controller->>msgService: Invoke message operation
+  msgService->>orm: Transactional update (message)
+  orm-->>msgService: Persisted message
+  msgService->>eventEmitter: Emit message event (post-commit)
+  eventEmitter->>notifySvc: Dispatch notifications/websocket events
+```
+
+## Message Send Sequence (operational)
+
+`ConversationMessageService` orchestrates end-to-end message send operations with attachments and notifications.
+
+- Accept controller DTOs for sending a message.
+- Validate and transform DTOs using `class-transformer`.
+- Persist the message via repositories/ORM inside a transactional boundary.
+- Process attachments and mentions through attachment/file services and internal helper methods.
+- Emit notifications and websocket events to downstream clients.
+
+```mermaid
+sequenceDiagram
+  participant controller as Controller
+  participant msgService as ConversationMessageService
+  participant orm as Repository/ORM
+  participant attachSvc as Attachment/File Service
+  participant notifySvc as Notification/Socket Service
+  participant websocket as Websocket
+
+  controller->>msgService: Send message DTO
+  msgService->>msgService: Validate and transform DTO
+  msgService->>orm: Persist message (transactional)
+  orm-->>msgService: Message persisted
+  msgService->>attachSvc: Handle attachments/uploads
+  msgService->>notifySvc: Prepare notifications/socket payload
+  notifySvc->>websocket: Publish real-time event
+```
+
+(Signature details for methods are not available.)
+
+## DTOs, Mapping & Validation (brief)
+
+The chat services rely on DTO/entity mapping and validation both in the controller/resolver layer and in the service layer.
+
+- Presentation layer in the chat module handles transport-level mapping, authentication/authorization, and initial DTO validation.
+- `ConversationService` and `ConversationMessageService` perform additional validation and transformation of controller DTOs into entities using `class-transformer`.
+- Services enforce business-level validation and access control before invoking repositories or downstream services.
+
+| Responsibility | Typical location |
+| --- | --- |
+| Transport-level request parsing (GraphQL/HTTP/WebSocket) | GraphQL resolver / controller / gateway in the chat module directory |
+| Authentication and initial authorization checks | Presentation layer (resolver/controller) |
+| DTO schema validation | Presentation layer and shared DTO definitions |
+| DTO to entity mapping for business operations | `ConversationService`, `ConversationMessageService` via `class-transformer` |
+| Business rule validation (conversation/message rules) | `ConversationService`, `ConversationMessageService` |
+| Access control tied to conversation participants and metadata | `ConversationService` (with support from user/participant services) |
+
+## Integration Points & Operational Notes
+
+`ConversationService` and `ConversationMessageService` orchestrate several downstream systems. The chat module directory also wires these services with GraphQL resolvers, gateways, and modules.
+
+### Flow for Instrumentation
+
+```mermaid
+flowchart LR
+  controller[Controller / Resolver / Gateway]
+  convService[ConversationService]
+  msgService[ConversationMessageService]
+  orm[Repository / ORM]
+  notifySvc[Notification/Socket Service]
+  attachSvc[Attachment/File Service]
+  eventEmitter[Event Emitter]
+
+  controller --> convService
+  controller --> msgService
+
+  convService --> orm
+  convService --> eventEmitter
+
+  msgService --> orm
+  msgService --> attachSvc
+  msgService --> eventEmitter
+  eventEmitter --> notifySvc
+```
+
+Operational focus points:
+
+- Entry: log and trace at controller/resolver and service entry for conversation and message operations.
+- Transaction boundaries: track `@nestjs-cls/transactional` usage around repository calls in both services.
+- Downstream calls: monitor repository/ORM, attachment/file, user/participant, and notification/socket calls.
+- Event emission: trace event emitter usage and correlation between events and notifications/websocket updates.
+
+### Downstream Services and Checks
+
+| Service | Role | Common checks |
+| --- | --- | --- |
+| Conversation/Message repositories (TypeORM/ORM) | Persist and query conversation and message entities | Connection state, transaction configuration, query performance, schema alignment with DTOs |
+| User/Participant services | Provide participant data and support access control decisions in `ConversationService` | User existence, membership data, authorization responses when conversation operations fail |
+| Attachment/File Service | Handle message attachments and uploads for `ConversationMessageService` | Upload success, file storage connectivity, attachment metadata consistency when messages reference files |
+| Notification/Socket Service | Deliver events/notifications and real-time updates for conversation and message changes | Delivery status, subscription state, websocket connection health, mapping between emitted events and client updates |
+| Event Emitter | Implement Observer-style event emission for side effects | Event names and payloads, listener registration, ordering relative to transactional commits |
+
+These integration points define where to inspect behavior when conversation or message operations fail or side effects do not reach clients.

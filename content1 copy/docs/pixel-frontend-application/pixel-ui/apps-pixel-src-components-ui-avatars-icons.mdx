@@ -1,0 +1,318 @@
+---
+title: "Avatars, Icons, and Animated Icons"
+description: "Presentation-layer documentation for Pixel app avatar and icon primitives, focusing on how they integrate with sidebar, overlay, and wrapper components in apps/pixel/src/components/ui."
+---
+
+## Purpose & Scope
+
+This page describes how avatar and icon-related primitives fit inside `apps/pixel/src/components/ui`. The directory provides the Pixel app’s presentation-layer components and centralizes styling, accessibility wiring, and defaults.
+
+Content focuses on avatar and icon contracts and how they compose with existing wrappers, providers, and overlay components. The page does not describe business logic, data fetching, or components outside the documented directory.
+
+Avatar, icon, and animated-icon behavior appears only as presentational concerns here. Any runtime animation logic that exceeds the given context remains out of scope.
+
+```mermaid
+classDiagram
+    class UiDirectory {
+      <<directory>>
+      +buttons
+      +inputs
+      +dialogs/tooltips/sheets
+      +dropdowns/command/toolbars
+      +sidebar
+      +avatars
+      +icons
+    }
+
+    class SidebarContext {
+      <<context>>
+      +expanded:boolean
+      +openMobile:boolean
+      +setState()
+    }
+
+    class SidebarProvid {
+      <<provider>>
+      +SidebarProvider
+      +cookiePersistence
+    }
+
+    class UiFile {
+      <<file>>
+      +presentational wrappers
+      +cn/CVA styling
+      +Radix/cmdk/Sonner bindings
+    }
+
+    UiDirectory *-- UiFile
+    UiFile ..> SidebarContext
+    UiFile ..> SidebarProvid
+```
+
+## Quick Facts
+
+| Aspect | Value | Source file |
+| --- | --- | --- |
+| Architectural layer | Presentation / UI component layer for the Pixel app | `apps/pixel/src/components/ui/*` (unnamed Directory) |
+| Primary responsibility | Provide composable presentational primitives (buttons, inputs, overlays, menus, toolbars, sidebar, avatars, icons) with centralized styling and accessibility | unnamed (Directory) |
+| Styling approach | Merge Tailwind-style classes via `cn` and variant generators (`class-variance-authority`) | multiple unnamed (File) entries including `button.tsx`, `toolbar.tsx`, sidebar file |
+| Statefulness | Mostly stateless wrappers; sidebar provider supplies shared sidebar state with cookie persistence | unnamed (Directory), sidebar unnamed (File) |
+| Composition pattern | Adapter/decorator wrappers around Radix, `cmdk`, and Sonner primitives; polymorphic `asChild` usage; Context Provider for sidebar | unnamed (Directory), `button.tsx`, sidebar unnamed (File) |
+| Avatar primitives | Presentational wrappers around Radix Avatar primitives (`Avatar`, `AvatarImage`, `AvatarFallback`) | avatar unnamed (File) |
+| Icon contract | `IconProps` interface for SVG icons in the UI layer | icon contract unnamed (File) |
+
+## Component Overview
+
+The directory groups small presentational components that wrap primitives and centralize styling, attributes, and accessibility behavior.
+
+High-level groups that relate to avatars and icons:
+
+- Stateless wrappers
+  - `dropdown-menu.tsx`
+  - `dialog.tsx`
+  - `alert-dialog.tsx`
+  - `sheet.tsx`
+  - `command.tsx`
+  - `tooltip` wrappers
+  - `popover` wrappers
+  - `card.tsx`
+  - `input.tsx`
+  - avatar wrappers file
+- Toolbar primitives
+  - `toolbar.tsx` with toolbar buttons, groups, toggle items, tooltip content, and split buttons
+- Dialog and sheet wrappers
+  - `dialog.tsx` for modal dialogs
+  - `alert-dialog.tsx` for confirmation flows
+  - `sheet.tsx` for drawers/sheets
+- Sidebar components
+  - sidebar file with `SidebarContext`, `SidebarProvider`, and many sidebar subcomponents that may host icons or avatars
+- Polymorphic button
+  - `button.tsx` for a central Button with `asChild` polymorphism and `buttonVariants`
+- Avatar and icon contracts
+  - avatar file that wraps Radix Avatar primitives
+  - icon contract file that defines `IconProps`
+
+Conceptual placement for avatars and icons:
+
+- Avatars
+  - Presentational-only wrappers next to other Radix-based primitives
+  - Likely used inside sidebar items, toolbars, cards, dialogs, sheets, or dropdowns as children
+- Icons
+  - `IconProps` provides a shared contract for SVG icons
+  - Multiple UI wrappers reference `lucide-react` icons, which align with `IconProps`-style usage
+
+```mermaid
+classDiagram
+    class PresentationalWrappers {
+      <<group>>
+      dropdownMenu
+      dialog/alertDialog
+      sheet
+      tooltip/popover
+      card
+      input
+      avatar
+      command
+    }
+
+    class ToolbarPrimitives {
+      <<group>>
+      ToolbarRoot
+      ToolbarButton
+      ToolbarSplitButton
+      ToolbarToggleItem
+    }
+
+    class OverlayWrappers {
+      <<group>>
+      Dialog
+      AlertDialog
+      Sheet
+      TooltipContent
+      PopoverContent
+    }
+
+    class ButtonPolymorphic {
+      <<file>>
+      +Button(asChild)
+    }
+
+    class AvatarPrimitives {
+      <<file>>
+      +Avatar
+      +AvatarImage
+      +AvatarFallback
+    }
+
+    PresentationalWrappers <|-- AvatarPrimitives
+    PresentationalWrappers <|-- ToolbarPrimitives
+    PresentationalWrappers <|-- OverlayWrappers
+    ButtonPolymorphic ..> ToolbarPrimitives
+    ButtonPolymorphic ..> OverlayWrappers
+```
+
+### Files → Responsibilities
+
+| File (Entity Manifest name) | Responsibility | Notes / where avatar/icon code likely appears |
+| --- | --- | --- |
+| `apps/pixel/src/components/ui/sidebar.tsx` (unnamed File) | Sidebar UI layer; defines `SidebarContext`, `SidebarProvider`, and many stateless sidebar subcomponents with `cn`/CVA styling and tooltip decoration | Sidebar items and actions often render icons from `lucide-react`; avatar components may compose into menu or header/footer slots as children |
+| `apps/pixel/src/components/ui/dropdown-menu.tsx` (unnamed File) | Wrap Radix DropdownMenu primitives; provide standardized styling, data-slot attributes, and indicators | Menu items often include icons via children, using `lucide-react` and `IconProps`-like contracts; avatar components can render inside menu content |
+| `apps/pixel/src/components/ui/toolbar.tsx` (unnamed File) | Toolbar primitives and prop interfaces; standardize variants, classNames, and tooltip behavior for toolbar controls | Toolbar buttons typically show icons from `lucide-react`; avatar components can appear inside toolbar groups or split buttons as children |
+| `apps/pixel/src/components/ui/dialog.tsx` (unnamed File) | Presentational wrappers around Radix Dialog primitives with className merging and optional close button | Icon usage includes close icons from `lucide-react`; avatars can appear in `DialogHeader`, `DialogContent`, or `DialogFooter` as descendants |
+| `apps/pixel/src/components/ui/alert-dialog.tsx` (unnamed File) | Wrap Radix Alert Dialog primitives and apply button variants | Icons appear in actions or descriptive content through composition; avatars can be placed inside dialog content |
+| `apps/pixel/src/components/ui/sheet.tsx` (unnamed File) | Sheet/drawer UI wrappers around Radix dialog primitives | Sheet headers and content often contain icons or avatars as presentational elements |
+| `apps/pixel/src/components/ui/command.tsx` (unnamed File) | Command-palette UI primitives on top of `cmdk` and dialog wrappers | Command items may display icons next to labels; avatar components can appear in command items or empty states |
+| `apps/pixel/src/components/ui/button.tsx` (unnamed File) | Polymorphic `Button` with `asChild`, `buttonVariants`, and `cn` | Icons render inside button children; avatars can serve as `asChild` content when needed |
+| `apps/pixel/src/components/ui/card.tsx` (unnamed File) | Card primitives for structured content and actions | Avatars and icons render inside card header, content, or action slots as children |
+| `apps/pixel/src/components/ui/input.tsx` (unnamed File) | Styled `<input>` primitive with `data-slot="input"` | Icon adornments compose around this input using other wrappers; avatar composition occurs outside this file |
+| Icon contract unnamed (File) | `IconProps` interface defines SVG icon visual, accessibility, and event props | Icon components across the directory rely on this TypeScript contract |
+| Avatar primitives unnamed (File) | `Avatar`, `AvatarImage`, `AvatarFallback` wrappers around Radix Avatar primitives | Central place for avatar styling and attribute defaults; other UI files treat avatars as children |
+
+## Interactions with Overlay & Provider Primitives
+
+Avatar and icon components integrate with overlay and provider primitives through composition. Wrappers expose consistent APIs; avatars/icons pass through as children, triggers, or contextual content.
+
+Key interaction patterns:
+
+- Sidebar with overlay and icons
+  - `apps/pixel/src/components/ui/sidebar.tsx` defines `SidebarContext` and `SidebarProvider`
+  - Sidebar subcomponents can render `Tooltip` wrappers and `lucide-react` icons
+  - Avatars compose into sidebar header, footer, or menu entries as children
+- Dropdowns and menus
+  - `dropdown-menu.tsx` wraps Radix DropdownMenu primitives
+  - Icon components render in menu items or indicators
+  - An avatar may act as a trigger by composing wrapped `DropdownMenu.Trigger` and avatar children
+- Tooltips and toolbars
+  - `toolbar.tsx` defines toolbar primitives plus a `TooltipContent` wrapper
+  - Toolbar buttons include icons from `lucide-react`
+  - Avatars can appear in toolbar groups with tooltip wrappers for extra info
+- Dialogs, alert dialogs, sheets
+  - `dialog.tsx`, `alert-dialog.tsx`, and `sheet.tsx` provide overlay content areas
+  - Icon components (e.g., close icons) integrate through children and `lucide-react`
+  - Avatars can display inside dialog or sheet headers and content
+
+### Sequence: Avatar triggers an overlay
+
+```mermaid
+sequenceDiagram
+    participant User as User
+    participant SidebarContext as SidebarContext
+    participant SidebarProvid as SidebarProvider
+    participant AvatarFile as AvatarWrappersFile
+    participant OverlayFile as OverlayWrapperFile
+
+    User->>AvatarFile: Click `Avatar` (composed in UI)
+    AvatarFile->>OverlayFile: Use `DialogTrigger`/`DropdownMenu.Trigger` as parent
+    OverlayFile->>SidebarContext: Optionally read sidebar state (e.g., layout)
+    SidebarContext-->>SidebarProvid: Provide expanded/mobile state
+    OverlayFile-->>User: Render overlay content with icons/avatars
+```
+
+### Flow: Overlay control flow with icons/avatars
+
+```mermaid
+flowchart TD
+    avatarTrigger[Avatar or Icon Trigger]
+    overlayTriggerWrapper[Overlay Trigger Wrapper (e.g., DropdownMenu.Trigger, DialogTrigger)]
+    overlayRoot[Overlay Root Wrapper (Dialog/AlertDialog/Sheet/Dropdown)]
+    overlayContent[Overlay Content Component]
+    sidebarContext[SidebarContext via SidebarProvider]
+
+    avatarTrigger --> overlayTriggerWrapper
+    overlayTriggerWrapper --> overlayRoot
+    overlayRoot --> overlayContent
+    sidebarContext --> overlayContent
+```
+
+## Patterns & Best Practices
+
+Derived patterns relevant to avatar and icon usage in this directory:
+
+- Small stateless wrappers
+  - Most files define stateless functional components
+  - Components forward props to DOM or Radix/cmdk primitives without new state
+- Wrapper/adapter around primitives
+  - `dropdown-menu.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `command.tsx`, toolbar file, tooltip/popover files, avatar file
+  - Wrappers inject consistent `className`, `data-slot` attributes, and minimal structural elements
+- Polymorphic and `asChild` patterns
+  - `button.tsx` uses `@radix-ui/react-slot` to support `asChild`
+  - Sidebar and other files mention Slot usage for polymorphism
+- Variant-driven styling
+  - `button.tsx`, toolbar file, and sidebar file reference variant generators (`buttonVariants`, `toolbarButtonVariants`, `sidebarMenuButtonVariants`)
+  - Components compute classes from CVA configuration and merge with `cn`
+- Accessibility wiring
+  - `form.tsx` exposes `FormField`, `FormItem`, `useFormField`, and control/label wrappers that centralize ARIA attributes
+  - Tooltip, dialog, alert dialog, sheet, and command wrappers preserve Radix/cmdk semantics
+- Context Provider pattern
+  - Sidebar file defines `SidebarContext` and `SidebarProvider`
+  - Supports controlled vs uncontrolled usage and cookie persistence
+- Icon props contract
+  - Icon contract file defines `IconProps` as a DTO/props interface for SVG icons
+  - Ensures consistent visual, accessibility, and event props across icon components
+
+### Pattern → Rationale
+
+| Pattern | When to use | Source / example file |
+| --- | --- | --- |
+| Stateless wrapper around Radix primitive | Need consistent styling and attributes for a primitive without new state | `dropdown-menu.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, avatar unnamed (File) |
+| Polymorphic `asChild` Button | Need a button that renders as another element (e.g., link, icon wrapper) but keeps button styling | `apps/pixel/src/components/ui/button.tsx` |
+| Context Provider for shared layout state | Need to share sidebar expansion/mobile-open state across components and persist it in cookies | `apps/pixel/src/components/ui/sidebar.tsx` (SidebarContext, SidebarProvider) |
+| Variant-driven class composition via CVA | Need multiple visual variants and sizes for a component, including icon-only buttons | `button.tsx` (`buttonVariants`), toolbar file (`toolbarButtonVariants`), sidebar file (`sidebarMenuButtonVariants`) |
+| `cn`-based class merging | Need to combine default Tailwind classes with caller-provided `className` | All wrapper files including `card.tsx`, `input.tsx`, avatar file, `dropdown-menu.tsx` |
+| DTO-style prop/interface contracts | Need typed contracts for toolbar buttons, tooltips, icons, and context values | toolbar file (`ToolbarButtonProps`, `TooltipProps`), sidebar file (`SidebarContextProps`), icon contract file (`IconProps`) |
+| Decorator-style tooltip wrapping | Need to attach tooltips to triggers such as icon buttons or sidebar items | sidebar file (Tooltip wrapping), toolbar file (`TooltipContent`), tooltip wrappers file |
+
+## Implementation Notes (brief)
+
+These notes target authors who modify or add avatar/icon components in `apps/pixel/src/components/ui`.
+
+- Place presentational logic
+  - Implement avatar components in the avatar wrappers file using the same pattern as other Radix-based wrappers
+  - Implement icon components in files that consume the shared `IconProps` interface
+- Reuse wrapper primitives
+  - Use `Button` from `button.tsx` for clickable icons or avatar triggers
+  - Use toolbar primitives from `toolbar.tsx` for icon-based toolbar controls
+  - Use `card.tsx`, `input.tsx`, `dropdown-menu.tsx`, and command wrappers to host icons/avatars as children
+- Integrate overlays
+  - For avatar-driven menus, compose avatar wrappers inside `dropdown-menu.tsx` triggers and content components
+  - For avatar-driven dialogs or sheets, compose avatar wrappers with `dialog.tsx` or `sheet.tsx` primitives (`DialogTrigger`, `DialogContent`, `SheetTrigger`, `SheetContent`)
+  - For context-aware layout, read/write sidebar state through `SidebarContext` and `SidebarProvider` in `sidebar.tsx`
+
+```mermaid
+flowchart TD
+    start[Start: Add avatar/icon UI]
+    chooseType[Choose type: Avatar vs Icon]
+    avatarPath[Use Avatar wrappers file]
+    iconPath[Use IconProps-based icon component]
+    styleStep[Apply cn + CVA variants if needed]
+    a11yStep[Wire accessibility props (labels, aria) via existing wrappers]
+    overlayStep[Compose with Dialog/Sheet/Dropdown/Tooltip wrappers]
+    end[Result: Presentational avatar/icon integrated]
+
+    start --> chooseType
+    chooseType --> avatarPath
+    chooseType --> iconPath
+    avatarPath --> styleStep
+    iconPath --> styleStep
+    styleStep --> a11yStep
+    a11yStep --> overlayStep
+    overlayStep --> end
+```
+
+If additional implementation details are required beyond these patterns, context is missing for this section.
+
+## Accessibility & Theming (brief)
+
+Accessibility and theming behavior depends on shared utilities and wrapper patterns in the directory.
+
+### Checklist
+
+| Check | Why | Where to verify |
+| --- | --- | --- |
+| Use `cn` to merge default and caller-provided classes | Preserve design-system defaults while allowing customization | `button.tsx`, `card.tsx`, `input.tsx`, avatar file, `dropdown-menu.tsx`, `dialog.tsx`, `sheet.tsx`, `alert-dialog.tsx`, `command.tsx` |
+| Respect CVA variants for visual states | Keep icon and avatar-containing components consistent across variants and sizes | `button.tsx` (`buttonVariants`), toolbar file (`toolbarButtonVariants`), sidebar file (`sidebarMenuButtonVariants`) |
+| Forward all props to underlying primitives | Preserve Radix/cmdk accessibility semantics (focus, keyboard, ARIA) | All Radix/cmdk wrapper files (dropdown, dialog, alert-dialog, sheet, toolbar, tooltip, popover, command, avatar) |
+| Use `FormField` and `FormControl` for labeled inputs with icons | Ensure ARIA attributes remain correct when inputs include icons | `apps/pixel/src/components/ui/form.tsx` |
+| Use tooltip and dialog wrappers for explanations and confirmations | Keep overlays consistent and accessible when triggered by icons or avatars | `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, tooltip wrappers file, `command.tsx` |
+| Apply `IconProps` consistently to SVG icons | Maintain consistent naming, sizing, and accessibility props for icons | icon contract unnamed (File) |
+| Keep sidebar state in `SidebarContext` | Maintain consistent layout behavior for icon-heavy navigation, including mobile and collapsed modes | `apps/pixel/src/components/ui/sidebar.tsx` |

@@ -1,0 +1,8 @@
+{
+  "title": "AI Agents & Workflows",
+  "pages": [
+    "apps-gilfoyle-src-modules-ai-agents",
+    "apps-gilfoyle-src-modules-ai-agents-chat",
+    "apps-gilfoyle-src-modules-ai-agents-mastra"
+  ]
+}

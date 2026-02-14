@@ -1,0 +1,316 @@
+---
+title: "AI Editor Extensions"
+description: "AI-powered inline editing feature for the Pixel TipTap/ProseMirror editor: node views, extensions, DTOs, transports, hooks, and public API integration."
+---
+
+## Purpose & Scope
+
+The `apps/pixel/src/components/organs/editor/extensions/ai` directory implements an AI-powered inline editing feature for a TipTap/ProseMirror-based rich text editor. It connects React UI components, TipTap extensions, editor commands, and AI transports.
+
+This feature covers React hooks and node views, TipTap extensions that register commands, storage and DTO types for AI node state and artifacts, and transport/hooks that connect editor state to backend AI services. It orchestrates AI generation, streaming, insertion, cleanup, and persistence of AI content.
+
+The code in this directory focuses on presentation, editor integration, and service adapter concerns. It does not implement core editor infrastructure, generic persistence layers, or backend AI models.
+
+## Quick Facts
+
+| Item | Responsibility | Primary file / origin |
+| --- | --- | --- |
+| AI inline UI/controller | React components and utilities for inline AI-assisted editing, including selection capture, AI calls, diff rendering, and apply/insert logic | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| AI extension core | TipTap/ProseMirror AI editor extension wiring storage, configuration, HTML parsing/rendering, and commands (`insertAIInline`, `openAIInline`) | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` |
+| AI inline node | TipTap node extension for an AI-powered inline node, including node options, attributes, node view, and `insertAIInline` command | `apps/pixel/src/components/organs/editor/extensions/ai/ai-node.ts` |
+| AI node view | TipTap/React node view that renders `AIInline` inside `NodeViewWrapper` and manages `AINodeAttrs` and `AIStorage` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-node-view.tsx` |
+| AI API integration | DTO-like types and integration with the compose AI agent, chat transport factory, and `useComposeAgent` hook | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+| Outline agent integration | HTTP chat transport and `useOutlineAgent` hook for the "outline" AI agent | `apps/pixel/src/components/organs/editor/extensions/ai/outline-api.ts` |
+| Inline AI hook | `useAIInline` React hook exposing `openAIInline` that calls `editor.commands.insertAIInline` / `editor.commands.openAIInline` | `apps/pixel/src/components/organs/editor/extensions/ai/use-ai-inline.ts` |
+| AI extension public entry | Assembles and re-exports extension factory, UI components, command handlers, and service/provider utilities | `apps/pixel/src/components/organs/editor/extensions/ai/index.ts` |
+| AI extensions directory | Bridges editor presentation and AI backend: React hooks/node views, TipTap extensions, storage/DTO types, and service/transport adapters | `apps/pixel/src/components/organs/editor/extensions/ai/` |
+
+## Architecture Overview
+
+The AI editor extensions form a bridge between the TipTap/ProseMirror editor, React UI components, and backend AI transports. React node views render AI controls, TipTap extensions manage schema and commands, and transport modules manage streaming AI responses.
+
+Key elements:
+
+- `ai-inline.tsx` handles inline AI UI, selection capture, AI invocation, and document updates.
+- `ai-node.ts` defines the AI inline node extension, node view wiring, and commands.
+- `ai-node-view.tsx` embeds `AIInline` into a NodeView and manages node attributes and storage.
+- `ai-extension.ts` wires AI-related storage, configuration, marks, and commands into the editor.
+- `ai-api.ts` and `outline-api.ts` build chat transports and hooks that talk to backend AI agents.
+- `use-ai-inline.ts` and `index.ts` expose a simplified public surface.
+
+```mermaid
+flowchart TD
+  uiNodeView["AIInlineNodeView React<br/>(ai-node-view.tsx)"] --> aiInlineComponent["AIInline React UI<br/>(ai-inline.tsx)"]
+  aiInlineComponent --> aiNodeCommands["AIInline node commands<br/>(ai-node.ts)"]
+  aiNodeCommands --> aiExtensionCommands["AI extension commands<br/>(ai-extension.ts)"]
+  aiExtensionCommands --> aiApiTransport["AI API transport & hooks<br/>(ai-api.ts)"]
+  aiExtensionCommands --> outlineTransport["Outline agent transport<br/>(outline-api.ts)"]
+  aiApiTransport --> streamingResponse["Streaming responses<br/>(editor updates)"]
+  outlineTransport --> streamingResponse
+```
+
+## Data & Type Model (DTOs and Node State)
+
+### Type Model Overview
+
+The AI editor extensions define DTO-like types for AI messages and node state, along with storage shapes for AI artifacts.
+
+From `ai-api.ts`:
+
+- `TextPart` represents a text/message piece for transport and serialization.
+- `MessageWithTextPart` wraps messages with `TextPart` payloads.
+- `ComposeAgentContext` coordinates running the compose AI agent against editor state.
+- `CreateChatTransportOptions` configures chat transport creation.
+
+From `ai-node-view.tsx`:
+
+- `AINodeAttrs` defines persistent attributes for an inline AI node.
+- `AIStorage` manages runtime artifacts and blob URLs.
+
+From `ai-extension.ts`:
+
+- `AIEditorStorage` persists AI session/state at the editor level.
+- `AIExtensionStorage` holds extension-level storage.
+- `AIExtensionOptions` configures the AI extension.
+- `Commands` (type/interface) coordinates AI actions.
+
+```mermaid
+classDiagram
+  class TextPart
+  class MessageWithTextPart
+  class ComposeAgentContext
+  class CreateChatTransportOptions
+  class AINodeAttrs
+  class AIStorage
+  class AIEditorStorage
+  class AIExtensionStorage
+  class AIExtensionOptions
+
+  MessageWithTextPart --> TextPart
+  ComposeAgentContext --> TextPart
+  AIExtensionStorage --> AIEditorStorage
+  AIExtensionOptions --> AIExtensionStorage
+  AIStorage --> AINodeAttrs
+```
+
+### DTOs and Node State Fields
+
+Context does not list individual fields for these types. Only high-level roles are available.
+
+| Type / Field | Purpose | Source file |
+| --- | --- | --- |
+| `TextPart` | Represents a text or message piece in a transport-friendly shape | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+| `MessageWithTextPart` | Message wrapper that includes `TextPart` content | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+| `ComposeAgentContext` | Coordinates prompt construction, token accounting, and application of responses to editor state | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+| `CreateChatTransportOptions` | DTO for configuring chat transport creation | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+| `AINodeAttrs` | Persistent AI node attributes for the inline node | `apps/pixel/src/components/organs/editor/extensions/ai/ai-node-view.tsx` |
+| `AIStorage` (node view) | Repository-like storage for runtime AI artifacts and blob URLs at node-view level | `apps/pixel/src/components/organs/editor/extensions/ai/ai-node-view.tsx` |
+| `AIEditorStorage` | Storage façade for AI session/state at editor level | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` |
+| `AIExtensionStorage` | Extension-level storage that coordinates AI state | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` |
+| `AIExtensionOptions` | DTO-like configuration for the AI extension | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` |
+| `AIInlineProps` | Props DTO passed to `AIInline` node view component | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+
+## UI: Node View and React Components
+
+### `AIInline` and Related Components
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` defines the main inline AI UI.
+
+Key elements:
+
+- `TextPart` React piece renders a single editable text segment, shows AI suggestions/diffs, and applies or cancels replacements.
+- `AIInline` highlights the current selection, prepares context (prefix/selected/suffix), and calls an AI generation hook.
+- An async generate/submit handler validates input, extracts a document slice, converts it to Markdown, collects word context, calls the AI generator, and clears input state.
+- `AIStorage` in this file acts as a persistence façade for prompts, responses, model selection, and related metadata.
+- Helper utilities include `stripSpansKeepText` and an Escape key handler.
+
+### Node View Integration
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-node-view.tsx` integrates `AIInline` into a TipTap React node view.
+
+- Declares `AINodeAttrs` for persistent AI node attributes.
+- Declares an `AIStorage` API for runtime artifacts and blob URLs.
+- Defines a React node view component that renders `AIInline` inside `NodeViewWrapper`.
+- Implements a close/cleanup handler that removes the node and resets editor AI state.
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant AIInline as AIInline React
+  participant NodeView as AIInlineNodeView
+  participant Editor as TipTap Editor
+  participant Transport as AI Transport
+
+  User->>AIInline: Trigger generate/apply
+  AIInline->>Editor: Read selection & context
+  AIInline->>Transport: Call AI generator
+  Transport-->>AIInline: Streamed suggestions
+  AIInline->>Editor: Apply replace/insert
+  NodeView->>Editor: Cleanup on close
+```
+
+## Editor Integration: Extension Schema, Commands and Transactions
+
+### AI Extension (`ai-extension.ts`)
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` integrates AI features into the TipTap editor.
+
+Responsibilities:
+
+- Defines DTO-like types `AIEditorStorage`, `AIExtensionStorage`, `AIExtensionOptions`, and `Commands`.
+- Implements storage façade for AI session/state and extension configuration.
+- Defines markup parse/render specs for an `aiHighlighted` mark.
+- Provides default option/state factories.
+- Configures attribute descriptors and `parseHTML` / `renderHTML` rules for AI-related markup.
+- Implements `addCommands` that registers `insertAIInline` and `openAIInline` editor commands.
+- Uses document traversal and position calculations to insert or open inline AI content.
+
+### AI Inline Node (`ai-node.ts`)
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-node.ts` defines the inline AI node extension.
+
+- Declares `AIInlineNodeOptions` for configuration and callbacks.
+- Declares `Commands` type for node-specific editor actions.
+- Overrides `renderText` to return an empty string.
+- Overrides `parseHTML` to return an empty array, which suppresses parsing from HTML.
+- Implements `addAttributes` with a `documentId` default.
+- Implements `addNodeView` using `ReactNodeViewRenderer` with `AIInlineNodeView`.
+- Implements `addCommands` exposing `insertAIInline`.
+- Implements `renderHTML` to return a `div` with merged attributes and a `data-ai-inline-node` marker.
+- Implements advanced command integration logic:
+
+```mermaid
+flowchart TD
+  commandInsert["Command: insertAIInline<br/>(ai-node.ts / ai-extension.ts)"] --> selectionInspect["Read selection & document<br/>(TipTap/ProseMirror)"]
+  selectionInspect --> posCalc["Compute insertion position<br/>(doc traversal)"]
+  posCalc --> txInsert["Create transaction<br/>(insert AI inline node)"]
+  txInsert --> nodeViewAttach["Attach AIInlineNodeView<br/>(ReactNodeViewRenderer)"]
+  nodeViewAttach --> storageUpdate["Update AIEditorStorage<br/>(ai-extension.ts)"]
+```
+
+## Transport, Agents and Streaming
+
+### Compose Agent Integration (`ai-api.ts`)
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` connects the editor to a compose AI agent.
+
+- Declares DTO-like types: `TextPart`, `MessageWithTextPart`, `ComposeAgentContext`, and `CreateChatTransportOptions`.
+- Implements `createChatTransport`, which builds a `DefaultChatTransport` that posts messages to a backend.
+- Uses `fetchWithAuth` and `authService` to set up authenticated requests to `BACKEND_APPLICATION_URL`.
+- Implements `generate`, an async helper that binds `ComposeAgentContext` while sending a user message.
+- Implements `useComposeAgent`, a React hook that constructs the transport, manages a context ref, and exposes chat helpers/state.
+- Handles prompt assembly, token accounting, request shaping, and streaming/deserialization.
+
+### Outline Agent Integration (`outline-api.ts`)
+
+`apps/pixel/src/components/organs/editor/extensions/ai/outline-api.ts` integrates the "outline" AI agent.
+
+- `createOutlineTransport` builds a `DefaultChatTransport` configured for agent `"outline"` and a `documentId`.
+- `useOutlineAgent` creates the transport and initializes `useChat` with an `onFinish` handler.
+- Exposes `generate` and `regenerate` async wrappers around sending user messages.
+- Exposes `messages`, `loading`, `error`, and `setMessages` for UI consumers.
+
+```mermaid
+sequenceDiagram
+  participant Extension as AI Extension / hooks
+  participant TransportFactory as Transport factory
+  participant Backend as AI Backend
+  participant Editor as TipTap Editor
+
+  Extension->>TransportFactory: createChatTransport / createOutlineTransport
+  TransportFactory->>Backend: HTTP chat request
+  Backend-->>TransportFactory: Streaming response chunks
+  TransportFactory-->>Extension: Streamed messages/chunks
+
+```mermaid
+flowchart TD
+  startStream["Start AI stream<br/>(generate/regenerate)"] --> sendRequest["Send HTTP chat request<br/>(DefaultChatTransport)"]
+  sendRequest --> recvChunks["Receive streamed chunks"]
+  recvChunks --> updateContext["Update ComposeAgentContext /<br/>chat state"]
+  updateContext --> applyEditor["Apply incremental updates<br/>(editor AI node / content)"]
+  applyEditor --> finalize["Finalize insert or cleanup"]
+```
+
+## Hooks and Public API
+
+### `useAIInline` Hook
+
+`apps/pixel/src/components/organs/editor/extensions/ai/use-ai-inline.ts` defines `useAIInline`.
+
+- Signature: `useAIInline(Editor | null) -> { openAIInline: () => void }`.
+- Uses `useCallback` to memoize `openAIInline`.
+- `openAIInline` inspects the `editor` instance and current selection.
+- Reads selected text via `editor.state.doc.textBetween(...)`.
+- Calls `editor.commands.insertAIInline()` when there is no selection, inserting an AI inline node at the cursor.
+- Calls `editor.commands.openAIInline()` when there is selected text, opening the inline AI UI for that selection.
+
+### Public Entry Point (`index.ts`)
+
+`apps/pixel/src/components/organs/editor/extensions/ai/index.ts` acts as the entry point.
+
+- Assembles and re-exports the AI extension factory/initializer.
+- Re-exports UI components such as toolbar buttons or panels (context does not list specific names).
+- Re-exports command handlers, service/provider utilities that call AI APIs, and shared types/constants.
+- Integrates with consumers as follows:
+
+```mermaid
+flowchart TD
+  consumer["Consumer code"] --> publicEntry["AI extension entry<br/>(index.ts)"]
+  publicEntry --> hookUseAIInline["useAIInline hook<br/>(use-ai-inline.ts)"]
+  hookUseAIInline --> openAIInline["openAIInline callback"]
+  openAIInline --> editorCommands["editor.commands<br/>(insertAIInline / openAIInline)"]
+  editorCommands --> aiNode["AI inline node & view<br/>(ai-node.ts / ai-node-view.tsx)"]
+```
+
+### Public Surface Table
+
+Context does not list actual exported names from `index.ts`. Only high-level roles are known.
+
+| Export | Description | Source file |
+| --- | --- | --- |
+| `useAIInline` | React hook that exposes `openAIInline` and dispatches `insertAIInline` / `openAIInline` editor commands | `apps/pixel/src/components/organs/editor/extensions/ai/use-ai-inline.ts` |
+| AI extension factory (name not specified) | Factory-style creator for registering the AI editor extension | `apps/pixel/src/components/organs/editor/extensions/ai/index.ts` |
+| Command handlers (names not specified) | Command helpers that connect UI interactions to editor commands and AI services | `apps/pixel/src/components/organs/editor/extensions/ai/index.ts` |
+| DTO-like types/constants (names not specified) | Types shared between UI, commands, and AI services | `apps/pixel/src/components/organs/editor/extensions/ai/index.ts` |
+
+## Implementation Patterns and Notes
+
+### Directory-Level Patterns
+
+`apps/pixel/src/components/organs/editor/extensions/ai` uses several patterns:
+
+- React Hook pattern in `use-ai-inline.ts`, `ai-api.ts`, and `outline-api.ts`.
+- NodeView pattern for connecting React components to TipTap nodes in `ai-node-view.tsx` and `ai-node.ts`.
+- Command pattern for editor actions in `ai-extension.ts`, `ai-node.ts`, and via `editor.commands` in `use-ai-inline.ts`.
+- Repository/Facade patterns for AI storage in `ai-inline.tsx`, `ai-node-view.tsx`, and `ai-extension.ts`.
+- Factory/Adapter patterns for transport and node-view creation in `ai-api.ts`, `outline-api.ts`, `ai-node.ts`, and `ai-extension.ts`.
+- DTO patterns across props, options, and message types (`AIInlineProps`, `AIExtensionOptions`, `TextPart`, etc.).
+- Observer/callback patterns for streaming updates and cleanup handlers, including Escape key handling in `ai-inline.tsx`.
+
+### Relation to Shared Editor Extensions Directory
+
+The parent directory for rich-text extensions centralizes TipTap/ProseMirror node/mark extensions, React NodeViews, plugins, and utilities with presentation and interaction focus. The AI extension directory follows the same role, acting as a UI-facing façade that adapts React components and app-level utilities into TipTap extensions and plugins.
+
+## Testing, Limitations and Brief Notes
+
+### Recommended Testing Focus
+
+Based on the structure and responsibilities:
+
+- Command wiring
+  - Verify `insertAIInline` and `openAIInline` register correctly in `ai-extension.ts` and `ai-node.ts`.
+  - Validate `useAIInline` dispatches the correct command based on selection state.
+
+- Node view lifecycle
+  - Confirm `AIInlineNodeView` mounts/unmounts correctly and the close/cleanup handler removes nodes and resets AI state.
+
+- Storage behavior
+  - Test `AIEditorStorage`, `AIExtensionStorage`, and `AIStorage` behavior for prompts, responses, and artifacts.
+
+- Transport and streaming
+  - Validate `createChatTransport` and `createOutlineTransport` send authenticated requests and handle streaming responses.
+  - Verify `useComposeAgent` and `useOutlineAgent` propagate messages, loading, and error states.
+
+### Limitations
+
+Context does not describe explicit limitations or error-handling policies beyond the presence of loading/error fields in hooks and cleanup handlers in node views.

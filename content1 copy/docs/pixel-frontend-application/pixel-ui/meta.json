@@ -1,0 +1,9 @@
+{
+  "title": "UI Components & Design System",
+  "pages": [
+    "apps-pixel-src-components-ui-inputs",
+    "apps-pixel-src-components-ui-dialogs-tooltips",
+    "apps-pixel-src-components-ui-avatars-icons",
+    "apps-pixel-src-components-ui-layout-effects"
+  ]
+}

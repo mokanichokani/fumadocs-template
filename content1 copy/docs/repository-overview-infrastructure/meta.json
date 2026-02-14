@@ -1,0 +1,9 @@
+{
+  "title": "Repository Overview & Infrastructure",
+  "pages": [
+    "repo-structure",
+    "dev-workflow-tooling",
+    "backend-shared-infra",
+    "codegen-generated"
+  ]
+}

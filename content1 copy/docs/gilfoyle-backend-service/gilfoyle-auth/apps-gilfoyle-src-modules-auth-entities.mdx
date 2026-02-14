@@ -1,0 +1,172 @@
+---
+title: "Auth Entities & Persistence Models"
+description: "TypeORM entities for refresh tokens, OAuth credentials, and local auth credentials in the gilfoyle auth subsystem, and their persistence and lifecycle roles."
+---
+
+## Purpose & Scope
+
+This page documents the TypeORM entities in `apps/gilfoyle/src/modules/auth/entities` that model authentication domain data for the gilfoyle app.
+
+It focuses on three Active Record entities: `RefreshToken`, `UserOAuthCredential`, and `UserAuthCredential`. These entities persist refresh tokens, OAuth credentials, and local authentication credentials and support credential issuance, verification, rotation, and revocation.
+
+Out of scope: implementation details of the GraphQL resolver, `AuthService`, NestJS modules, and Passport/JWT strategies. This page only describes the entity layer and its role inside the authentication subsystem.
+
+## Quick Facts
+
+| Item | Value |
+| --- | --- |
+| Directory path | `apps/gilfoyle/src/modules/auth/entities` |
+| Primary role | Persist authentication domain data using TypeORM Active Record entities |
+| Entities | `RefreshToken`, `UserOAuthCredential`, `UserAuthCredential` |
+| Domain concepts | Refresh tokens, OAuth credentials, local auth credentials (hashed secrets) |
+| Architectural layer | Domain/persistence (entity/model layer) |
+| Consumption pattern | Repositories and auth services read/write these entities |
+| Key behaviors | Credential issuance, verification, rotation, revocation |
+| Supporting features | Normalization, hashing/verification helpers, lifecycle hooks, factory/update helpers |
+
+## Model Overview (Entity Types & Patterns)
+
+The directory models three main authentication entities using TypeORM and the Active Record pattern.
+
+### Entity types
+
+| Entity | Primary concern | Persistence pattern |
+| --- | --- | --- |
+| `RefreshToken` (`refresh-token.entity.ts`) | Persist refresh tokens with expiration and rotation/revocation metadata and a relation to the owning user | TypeORM Active Record entity extending `BaseEntity`; uses decorators for columns and relations; auth services and token flows load and persist token rows |
+| `UserOAuthCredential` (`user-oauth-credential.entity.ts`) | Persist a user’s OAuth credentials, including provider identifiers, provider user id, token data, scopes, expiration, and raw profile | TypeORM Active Record entity extending `BaseEntity`; uses decorators for columns and `ManyToOne` relation; repository-style usage and static factory/update helpers for constructing and updating records from OAuth payloads |
+| `UserAuthCredential` (`user-auth-credential.entity.ts`) | Persist local authentication credentials such as hashed secrets and provider id/metadata and map them to the owning user | TypeORM Active Record style entity; uses decorators and lifecycle hooks; repositories and services use it in authentication workflows |
+
+### Class relationships (conceptual)
+
+```mermaid
+classDiagram
+    class RefreshToken {
+      +token or token hash
+      +expiration
+      +revocation/rotation metadata
+      +relation to User
+    }
+
+    class UserOAuthCredential {
+      +provider identifiers
+      +provider user id
+      +access/refresh tokens
+      +expiration
+      +scopes
+      +raw profile data
+      +factory/update helpers
+      +ManyToOne User
+    }
+
+    class UserAuthCredential {
+      +credential identifiers
+      +secret/hash fields
+      +hashing/verification helpers
+      +lifecycle hooks
+      +relation to User
+    }
+
+    RefreshToken --> "1" User : belongs to
+    UserOAuthCredential --> "1" User : belongs to
+    UserAuthCredential --> "1" User : belongs to
+```
+
+### Patterns
+
+- All three entities follow the Active Record/entity pattern through TypeORM `BaseEntity` and decorators.
+- `UserOAuthCredential` uses static factory and update helpers to normalize OAuth responses and map them into persisted records.
+- `UserAuthCredential` uses lifecycle hooks and utility methods to hash and verify secrets.
+- `RefreshToken` participates in refresh token lifecycle flows, including validation, rotation, and revocation.
+
+## Credential Lifecycle (Issuance, Rotation, Revocation)
+
+The entities support credential and token lifecycle management inside the authentication subsystem.
+
+### Conceptual lifecycle
+
+- Auth services create `UserAuthCredential` records when signup or credential provisioning occurs.
+- Auth services create `RefreshToken` records when they issue refresh tokens.
+- Auth flows that integrate with external providers create or update `UserOAuthCredential` records when they receive OAuth payloads.
+- Token validation and refresh flows read `RefreshToken` records to decide whether to issue new token pairs or treat a token as revoked or rotated.
+
+### Lifecycle flow diagram
+
+```mermaid
+flowchart LR
+    credentialIssue[Issue credential / token] --> localCred[Persist local secret in `UserAuthCredential`]
+    credentialIssue --> oauthCred[Persist OAuth data in `UserOAuthCredential`]
+    credentialIssue --> refreshCreate[Persist refresh token in `RefreshToken`]
+
+    refreshCreate --> validate[Validate refresh token]
+    validate -->|valid and not revoked/rotated| rotate[Rotate / re-issue tokens]
+    validate -->|revoked or expired| deny[Reject refresh]
+
+    rotate --> refreshUpdate[Update `RefreshToken` rotation/revocation metadata]
+```
+
+### Entity responsibilities in the lifecycle
+
+- `RefreshToken` stores the persisted token (or token hash), expiry, and rotation/revocation metadata that auth services use during refresh operations.
+- `UserOAuthCredential` stores provider-specific identifiers and token/profile data and uses helper methods to keep records aligned with provider payloads.
+- `UserAuthCredential` stores hashed secrets and metadata and exposes hashing and verification helpers that credential validation flows use.
+
+## Security & Helper Utilities (Normalization, Hashing, Verification)
+
+The entities rely on helpers and lifecycle hooks for security-sensitive transformations and data shaping.
+
+### Helper responsibilities
+
+| Helper responsibility | Used by entity |
+| --- | --- |
+| Hash a plain-text secret into a stored hash | `UserAuthCredential` |
+| Verify an input secret against a stored hash | `UserAuthCredential` |
+| Normalize and assign OAuth response fields into entity columns | `UserOAuthCredential` |
+| Prepare entity data before storage using lifecycle hooks | `UserAuthCredential` and refresh token related logic inside `RefreshToken` |
+
+### Conceptual notes
+
+- `UserAuthCredential` collaborates with hashing libraries and TypeORM lifecycle hooks to transform secrets before persistence and to verify them during authentication.
+- `UserOAuthCredential` includes convenience constructors and static factory/update helpers to normalize OAuth provider payloads into consistent persisted records.
+- `RefreshToken` participates in lifecycle management for token rotation and revocation; token content may be a raw token or a token hash.
+
+## Persistence & Usage Patterns (Repositories & Auth Services)
+
+The entities live in the domain/persistence layer and support repository-style usage from the authentication subsystem.
+
+### Architectural placement
+
+- The directory `apps/gilfoyle/src/modules/auth/entities` belongs to the entity/model layer.
+- The broader auth subsystem uses a GraphQL resolver, an `AuthService`, and a NestJS module with Passport/JWT strategies.
+- Repositories and auth services consume `RefreshToken`, `UserOAuthCredential`, and `UserAuthCredential` for persistence and credential logic.
+
+### Interaction sequence (conceptual)
+
+```mermaid
+sequenceDiagram
+    participant GraphQLResolver as GraphQL resolver
+    participant AuthService as AuthService
+    participant AuthEntities as Auth entities
+
+    GraphQLResolver->>AuthService: Login / signup / refresh request
+    AuthService->>AuthEntities: Load `UserAuthCredential` / `UserOAuthCredential` / `RefreshToken`
+    AuthEntities-->>AuthService: Credential and token records
+    AuthService->>AuthEntities: Update or create entity instances (hash, normalize, set lifecycle fields)
+    AuthEntities-->>AuthService: Persisted entities
+    AuthService-->>GraphQLResolver: Auth result (tokens, user info)
+```
+
+### Usage patterns
+
+- The GraphQL resolver maps requests into `AuthService` calls.
+- `AuthService` performs credential validation, hashing, and token issuance/refresh while reading and writing the three entities.
+- The NestJS auth module wires strategies, JWT handling, and user persistence and relies on these entities through repositories and ORM operations.
+
+## Entity Reference
+
+Context does not include explicit manifest entry names beyond file paths. The table below uses file paths and entity class names as identifiers.
+
+| Manifest entry | Type | Short purpose / snippet |
+| --- | --- | --- |
+| `apps/gilfoyle/src/modules/auth/entities/refresh-token.entity.ts` (`RefreshToken`) | TypeORM Active Record entity | Models persisted refresh tokens with token or token hash, expiry, revocation/rotation metadata, and a relation to the owning `User`; auth services use it to create, validate, rotate, and revoke refresh tokens |
+| `apps/gilfoyle/src/modules/auth/entities/user-oauth-credential.entity.ts` (`UserOAuthCredential`) | TypeORM Active Record entity | Models a user’s OAuth credentials with provider identifiers, provider user id, token data, expiration, scopes, raw profile data, and helper methods to create or update records from OAuth payloads |
+| `apps/gilfoyle/src/modules/auth/entities/user-auth-credential.entity.ts` (`UserAuthCredential`) | TypeORM Active Record entity | Models user authentication credentials with identifying fields, secret/hash fields, relation mappings to the `User` entity, and lifecycle/utility methods for hashing and verification |

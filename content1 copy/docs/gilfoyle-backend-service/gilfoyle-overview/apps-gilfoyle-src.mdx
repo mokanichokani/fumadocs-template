@@ -1,0 +1,250 @@
+---
+title: "NestJS App Structure"
+description: "Overview of the Gilfoyle NestJS application's bootstrap, AppModule composition, shared utilities, validation tooling, and runtime configuration based on the available context and code snippets."
+---
+
+## Purpose & Scope
+
+This page describes the Gilfoyle NestJS application structure based on the available context and the `apps/gilfoyle/src` code snippets. It focuses on the application/bootstrap layer, the root `AppModule`, and the HTTP bootstrap entrypoint.
+
+The documentation explains how the application composes feature modules, how centralized configuration and persistence assembly appear in the structure, and how global middleware, pipes, interceptors, and filters shape the runtime wiring as described in the context. It does not describe internal implementation details or files beyond the snippets and high-level context.
+
+Out of scope: internal logic of feature modules, low-level implementation of shared utilities, and any code not present in the provided snippets or high-level description.
+
+## Quick Facts
+
+| Entity | Responsibility | Path hint / role |
+| --- | --- | --- |
+| `AppModule` | Root Nest module that composes feature modules and application-level providers | `apps/gilfoyle/src/app.module.ts` |
+| HTTP bootstrap entrypoint | Creates the Nest application and starts the HTTP listener | `apps/gilfoyle/src/main.ts` |
+| Config factory | Exports centralized runtime configuration | `apps/gilfoyle/src/config/index.ts` |
+| Feature modules | Implement domain functionality for user, auth, chat, file, AI, and document | `apps/gilfoyle/src` feature directories (names not present in snippets) |
+| Shared/common utilities | Provide adapters, clients, and helpers for cross-cutting concerns | Shared directories under `apps/gilfoyle/src` (names not present in snippets) |
+| Validation utilities | Provide DTO constraints and decorators used with `ValidationPipe` | Validation-related directories under `apps/gilfoyle/src` (names not present in snippets) |
+| Persistence assembly | Supplies TypeORM and transactional CLS wiring as described in context | Integrated via `AppModule` and config factory according to context |
+
+## App Composition (AppModule)
+
+Context missing for this section.
+
+```mermaid
+classDiagram
+    class AppModule
+    class FeatureModuleUser
+    class FeatureModuleAuth
+    class FeatureModuleChat
+    class FeatureModuleFile
+    class FeatureModuleAI
+    class FeatureModuleDocument
+    class RuntimeConfig
+    class TypeOrmAssembly
+
+    AppModule --> FeatureModuleUser
+    AppModule --> FeatureModuleAuth
+    AppModule --> FeatureModuleChat
+    AppModule --> FeatureModuleFile
+    AppModule --> FeatureModuleAI
+    AppModule --> FeatureModuleDocument
+    AppModule --> RuntimeConfig
+    AppModule --> TypeOrmAssembly
+```
+
+## Bootstrap & HTTP Startup
+
+The HTTP bootstrap entrypoint for the Gilfoyle NestJS application resides in `apps/gilfoyle/src/main.ts`. The file defines the startup sequence for the Nest application.
+
+From the provided context:
+
+- The bootstrap entrypoint creates the Nest application.
+- The bootstrap sequence applies security and middleware, including `helmet`, body parsers, and CORS.
+- The bootstrap registers a global `ValidationPipe`.
+- The bootstrap registers global exception mapping and payload-size handling through middleware or interceptors.
+- The bootstrap registers a global exception filter.
+- The bootstrap starts the HTTP listener.
+
+Signature details or exact function names in `main.ts` are not visible in the snippet listing. The description above comes from the contextual description, not from code inspection.
+
+```mermaid
+sequenceDiagram
+    participant Bootstrap as Bootstrap(main.ts)
+    participant NestFactory as NestFactory
+    participant NestApp as NestApplication
+    participant Middleware as MiddlewareChain
+    participant Pipes as ValidationPipe
+    participant Filters as ExceptionFilters
+    participant HttpServer as HttpServer
+
+    Bootstrap->>NestFactory: create Nest application
+    NestFactory-->>Bootstrap: NestApplication instance
+    Bootstrap->>NestApp: register helmet/body parsers/CORS
+    Bootstrap->>NestApp: register global ValidationPipe
+    Bootstrap->>NestApp: register size-handling middleware/interceptor
+    Bootstrap->>NestApp: register global exception filter
+    Bootstrap->>HttpServer: listen on configured HTTP port
+```
+
+## Feature Modules Overview
+
+The context states that the application defines feature modules for `user`, `auth`, `chat`, `file`, `AI`, and `document`. The code snippets do not show their concrete implementation or file paths, only that `AppModule` composes them according to the high-level description.
+
+According to the context:
+
+- Each feature module exposes a public surface through controllers or resolvers and services.
+- Each module delegates persistence and external adapter access to repositories or providers.
+- Requests enter via HTTP or GraphQL, flow through controllers or resolvers, then services, and finally repositories or external adapters.
+
+Concrete class or function names, and directory names, do not appear in the available code snippets. Only the high-level responsibilities below are available.
+
+### Feature modules table
+
+| Feature module | Primary surface (controllers/resolvers/services) | Key responsibilities |
+| --- | --- | --- |
+| `user` | Controllers or resolvers with services (exact names not available) | Implements user-related domain functionality as described in the context |
+| `auth` | Controllers or resolvers with services | Implements authentication-related flows as described in the context |
+| `chat` | Controllers or resolvers with services | Implements chat-related behavior as described in the context |
+| `file` | Controllers or resolvers with services | Implements file-related behavior as described in the context |
+| `AI` | Controllers or resolvers with services | Implements AI-related behavior and external AI adapter usage as described in the context |
+| `document` | Controllers or resolvers with services | Implements document-related behavior as described in the context |
+
+### Feature module request flow
+
+```mermaid
+flowchart TD
+    http_in[HTTP/GraphQL request] --> controller[Feature controller/resolver]
+    controller --> service[Feature service]
+    service --> repository[Repository / data-access provider]
+    repository --> adapter[External adapter / client]
+```
+
+## Shared, Utilities & Error Toolkit
+
+The context states that the application defines shared/common utilities that provide adapters, clients, and helpers, and a framework-agnostic error toolkit with entities named `GilError` and `ErrorSeverity` plus sanitizers.
+
+The available code snippets do not show these utilities or the error toolkit. The description below reflects only the high-level context:
+
+- Shared utilities live in common directories under `apps/gilfoyle/src` (exact paths not available).
+- These shared utilities expose singleton-style adapters and clients for cross-cutting functionality.
+- Feature modules consume these utilities through dependency injection.
+- The error toolkit defines `GilError`, `ErrorSeverity`, and sanitizers.
+- The error toolkit remains framework-agnostic and integrates with Nest through providers, pipes, or filters as described in the context.
+
+Concrete class, function, or provider names do not appear in the snippets.
+
+```mermaid
+classDiagram
+    class SharedAdapters
+    class SharedClients
+    class GilError
+    class ErrorSeverity
+    class ErrorSanitizers
+    class FeatureModule
+
+    FeatureModule --> SharedAdapters
+    FeatureModule --> SharedClients
+    FeatureModule --> GilError
+    FeatureModule --> ErrorSeverity
+    FeatureModule --> ErrorSanitizers
+```
+
+## Validation Utilities & DTO Constraints
+
+The context states that the application defines reusable `class-validator` constraints and decorator factories for DTOs and domain models, including cross-field validators and conditional helpers.
+
+The snippets do not show the concrete DTOs or validator implementations. The following information derives only from the contextual description:
+
+- DTOs and domain models use decorators from `class-validator` and custom constraints.
+- The application wires a global `ValidationPipe` in `apps/gilfoyle/src/main.ts`.
+- The global `ValidationPipe` connects DTO annotations to runtime validation.
+- Custom constraints integrate into this pipeline so controllers and resolvers receive validated DTO instances.
+- Validation errors feed into custom exception mapping and global filters as described in the context.
+
+Concrete names of decorators, constraint classes, and DTO classes are not available.
+
+```mermaid
+classDiagram
+    class DtoObject
+    class ClassValidatorDecorators
+    class CustomConstraints
+    class ValidationPipe
+    class ExceptionMapping
+    class GlobalFilters
+
+    DtoObject --> ClassValidatorDecorators
+    DtoObject --> CustomConstraints
+    ValidationPipe --> DtoObject
+    ValidationPipe --> ExceptionMapping
+    ExceptionMapping --> GlobalFilters
+```
+
+## Config & Persistence Assembly
+
+The centralized configuration for the application resides under `apps/gilfoyle/src/config`. The snippet list shows `apps/gilfoyle/src/config/index.ts` but not its content.
+
+From the context:
+
+- The configuration uses `@vyaasa/env-config`.
+- The configuration exports a typed, environment-driven config object.
+- The configuration supplies TypeORM connection assembly information.
+- The application integrates transactional CLS adapters and TypeORM connection options through this configuration and `AppModule` wiring.
+
+Concrete function names, exported symbols, and option structures in `config/index.ts` are not visible in the snippets.
+
+```mermaid
+flowchart TD
+    env[Environment variables] --> envConfig[@vyaasa/env-config based config factory]
+    envConfig --> typedConfig[Typed runtime config object]
+    typedConfig --> typeormOptions[TypeORM connection options]
+    typedConfig --> clsAdapters[Transactional CLS adapters]
+    typeormOptions --> appModule[AppModule persistence wiring]
+    clsAdapters --> appModule
+```
+
+## Design Patterns & Runtime Wiring
+
+The context describes several design patterns and runtime chains visible in the Gilfoyle NestJS application structure.
+
+From the context:
+
+- The application relies on NestJS modules and dependency injection through `AppModule` and feature modules.
+- The application uses controller/resolver + service layering in feature modules.
+- Middleware and interceptors form a chain for payload-size handling and other cross-cutting behavior.
+- Global pipes and filters handle validation and exception mapping.
+- Repository/data-access abstractions mediate persistence access.
+- Adapter and factory patterns govern external clients and AI agent composition.
+- Configuration and clients follow a singleton-style approach.
+
+The specific classes, methods, and decorators that implement these patterns do not appear in the snippets; only the patterns themselves are available.
+
+```mermaid
+sequenceDiagram
+    participant HttpClient as HTTP/GraphQL client
+    participant Middleware as Middleware/Interceptors
+    participant Pipes as GlobalPipes
+    participant Controller as Controller/Resolver
+    participant Service as Service
+    participant Repository as Repository
+    participant External as ExternalAdapter
+    participant Filters as GlobalFilters
+
+    HttpClient->>Middleware: send request
+    Middleware->>Pipes: forward to validation
+    Pipes->>Controller: invoke with validated DTOs
+    Controller->>Service: call business logic
+    Service->>Repository: data-access call
+    Repository->>External: call external client or storage
+    External-->>Repository: response
+    Repository-->>Service: result
+    Service-->>Controller: response
+    Controller-->>HttpClient: response
+    Middleware-->>Filters: propagate errors for mapping
+```
+
+## Operational Notes & Extensibility
+
+The available snippets do not describe operational procedures or extension points directly. The following notes derive strictly from the high-level context:
+
+- Add new global middleware, pipes, interceptors, or filters in the HTTP bootstrap entrypoint at `apps/gilfoyle/src/main.ts`.
+- Register new feature modules in `AppModule` in `apps/gilfoyle/src/app.module.ts` so they participate in dependency injection and routing.
+- Add new shared utilities and adapters under shared/common directories in `apps/gilfoyle/src`, and expose them as providers so feature modules can inject them.
+- Extend validation behavior by adding new `class-validator` constraints and decorators, and rely on the existing global `ValidationPipe` in `main.ts`.
+- Extend configuration and persistence options through the config factory in `apps/gilfoyle/src/config/index.ts`, keeping TypeORM and transactional CLS wiring centralized.

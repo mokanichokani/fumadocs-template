@@ -1,0 +1,262 @@
+---
+title: "Icon and Visual Helpers"
+description: "Reference for small frontend helpers in apps/kotler/src/frontend/lib that handle className composition, image URL generation, text utilities, a submit-email HTTP adapter, and metadata/JSON-LD builders for the Kotler frontend."
+---
+
+## Purpose & Scope
+
+The `apps/kotler/src/frontend/lib` directory contains small, focused helpers that support the Kotler frontend. These helpers handle Tailwind-aware className composition, CDN image URL generation, text processing, a thin submit-email API adapter, and metadata/JSON-LD assembly.
+
+Callers such as UI components, hooks, providers, and metadata builders rely on these utilities to normalize inputs and produce deterministic outputs. The helpers centralize common transformations, URL construction, and HTTP interaction so presentation code can stay simple.
+
+This page covers the behavior and roles of `generate-metadata.ts`, `utils.ts`, `generate-image-url.ts`, `api.ts`, `word-count.ts`, and `slugify.ts`. It does not describe other files or modules outside the provided context.
+
+## Quick Facts
+
+| Entity | Type | Primary function | Manifest line |
+| --- | --- | --- | --- |
+| `apps/kotler/src/frontend/lib/generate-metadata.ts` | File | Assemble page/post `Metadata` and JSON-LD payloads | This file is a metadata/SEO utility responsible for assembling page- and post-level Metadata and JSON-LD payloads used by the frontend. |
+| `apps/kotler/src/frontend/lib/utils.ts` | File | Provide `cn` helper that composes `clsx` and `tailwind-merge` | This file provides a small frontend utility centered on a single exported function, cn, that composes clsx and tailwind-merge to produce a final Tailwind-aware className string. |
+| `apps/kotler/src/frontend/lib/generate-image-url.ts` | File | Map image metadata and size name to a CDN/proxy URL | This file centralizes image URL generation for the frontend: it models image metadata and supported sizes, then composes a CDN/proxy URL for a requested image size. |
+| `apps/kotler/src/frontend/lib/api.ts` | File | Submit email addresses to a backend endpoint via fetch | This file implements a small frontend API helper for submitting an email address to a backend endpoint and defines the typed shape of the server response for that operation. |
+| `apps/kotler/src/frontend/lib/word-count.ts` | File | Count words in a string | This file provides a tiny pure utility for counting words in a string. |
+| `apps/kotler/src/frontend/lib/slugify.ts` | File | Convert strings to URL/filename-safe slugs | This file provides a single utility function that converts arbitrary strings into URL- and filename-safe slugs. |
+| `apps/kotler/src/frontend` | Directory | Client-side UI layer (components, pages, interactions) | This directory contains the client-side user interface for the Kotler application — UI components, pages/routes, styling, asset and client-side state/code that drive user interactions and API calls. |
+| `apps/kotler/src/frontend/constants` | Directory | Frontend constants, simple types, and small enums | This directory centralizes frontend constants, simple TypeScript types, and small enums used across the Kotler UI. |
+| `apps/kotler/src/frontend/hooks` | Directory | React hooks for media-query driven responsiveness | This directory provides small React hooks focused on media-query driven responsiveness. |
+| `apps/kotler/src/frontend/providers` | Directory | Top-level provider that composes cross-cutting UI concerns | This directory provides a single React provider component that composes cross-cutting UI concerns. |
+
+## ClassName composition (cn)
+
+**File:** `apps/kotler/src/frontend/lib/utils.ts`
+
+**Purpose**
+
+- Provide a single helper, `cn`, for className composition.
+- Centralize Tailwind-aware class merging for the frontend.
+
+**Behavior**
+
+- `cn` composes `clsx` and `tailwind-merge`.
+- `clsx` stringifies and flattens conditional class inputs.
+- `tailwind-merge` resolves and merges Tailwind class conflicts.
+
+**Inputs and output**
+
+- Inputs: `cn` accepts the same kinds of inputs that `clsx` accepts (strings, arrays, objects, etc.).
+- Output: `cn` returns a final `string` that callers pass to `className`.
+
+**Integration points**
+
+- UI components use `cn` when composing Tailwind classNames.
+- Hooks and providers can also use `cn` for consistent Tailwind merging.
+
+## Image URL generation
+
+**File:** `apps/kotler/src/frontend/lib/generate-image-url.ts`
+
+**Role**
+
+- Centralize image URL generation for the frontend.
+- Provide deterministic mapping from image metadata and size names to CDN URLs.
+
+**Key constructs**
+
+- `Image`: a value/DTO type that models image metadata such as source and transform options. (Exact fields are not shown in the context.)
+- `ImageSizes`: a value object that holds canonical width/label mappings and helpers for supported sizes. (Exact shape is not shown in the context.)
+- `generateImageUrl(image, sizeName): string`: the main helper that returns a CDN/proxy URL.
+
+**Behavior**
+
+- `generateImageUrl` reads `process.env.CDN_URL`.
+- It validates the requested filename and size.
+- It concatenates the CDN base URL, any configured prefix, and the size-specific filename.
+- On error, `generateImageUrl` returns an empty string and logs via `console.error`.
+
+**Consumers**
+
+- Metadata and JSON-LD generators call `generateImageUrl` when building image metadata.
+- Responsive image logic uses the URLs for `<img>` or `srcset` handling.
+
+```mermaid
+flowchart LR
+  imageInput["Image descriptor (Image)"] --> sizeNameInput["Requested size name (ImageSizes)"]
+  sizeNameInput --> validateSize["Validate size and filename"]
+  imageInput --> validateSize
+  validateSize --> envCdn["Read process.env.CDN_URL"]
+  envCdn --> buildUrl["Concatenate CDN base + prefix + filename"]
+  buildUrl --> urlOut["Final CDN image URL (string)"]
+  validateSize --> onError["Log via console.error and return empty string"]
+```
+
+## Metadata & JSON-LD builders
+
+**File:** `apps/kotler/src/frontend/lib/generate-metadata.ts`
+
+**Purpose**
+
+- Assemble page-level and post-level metadata for the frontend.
+- Produce `Metadata` objects and Schema.org-compatible JSON-LD payloads.
+- Adapt content service data and site settings into framework metadata.
+
+**Main exports**
+
+- `generatePostMetadata`
+- `generatePageMetadata`
+- `generatePostJsonLd`
+- `generateWebsiteJsonLd`
+- `getOrgJsonLd`
+
+All listed exports are `async` factory-style functions. They contain no classes or interfaces.
+
+**Inputs**
+
+- Internal content services: `getPostBySlug`, `findPageBySlug`, `getWebMeta` (signatures not included in the context).
+- Constants: `BASE_URL`, `metaRobot`.
+- Image helper: `generateImageUrl` from `generate-image-url.ts`.
+- External typings: `Metadata` from `next`, JSON-LD-related types from `schema-dts`.
+
+**Normalization responsibilities**
+
+- Normalize content fields such as titles, descriptions, dates, authors, and keywords.
+- Generate full image URLs via `generateImageUrl`.
+- Assemble structured `Metadata` objects that Next.js pages can consume.
+- Assemble Schema.org objects (JSON-LD) for posts, pages, site, and organization.
+
+**Architectural role**
+
+- Acts as a frontend service/utility in the SEO/meta generation layer.
+- Adapts repository/content data and site settings into framework-specific metadata and JSON-LD DTOs.
+
+```mermaid
+classDiagram
+  class ContentServices {
+    +getPostBySlug()
+    +findPageBySlug()
+    +getWebMeta()
+  }
+
+  class ImageHelper {
+    +generateImageUrl(image, sizeName) string
+  }
+
+  class MetaConstants {
+    +BASE_URL
+    +metaRobot
+  }
+
+  class MetadataBuilders {
+    +generatePostMetadata()
+    +generatePageMetadata()
+    +generatePostJsonLd()
+    +generateWebsiteJsonLd()
+    +getOrgJsonLd()
+  }
+
+  class FrameworkTypes {
+    +Metadata (next)
+    +SchemaTypes (schema-dts)
+  }
+
+  ContentServices <.. MetadataBuilders
+  ImageHelper <.. MetadataBuilders
+  MetaConstants <.. MetadataBuilders
+  FrameworkTypes <.. MetadataBuilders
+```
+
+## Submit-email API helper
+
+**File:** `apps/kotler/src/frontend/lib/api.ts`
+
+**Purpose**
+
+- Provide a thin HTTP adapter for submitting an email address to a backend endpoint.
+- Normalize the response and errors into a simple result object for UI code.
+
+**Types and functions**
+
+- `SubmitEmailResponse`: a type that models the parsed JSON body from the submit-email endpoint.
+- `submitEmail(email: string, endpoint: string)`: an `async` function that handles the HTTP request and response.
+
+**Behavior**
+
+- `submitEmail` JSON-encodes the request body.
+- It calls `fetch(BACKEND_URL + endpoint)`.
+- It calls `response.json()` and interprets the server response via the `SubmitEmailResponse` shape.
+- It logs failures using `console.error`.
+- It returns a normalized object: `{ success, error? }`.
+
+**Dependencies**
+
+- Global `fetch` API.
+- `JSON.stringify` and `response.json`.
+- `Array.isArray`.
+- `BACKEND_URL` constant and possibly other shared HTTP utilities (details not shown in the context).
+
+**Typical usage from UI**
+
+- UI components or hooks call `submitEmail` in response to a user action.
+- The caller passes an email string and endpoint path.
+- The caller inspects the `success` flag and optional `error` field and updates local UI state.
+
+```mermaid
+sequenceDiagram
+  participant UserComponent as UI component
+  participant ApiHelper as submitEmail
+  participant Backend as Backend endpoint
+
+  UserComponent->>ApiHelper: submitEmail(email, endpoint)
+  ApiHelper->>Backend: POST BACKEND_URL + endpoint (JSON body)
+  Backend-->>ApiHelper: JSON response (SubmitEmailResponse)
+  ApiHelper->>ApiHelper: Parse response.json(), normalize { success, error? }
+  ApiHelper-->>UserComponent: Normalized result
+  UserComponent->>UserComponent: Update UI for success or error
+```
+
+## Text utilities (word count & slugify)
+
+**Files**
+
+- `apps/kotler/src/frontend/lib/word-count.ts`
+- `apps/kotler/src/frontend/lib/slugify.ts`
+
+**`word-count.ts`**
+
+- Exports a single function (name not specified in the context).
+- The function trims the input string.
+- It splits the string on runs of whitespace using `/\s+/`.
+- It filters out empty tokens.
+- It returns the number of remaining tokens as the word count.
+- It uses only built-in `String` and `Array` operations.
+
+**`slugify.ts`**
+
+- Exports a single function named `slugify`.
+- `slugify` replaces spaces with hyphens.
+- It strips non-word and non-hyphen characters using a regular expression.
+- It lowercases the result.
+- It is a pure utility without external dependencies.
+
+### Text utility behavior table
+
+| Function | Return | Notes | Manifest line |
+| --- | --- | --- | --- |
+| (word-count exported function) | `number` | Trims input, splits on `/\s+/`, filters empty tokens, returns token count | This file provides a tiny pure utility for counting words in a string. |
+| `slugify` | `string` | Replaces spaces with hyphens, strips non-word/non-hyphen characters, lowercases result | This file provides a single utility function that converts arbitrary strings into URL- and filename-safe slugs. |
+
+## Integration & Usage (brief)
+
+**Overall directory role**
+
+- `apps/kotler/src/frontend/lib` acts as a shared utilities / frontend service layer.
+- It bridges presentation components and content/data services.
+- It centralizes className composition, image URL construction, text helpers, a submit-email API adapter, and metadata/JSON-LD builders.
+
+### Where to look for consumers
+
+| Consumer | Likely usage | Manifest line |
+| --- | --- | --- |
+| `apps/kotler/src/frontend` (UI) | Components, pages, and routing logic call `cn`, `generateImageUrl`, text utilities, `submitEmail`, and metadata builders when rendering and handling interactions. | This directory contains the client-side user interface for the Kotler application — UI components, pages/routes, styling, asset and client-side state/code that drive user interactions and API calls. |
+| `apps/kotler/src/frontend/constants` | Provides constants such as `BASE_URL`, `metaRobot`, `BACKEND_URL`, and breakpoints that helpers (e.g., metadata builders, API helper, responsive hooks) reference. | This directory centralizes frontend constants, simple TypeScript types, and small enums used across the Kotler UI. |
+| `apps/kotler/src/frontend/hooks` | Hooks that manage responsive behavior rely on constants and may use image URLs or metadata helpers indirectly through UI components. | This directory provides small React hooks focused on media-query driven responsiveness. |
+| `apps/kotler/src/frontend/providers` | The provider composes cross-cutting UI concerns and coordinates analytics; components within its tree consume helpers from `lib` when they render or perform API calls. | This directory provides a single React provider component that composes cross-cutting UI concerns. |

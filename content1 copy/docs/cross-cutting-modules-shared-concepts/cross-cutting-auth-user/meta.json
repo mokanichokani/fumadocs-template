@@ -1,0 +1,8 @@
+{
+  "title": "Authentication, Users & Access",
+  "pages": [
+    "src-modules-user",
+    "apps-gilfoyle-src-modules-auth-cross",
+    "cross-cutting-access-control"
+  ]
+}

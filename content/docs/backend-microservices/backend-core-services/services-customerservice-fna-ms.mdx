@@ -1,0 +1,186 @@
+---
+title: "CustomerService_FNA_MS – Overview, Startup & Structure"
+description: "This page documents the overall structure and startup composition root of CustomerService_FNA_MS, explaining how ASP.NET Core hosting, middleware, validation, Swagger/OpenAPI with JWT, and dependency injection are configured. It also outlines how EF Core DbContexts, repositories, and service layers collaborate to implement customer, prospect, goals, and FNA business operations, and how controllers expose these behaviors via APIs. The page is important for understanding the persistence boundary, service orchestration patterns, and integration points needed for maintenance and onboarding."
+---
+
+## Purpose & Scope
+CustomerService_FNA_MS is a microservice that focuses on customer, prospect, goals, and FNA operations, and it uses a layered architecture that routes HTTP requests through controllers, service interfaces and implementations, repositories, and EF Core DbContexts. The context indicates that the service is hosted with ASP.NET Core and uses middleware, validation, and Swagger/OpenAPI with JWT, which suggests it is designed for API-centric integration within a larger system. The layered approach establishes a clear separation of concerns, where controllers serve as the API façade, services orchestrate business logic and mapping, and repositories encapsulate persistence operations using EF Core.
+
+The service is important as a persistence boundary and orchestration layer: DbContexts manage database access and mapping, repositories isolate data access concerns, and services handle domain-specific workflows such as customer operations, prospect operations, goals and FNA retrieval, and response shaping through `GenericAPIResponse`. This structure enables maintainability and helps onboard new engineers by offering predictable dependency relationships and a standardized flow from the HTTP surface to the data layer.
+
+This documentation covers the composition root and startup configuration, controller layer, service layer interfaces and implementations, repository boundary, DbContexts, and DTO/model contracts. It explains how these elements interact and provides structural diagrams to show data and control flow. It is not a full API reference because the exact routes and request/response schemas are not fully enumerated in the available context, and it does not include exhaustive method-by-method descriptions when signatures are not available.
+
+Out of scope are details not present in the provided context, including full endpoint lists, full entity schemas, exhaustive validation rules, and any standard repository-level documentation that would normally live in README.md, CONTRIBUTING.md, LICENSE, or CODE_OF_CONDUCT.md. These standard files are explicitly missing, so guidance on contribution and licensing cannot be documented here.
+
+### Architectural Context
+The service follows a typical ASP.NET Core composition root approach where middleware, validation, dependency injection, and Swagger/OpenAPI configuration are assembled at startup. Controllers are thin and delegate to service interfaces such as `ICustomerService` and `IProspectService`, while concrete services like `CustomerService` and `ProspectService` orchestrate repositories and mapping utilities. Persistence relies on EF Core DbContexts, including a `WriteDbContext` that performs write-side operations with Npgsql and PostgreSQL mappings, including enums, extensions, and `jsonb_path_exists` function mapping. The DTO/model directory serves as a shared contract across layers.
+
+## Quick Facts
+The table below summarizes core metadata and characteristics derived from the page plan and available context. It highlights the architectural layers present and the primary technologies used by the service.
+
+| Attribute | Value | Description | Notes/Examples |
+| --- | --- | --- | --- |
+| Page ID | Services/CustomerService_FNA_MS | Unique documentation identifier. | Matches the page plan. |
+| Service Name | CustomerService_FNA_MS | Microservice focusing on customer, prospect, goals, and FNA operations. | Exposed through ASP.NET Core controllers. |
+| Hosting | ASP.NET Core WebApplication | Composition root configures hosting, middleware, validation, and Swagger/OpenAPI with JWT. | Configured in the composition root directory. |
+| API Surface | MVC Controllers | Thin controllers delegate to service interfaces. | `CustomerController` and prospect controller implementations exist. |
+| Service Layer | Interfaces + Implementations | Orchestrates business logic and repository calls; returns `GenericAPIResponse` results. | Includes `ICustomerService`, `IProspectService`, `CustomerService`, `ProspectService` and other service implementations. |
+| Repository Layer | EF Core repositories | Encapsulates data access and transactions; provides projections and DTO enrichment. | Directory exists but specific implementations are not fully shown. |
+| Persistence | EF Core + Npgsql | DbContexts handle write operations, PostgreSQL mappings, enums, extensions, and `jsonb_path_exists` mapping. | `WriteDbContext` is available. |
+| DTO/Models | Shared contracts | POCO/DTO classes used across controllers, services, and repositories. | Customer, prospect, bank details, audit/logging, caching/export. |
+| Standard Files | Missing | README.md, CONTRIBUTING.md, LICENSE, CODE_OF_CONDUCT.md are missing. | Limits documentation for contribution and licensing. |
+
+## Architecture/Structure
+CustomerService_FNA_MS follows a layered architecture typical of ASP.NET Core services. The composition root configures application hosting and dependency injection for the controllers, service layer, repositories, DbContexts, validation, Swagger/OpenAPI, and health checks. This design centralizes configuration and ensures consistent, testable dependencies across the application.
+
+The architecture separates read/write persistence concerns using EF Core DbContexts and Npgsql mappings. The context explicitly references a DbContext for write operations (`WriteDbContext`) with DbSets and mapping configuration through `OnConfiguring` and `OnModelCreating`, including PostgreSQL enums, extensions, and `jsonb_path_exists` function mapping. Repositories are placed between services and DbContexts to enforce the persistence boundary and to encapsulate transactions, projections, and DTO enrichment.
+
+A shared DTO/model directory acts as the contract layer across controllers and services. It ensures that the types used in API requests, responses, and internal data mapping are centralized and consistent. Controllers are thin and handle validation and delegation to service interfaces, while service implementations orchestrate repositories and mapping helpers and return `GenericAPIResponse` wrappers.
+
+### Composition Root and Middleware
+The composition root is documented as configuring ASP.NET Core hosting, middleware, JSON/model validation, Swagger/OpenAPI with JWT, dependency injection for DbContexts, repositories, services, validators, health checks, and startup helpers. Detailed configuration code is not provided in the snippets, so only the structural responsibilities are documented. This still clarifies the overall initialization order and the injection boundary where controllers and services are wired.
+
+### Persistence Structure: DbContexts and PostgreSQL Mappings
+`WriteDbContext` is a concrete EF Core DbContext that manages write operations. The evidence indicates that it has DbSets and uses `OnConfiguring`/`OnModelCreating` for PostgreSQL mappings, including enums, extensions, and `jsonb_path_exists` function mapping. This indicates that the DbContext is tuned for PostgreSQL-specific functionality and uses Npgsql provider capabilities. The presence of these mappings implies that entity models are bound to PostgreSQL features, which should be considered by repository code and services that depend on these mappings.
+
+### Architectural Flow Diagram
+The following diagram illustrates the control flow and dependency layout from hosting configuration through controllers, services, repositories, and EF Core DbContexts. The diagram uses identifiers grounded in the manifest and context.
+
+```mermaid
+flowchart TD
+  A[Composition Root (ASP.NET Core WebApplication config)] --> B[Controllers Directory: Customer/Prospect/Goals/FNA controllers]
+  B --> C[Service Interfaces: ICustomerService, IProspectService, etc.]
+  C --> D[Service Implementations: CustomerService, ProspectService, Goals, FNA]
+  D --> E[Repositories: customer/FNA persistence boundary]
+  E --> F[EF Core DbContexts: WriteDbContext and read/write models]
+  B --> G[DTO/Models: shared contracts]
+  D --> G
+  E --> G
+  note right of A
+    Composition root wires middleware, Swagger/OpenAPI with JWT,
+    validation, DbContexts, repositories, services, and health checks.
+  end
+```
+
+## Key Components
+CustomerService_FNA_MS is composed of several major components that each have a well-defined responsibility. The composition root handles application startup and dependency injection. Controllers expose HTTP endpoints and validate DTOs before delegating to services. Service interfaces define contracts, and implementations orchestrate repositories, mapping helpers, and response shaping. Repositories manage persistence concerns and encapsulate EF Core usage. DbContexts map entities to the PostgreSQL database and provide DbSets for persistence operations. DTO/model classes provide shared data contracts across these layers.
+
+The explicit file references in the context include `CustomerService.cs`, `ProspectService.cs`, `CustomerController.cs`, `ICustomerService.cs`, `IProspectService.cs`, and `WriteDbContext.cs`. This section documents these components and uses a structured table to describe responsibilities and interactions, while avoiding fabrication of methods or logic not visible in the context.
+
+### Component Reference Table
+| Component Name | Type | Primary Responsibility | Key Interactions | Notable Behaviors/Patterns | Examples/Notes |
+| --- | --- | --- | --- | --- | --- |
+| Composition Root (unnamed directory) | Startup/Configuration | Configure hosting, middleware, Swagger/OpenAPI with JWT, validation, DI for DbContexts, repositories, services, validators, health checks, startup helpers. | Injects controllers, service interfaces/implementations, repositories, DbContexts. | Centralized configuration in ASP.NET Core. | File details not provided; responsibilities inferred from context. |
+| `WriteDbContext` | EF Core DbContext | Manage write-side persistence with DbSets and PostgreSQL mappings. | Used by repositories for transactions and persistence. | `OnConfiguring` and `OnModelCreating` include Npgsql mappings for enums, extensions, and `jsonb_path_exists`. | Located at `Services/CustomerService_FNA_MS/Database/WriteDbContext.cs`. |
+| Repositories (unnamed directory) | Data Access Layer | Encapsulate persistence operations, transactions, projections, DTO enrichment. | Called by service implementations. | Persistence boundary with EF Core and Npgsql. | Specific classes not provided in snippets. |
+| `ICustomerService` | Service Interface | Define customer-related asynchronous operations returning `GenericAPIResponse`. | Implemented by `CustomerService`; called by controllers. | Contract-based design enabling DI. | Located at `Services/CustomerService_FNA_MS/Services/Interfaces/ICustomerService.cs`. |
+| `IProspectService` | Service Interface | Define prospect CRUD and related operations returning `GenericAPIResponse`. | Implemented by `ProspectService`; called by controllers. | Contract-based design enabling DI. | Located at `Services/CustomerService_FNA_MS/Services/Interfaces/IProspectService.cs`. |
+| `CustomerService` | Service Implementation | Orchestrate customer operations, mapping, repository coordination, external integrations, and `GenericAPIResponse` creation. | Depends on repositories and DTO models. | Extensive async operations, validation/mapping, response shaping. | Located at `Services/CustomerService_FNA_MS/Services/Implementations/CustomerService.cs`. |
+| `ProspectService` | Service Implementation | Orchestrate prospect creation/update/lookup, document/KYC handling, mapping, and `GenericAPIResponse` results. | Depends on repositories and DTO models. | Uses mapping helpers and response wrappers. | Located at `Services/CustomerService_FNA_MS/Services/Implementations/ProspectService.cs`. |
+| `CustomerController` | ASP.NET Core MVC Controller | Expose customer endpoints and validate DTOs before delegating to `ICustomerService`. | Calls `ICustomerService`. | Thin controller design. | Located at `Services/CustomerService_FNA_MS/Controllers/CustomerController.cs`. |
+| Prospect Controller (unnamed file) | ASP.NET Core MVC Controller | Expose prospect endpoints delegating to `IProspectService`. | Calls `IProspectService`. | Thin controller design. | File exists but snippet is not provided. |
+| DTO/Models (unnamed directory) | Data Contracts | Shared POCO/DTO classes for customers, prospects, bank details, audit/logging, caching/export. | Used by controllers, services, repositories. | Contract boundary across layers. | Specific DTO definitions not provided. |
+
+### Code Examples
+The context indicates that `CustomerService.cs`, `ProspectService.cs`, `CustomerController.cs`, `ICustomerService.cs`, `IProspectService.cs`, and `WriteDbContext.cs` have code snippets available, but the actual code content is not included in the provided context. Detailed line-by-line examples are therefore not available for inclusion here. To view and analyze the implementations, refer directly to the files listed in the “Code Snippets Available” section of the context.
+
+## Usage/Integration
+Consumers interact with CustomerService_FNA_MS through ASP.NET Core MVC controllers. These controllers are described as thin and delegate to service interfaces such as `ICustomerService` and `IProspectService`. This setup ensures that HTTP-specific concerns like model validation and request binding are kept at the controller layer, while core business logic resides in the service layer.
+
+The service layer implementations, such as `CustomerService` and `ProspectService`, orchestrate repository calls, mapping helpers, and response shaping. The context explicitly states that these services return `GenericAPIResponse` wrappers, which indicates that responses are consistently structured and may include success metadata, error messages, or data payloads. While detailed method signatures are not provided, the service interfaces define asynchronous methods for customer and prospect operations.
+
+The usage pattern therefore follows a consistent flow: controllers receive DTOs, validate them, call service interfaces, and return structured responses to the client. Repositories and DbContexts handle persistence with EF Core and Npgsql. Specific endpoint definitions and request schemas must be derived from controllers, which are not fully detailed in the available context.
+
+### Typical Request Flow
+The sequence diagram below illustrates a high-level request flow using known components. It highlights validation in the controller, service orchestration, repository access, and DbContext persistence.
+
+```mermaid
+sequenceDiagram
+  participant Client as API Client
+  participant Controller as CustomerController
+  participant IService as ICustomerService
+  participant Service as CustomerService
+  participant Repo as Customer Repository
+  participant Db as WriteDbContext
+  participant DTO as DTO/Models
+
+  Client->>Controller: HTTP Request with DTO
+  Controller->>DTO: Validate/Bind DTO
+  Controller->>IService: Call async customer operation
+  IService->>Service: Dispatch to implementation
+  Service->>Repo: Repository call (transaction/projection)
+  Repo->>Db: EF Core operations
+  Db-->>Repo: Persistence results
+  Repo-->>Service: Entities/DTO data
+  Service-->>Controller: GenericAPIResponse
+  Controller-->>Client: HTTP Response
+  note right of Service
+    Service layer handles mapping helpers,
+    response shaping, and business orchestration.
+  end
+```
+
+### Usage Guidance
+- Controllers should only perform DTO validation and delegate to service interfaces. This aligns with the thin controller pattern noted in the context.
+- Service interfaces (`ICustomerService`, `IProspectService`) define the contract for business operations. Implementations should be injected by the composition root.
+- Services return `GenericAPIResponse`, which should be used consistently as the response envelope in controllers.
+- Repository calls should be coordinated by services rather than controllers, ensuring a clean persistence boundary.
+
+## Dependencies/Relationships
+The dependency structure in CustomerService_FNA_MS is layered and emphasizes inversion of control. Controllers depend on service interfaces, not concrete implementations. Service implementations depend on repositories and mapping helpers, and repositories depend on EF Core DbContexts. This structure aligns with the composition root’s responsibility to register and inject dependencies during application startup.
+
+The DTO/model layer is shared across controllers, services, and repositories. This shared contract ensures that input and output types remain consistent across the application. The context also indicates the use of `GenericAPIResponse` as a service layer response type, reinforcing a standardized output structure and a consistent error/response handling pattern.
+
+### Dependency Diagram
+The following class-style diagram illustrates the dependency relationships between layers. It uses entities described in the context and avoids speculation about undeclared types or members.
+
+```mermaid
+classDiagram
+  class CustomerController
+  class ProspectController
+  class ICustomerService
+  class IProspectService
+  class CustomerService
+  class ProspectService
+  class RepositoryLayer
+  class WriteDbContext
+  class DTOModels
+
+  CustomerController --> ICustomerService : depends on
+  ProspectController --> IProspectService : depends on
+  ICustomerService <|.. CustomerService : implements
+  IProspectService <|.. ProspectService : implements
+  CustomerService --> RepositoryLayer : uses
+  ProspectService --> RepositoryLayer : uses
+  RepositoryLayer --> WriteDbContext : uses
+  CustomerController --> DTOModels : uses
+  CustomerService --> DTOModels : maps
+  RepositoryLayer --> DTOModels : enriches
+```
+
+### Injection Boundary and Composition Root
+Dependency injection is configured in the composition root. It registers controllers, service interfaces with implementations, repositories, DbContexts, validators, and Swagger/OpenAPI configuration. The details are not shown in code, but the context explicitly states these responsibilities. This setup ensures that the service is modular and testable, with clear injection boundaries and consistent wiring across layers.
+
+## Error Handling/Edge Cases
+Error handling in CustomerService_FNA_MS is primarily expressed through `GenericAPIResponse` wrappers in the service layer. `CustomerService` and `ProspectService` are explicitly described as orchestrating validations, repository calls, and response shaping, indicating that errors and validation outcomes are wrapped into structured responses rather than being exposed as unhandled exceptions.
+
+Validation occurs at the controller or service boundary. Controllers are described as validating DTOs and delegating to services, while services also perform validation and mapping. This layered validation approach helps catch input issues early and ensures that service operations operate on consistent, validated data structures.
+
+### Expected Edge Cases
+- **Invalid DTOs**: Controllers validate DTOs before calling services. Services may perform additional validation; `GenericAPIResponse` likely conveys validation failures.
+- **Repository transaction failures**: Repositories handle persistence concerns and transactions. Errors at this level should be surfaced to services and wrapped in `GenericAPIResponse`.
+- **Mapping errors**: Services use mapping helpers; incorrect mappings would result in service-level errors. The context indicates that mapping helpers exist but does not provide implementation details.
+
+Detailed context for exception handling and validation rules is not available in the provided snippets, so specific behaviors should be verified by reviewing `CustomerService.cs`, `ProspectService.cs`, and repository implementations.
+
+## Related Components
+The following components are closely related to CustomerService_FNA_MS and are important for a deeper understanding of the system. These are navigation pointers to the core directories and files referenced in the context.
+
+- **DbContexts directory**: Contains EF Core DbContexts with PostgreSQL mappings, including read/write contexts and `jsonb_path_exists` function mapping. `WriteDbContext` is a known entry point.
+- **Repositories directory**: Encapsulates persistence logic for customer and FNA operations, including transactions, projections, and DTO enrichment.
+- **Service Interfaces directory**: Defines contracts for customer/prospect management, goals, FNA retrieval, OTP, and utility operations.
+- **Service Implementations directory**: Implements the interfaces and orchestrates repository and mapping logic, including `CustomerService` and `ProspectService`.
+- **DTO/Models directory**: Houses POCO/DTO models for customers, prospects, bank details, audit/logging, caching/export data contracts.
+- **Customer (ProjectUnit)**: Listed project unit with no additional details in context.
+
+Standard project documentation files (README.md, CONTRIBUTING.md, LICENSE, CODE_OF_CONDUCT.md) are missing. These would normally provide contribution guidelines, licensing, and behavior standards and should be added for a complete repository-level documentation set.

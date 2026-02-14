@@ -1,0 +1,10 @@
+{
+  "title": "Documents, Files & Search",
+  "pages": [
+    "src-modules-document-modules",
+    "src-modules-document-modules-document-bookmarks",
+    "src-modules-file",
+    "src-modules-file-services",
+    "src-modules-search"
+  ]
+}

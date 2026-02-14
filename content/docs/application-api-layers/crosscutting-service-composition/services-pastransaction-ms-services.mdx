@@ -1,0 +1,232 @@
+---
+title: "PASTransaction_MS – Service Interfaces & Implementations"
+description: "This page documents the service/application layer of PASTransaction_MS, detailing the interface contracts and concrete services that orchestrate transaction, payment, settlement, and related financial domains. It explains how async GenericAPIResponse<T> APIs, DTO mappings, validation, repository/adapters, and cross-cutting concerns like logging and localization are coordinated. The page is intended to guide developers in understanding service responsibilities, integration points, and usage patterns within the microservice."
+---
+
+## Purpose & Scope
+The PASTransaction_MS service/application layer exists to centralize business logic and orchestration between controllers and infrastructure concerns such as repositories, adapters, and external integrations. The context indicates that this layer coordinates transaction, payment, and settlement workflows and enforces domain rules before persistence or outbound calls are performed. This reduces duplication in controllers and provides a consistent, testable, dependency-injected façade for the microservice’s financial domains.
+
+This layer is critical to the larger system because it mediates the transition from HTTP or presentation requests into domain-driven operations and response envelopes. The services are described as asynchronous `Task`-based APIs that consistently return `GenericAPIResponse<T>` and use `CancellationToken` for cooperative cancellation. That combination establishes a uniform programming model for error handling, messaging, and cross-cutting concerns such as logging and localization.
+
+This documentation covers the service interface contracts and the concrete service implementations described in the context. It explains responsibilities, integration points, and general orchestration behaviors for domain areas including receipts, policies, endorsements, cash deposits, bank guarantees, financial account balances/limits/blocks, stamp duty, accounting, and credit lines. The page also explains how these services align with architectural patterns such as Service Layer/Facade, Repository and Unit of Work, Adapter, DTO/response wrapper, and dependency injection.
+
+Explicitly out of scope are the full internal method bodies and exact signatures for every operation because the detailed code content is not provided in the context. The documentation therefore avoids inventing signatures and focuses on the responsibilities and method names that are directly referenced in the available descriptions. Where exact logic cannot be verified, this page states that detailed context is not available.
+
+Architecturally, the service layer sits between controllers and infrastructure. It validates DTOs, invokes repository and adapter operations, applies mapping and domain rules, and shapes `GenericAPIResponse<T>` results. This coordination is visible across multiple implementations such as `ReceiptService`, `BankGuaranteeService`, `CashDepositService`, and `AccountingService`, each described as orchestrating complex domain flows with centralized error handling and localized message wrapping.
+
+## Quick Facts
+The service/application layer follows a consistent façade design that enables controllers to perform complex financial operations with minimal domain coupling. The following table summarizes the primary metadata, response conventions, and patterns, based strictly on the provided context descriptions.
+
+| Item | Value | Description | Default/Convention | Example/Notes |
+| --- | --- | --- | --- | --- |
+| Domain focus | Transaction, payment, settlement, and financial domains | Services coordinate payout, accounting, credit-line, receipts, financial account balances/limits/blocks, policies, endorsements, bank guarantees, stamp duty, and cash deposits | Service layer façade between controllers and repositories/adapters | Described across multiple service implementations and interfaces |
+| Architectural patterns | Service Layer/Facade, Repository/Unit of Work, Adapter/Gateway, DTO/Response Wrapper, Dependency Injection | Services act as application-facing façades that coordinate domain rules, persistence, and external integrations | Async Task-based APIs with `GenericAPIResponse<T>` | Explicitly referenced in directory descriptions |
+| Response type | `GenericAPIResponse<T>` | Standardized response envelope for success/failure and messages | Consistently returned by interfaces and implementations | Used in `ReceiptService`, `BankGuaranteeService`, `CashDepositService`, `AccountingService`, and others |
+| Async and cancellation | `Task` with `CancellationToken` | Interfaces define async APIs and cooperative cancellation | `Task<GenericAPIResponse<T>>` pattern | Stated for interface contracts and common service implementations |
+| Cross-cutting concerns | Validation, logging, localization/message wrapping, error handling | Services enforce business rules and return localized messages | Commonly managed within service implementations | Receipt validation and accounting rules are explicit examples |
+| Scope of services | Interfaces and implementations | Includes interfaces such as `IBankGuaranteeService`, `ICashDepositService` and implementations such as `ReceiptService`, `PolicyService`, `CashDepositService`, `BankGuaranteeService`, `AccountingService`, `FinancialAccount*` services, `EndorsementService`, `StampDutyService`, `CreditLineService`, `PASTransactionCommonService` | Services orchestrate domain-specific workflows and dependencies | Detailed responsibilities listed in the Key Components section |
+
+## Architecture/Structure
+The service/application layer is organized into interface contracts and concrete implementations. Interface contracts define the asynchronous API surface for upper layers and enforce consistent DTO-based inputs and `GenericAPIResponse<T>` outputs. Implementations provide orchestration logic that validates requests, applies business rules, coordinates repository and adapter calls, and constructs standardized responses with localized messages.
+
+The context indicates that the service layer sits between controllers and infrastructure/repositories. This positioning is important for transaction boundaries, validation, and domain orchestration. It enables controllers to remain thin, delegating all complex domain logic to services such as `ReceiptService`, `PolicyService`, `AccountingService`, and specialized financial account services.
+
+Implementations are described as orchestration hubs: they map DTOs to persistence entities, call repository/unit-of-work APIs, invoke external helpers (PDF/storage/accounting/block services), and manage error handling and logging. They are also described as centralizing message localization and using consistent response envelopes for all use cases.
+
+### Structural Diagram: Interfaces to Implementations
+```mermaid
+classDiagram
+    class ServiceInterfacesDirectory {
+      <<Directory>>
+      "Async DTO-based contracts"
+    }
+    class ServiceImplementationsDirectory {
+      <<Directory>>
+      "Concrete orchestration services"
+    }
+    class IBankGuaranteeService {
+      <<Interface>>
+      GetBankGuaranteeListAsync()
+      SaveBankGuaranteeAsync()
+      ValidateSaveBankGuaranteeRequestAsync()
+      BlockBankGuaranteeAmountAsync()
+      UnblockBankGuaranteeAmountAsync()
+      HandleBGReceiptTransactionAsync()
+      SaveBGReceiptAsync()
+      SaveBGTransactionHistoryAsync()
+      SaveAccountLimitAsync()
+      GenericSearchAsync()
+    }
+    class ICashDepositService {
+      <<Interface>>
+      "Async cash-deposit contracts"
+    }
+    class BankGuaranteeService {
+      <<Service>>
+      "Orchestrates bank guarantee lifecycle"
+    }
+    class CashDepositService {
+      <<Service>>
+      "Orchestrates cash deposit flows"
+    }
+
+    ServiceInterfacesDirectory --> IBankGuaranteeService
+    ServiceInterfacesDirectory --> ICashDepositService
+    ServiceImplementationsDirectory --> BankGuaranteeService
+    ServiceImplementationsDirectory --> CashDepositService
+    IBankGuaranteeService <|.. BankGuaranteeService
+    ICashDepositService <|.. CashDepositService
+```
+
+### Request Flow Overview
+The following high-level flow summarizes how controller requests move through the service layer. The detail focuses on documented service behaviors: validation, repository coordination, response wrapping, and logging.
+
+```mermaid
+flowchart TD
+    A[Controller/API Endpoint] --> B[Service Interface Contract]
+    B --> C[Service Implementation]
+    C --> D[Validation Services]
+    C --> E[Repositories / Unit of Work]
+    C --> F[External Adapters / Helpers]
+    D --> G[Localized Messages]
+    E --> H[Persistence Results]
+    F --> I[Integration Results]
+    C --> J[GenericAPIResponse<T>]
+    J --> A
+    note right of C: Centralized orchestration,
+    note right of C: logging, mapping, error handling
+```
+
+## Key Components
+The service/application layer includes a diverse set of services that each represent a domain-specific façade. They expose async methods, validate DTO inputs, map to persistence entities, call repositories/adapters, and return `GenericAPIResponse<T>` envelopes. The details below summarize responsibilities and highlight where precise method names are known from the context.
+
+`ReceiptService` is described as an orchestration class for creating, retrieving, updating, and managing payment receipts and related workflows such as transactions, blocking/unblocking funds, accounting, rollbacks, and presentation. It validates inputs, maps DTOs to persistence entities, invokes repositories and helpers, mutates JSON metadata, and handles logging and localization. The scope suggests that it is central to many transaction flows and likely integrates with accounting and financial account services.
+
+`ReceiptValidationService` provides validation routines for receipts and mappings. It parses and validates dates, enforces backdate/future-date rules, detects duplicates, checks negative future balances, and returns `GenericAPIResponse<m>` outcomes with localized messages. This indicates that receipts are tightly governed by temporal and balance integrity rules.
+
+`PolicyService` orchestrates policy-related operations such as computing advance status, merging parameters, validating conversions, rolling back receipt mappings, fetching premium details, assembling policy info, and persisting histories. It is a typical example of a service that both reads and writes domain data while enforcing business rules.
+
+`CashDepositService` encapsulates cash deposit operations including validation, persistence of accounts/receipts/transaction histories, balance updates, and downstream settlement or blocking services. It exposes operations such as `SaveCashDepositAsync`, `SaveCDReceiptAsync`, `HandleCDReceiptTransactionAsync`, `RollbackReceiptAsync`, `BlockCashDepositAmountAsync`, `GetCashDepositInfoAsync`, `GetCashDepositListAsync`, and `SaveCashDepositLimitAsync`.
+
+`BankGuaranteeService` orchestrates bank guarantee lifecycle operations including creating, updating, cancelling, closing guarantees, handling receipts, rolling back receipts, blocking amounts, persisting transaction history, and updating financial-account balances. It includes methods aligned with its interface such as `GetBankGuaranteeListAsync`, `SaveBankGuaranteeAsync`, and operations related to blocking and receipt handling.
+
+`EndorsementService` executes endorsement workflows by validating and mapping DTOs, driving multi-step workflows, and updating persistence state. Public methods include `ApplyStatusImpactAsync`, `RemoveLockAsync`, `ExecuteEndorsementAsync`, `ExecuteTransactionFunctionsAsync`, `ExecuteFunctionAsync`, and `GetEndorsementResponseOutputAsync`.
+
+`AccountingService` is responsible for creating, validating, grouping, and posting accounting entries. It maps incoming DTOs or commands to accounting entries or queries, evaluates rules (including Jint-based expression evaluation), validates transaction configuration via external adapters, and handles rollback operations. All results are wrapped in `GenericAPIResponse<T>` with localized message payloads.
+
+`FinancialAccountBalanceService`, `FinancialAccountLimitService`, and `FinancialAccountBlockService` provide core financial account capabilities such as balance retrieval/recalculation, limit management, and block/unblock operations. These services coordinate repository reads/writes, perform validations and mappings, and produce uniform response envelopes.
+
+`PASTransactionCommonService` is a shared service façade that centralizes common validation, mapping, enrichment, and orchestration. It is used by other services to avoid duplication and provide consistent behavior across the domain.
+
+`CreditLineService` orchestrates credit line operations and integrates with financial account services. The context explicitly notes many placeholder methods that throw `NotImplementedException`, alongside delegating methods to shared services for limit/block operations.
+
+`StampDutyService` validates, calculates, persists, and returns stamp duty and transaction histories. It supports create/update/delete/rollback and history queries with localized messages.
+
+### Component Summary Table
+| Component | Type (Interface/Implementation) | Primary Responsibilities | Key Methods/Operations | Input DTOs | Output/Response Type | Cross-cutting Concerns | Notes/Examples |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `IBankGuaranteeService` | Interface | Defines bank guarantee contract | `GetBankGuaranteeListAsync`, `SaveBankGuaranteeAsync`, `ValidateSaveBankGuaranteeRequestAsync`, `BlockBankGuaranteeAmountAsync`, `UnblockBankGuaranteeAmountAsync`, `HandleBGReceiptTransactionAsync`, `SaveBGReceiptAsync`, `SaveBGTransactionHistoryAsync`, `SaveAccountLimitAsync`, `GenericSearchAsync` | DTO-based inputs (exact DTO types not provided) | `GenericAPIResponse<T>` | Async, cancellation support, response envelope | Contract only; implementation is `BankGuaranteeService` |
+| `ICashDepositService` | Interface | Defines cash deposit contract | Create/update/query/rollback/receipt handling (method list not fully provided) | DTO-based inputs | `GenericAPIResponse<T>` | Async, cancellation support | Implemented by `CashDepositService` |
+| `ReceiptService` | Implementation | Receipt orchestration | Create, retrieve, update, manage receipts; accounting, blocking/unblocking, rollbacks | DTO-based inputs | `GenericAPIResponse<T>` | Validation, logging, localization, mapping | Uses validation services and external helpers |
+| `ReceiptValidationService` | Implementation | Receipt validation routines | Date validation, backdate/future rules, duplicates, balance checks | DTO-based inputs | `GenericAPIResponse<m>` | Localization, repository lookups | Used by `ReceiptService` |
+| `PolicyService` | Implementation | Policy logic orchestration | Advance status, parameter merge, rollback mapping, premium/fund details | DTO-based inputs | `GenericAPIResponse<T>` | Logging, mapping, external adapters | Policy-specific workflows |
+| `CashDepositService` | Implementation | Cash deposit orchestration | `SaveCashDepositAsync`, `SaveCDReceiptAsync`, `HandleCDReceiptTransactionAsync`, `RollbackReceiptAsync`, `BlockCashDepositAmountAsync` | DTO-based inputs | `GenericAPIResponse<T>` | Validation, logging, persistence | Coordinates settlement and blocking services |
+| `BankGuaranteeService` | Implementation | Bank guarantee lifecycle | Create/update/cancel/close, receipt handling, block/unblock | DTO-based inputs | `GenericAPIResponse<T>` | Logging, error handling, mapping | Coordinates balances and external bank interactions |
+| `EndorsementService` | Implementation | Endorsement workflows | `ApplyStatusImpactAsync`, `RemoveLockAsync`, `ExecuteEndorsementAsync`, `ExecuteFunctionAsync` | DTO-based inputs | `GenericAPIResponse<T>` | Repository orchestration, workflow execution | Multi-step operations |
+| `AccountingService` | Implementation | Accounting entries and rules | Rule evaluation, entry creation, rollback | DTO-based inputs | `GenericAPIResponse<T>` | Jint evaluation, adapter validation | Integrates with accounting adapters |
+| `FinancialAccountBalanceService` | Implementation | Balance and statements | Retrieve/initialize/recalculate balances | DTO-based inputs | `GenericAPIResponse<T>` | Validation, localization | Used by other financial services |
+| `FinancialAccountLimitService` | Implementation | Account limits | Create/update/enforce/soft-delete limits | DTO-based inputs | `GenericAPIResponse<T>` | Validation, mapping, localization | Supports balance/statement services |
+| `FinancialAccountBlockService` | Implementation | Amount blocking | Create/unblock/query blocks | DTO-based inputs | `GenericAPIResponse<T>` | Validation, dedup placeholder | Returns localized messages |
+| `StampDutyService` | Implementation | Stamp duty transactions | Create/update/delete/rollback/history | DTO-based inputs | `GenericAPIResponse<T>` | Validation, localization | Handles allocation and history |
+| `PASTransactionCommonService` | Implementation | Shared orchestration | Validation, mapping, enrichment | DTO-based inputs | `GenericAPIResponse<T>` | Logging, error translation | Shared across multiple services |
+| `CreditLineService` | Implementation | Credit line operations | Save/update/close/lookup (many placeholders), delegates to financial account services | DTO-based inputs | `GenericAPIResponse<T>` | Error handling, logging | Many methods not implemented |
+
+## Usage/Integration
+Controllers and upper layers invoke service interfaces asynchronously and handle `GenericAPIResponse<T>` results. The service layer is designed to accept DTOs, perform validation and orchestration, and return a standardized response structure that includes localized messages and operation outcomes. This enables a consistent integration pattern across receipt flows, cash deposit handling, bank guarantee lifecycle operations, and accounting posting.
+
+Typical usage involves validating input DTOs either internally through service calls or via dedicated validation services such as `ReceiptValidationService`. The service then maps DTOs into domain entities, calls repository/unit-of-work APIs, coordinates external adapters or helper services, and wraps the outcome in `GenericAPIResponse<T>`. Callers should inspect the response for success/failure and use message payloads for localized feedback.
+
+The context includes specific method names that illustrate integration points. For example, `CashDepositService` includes methods such as `SaveCashDepositAsync`, `HandleCDReceiptTransactionAsync`, and `RollbackReceiptAsync`. `BankGuaranteeService` includes methods for receipt handling and blocking/unblocking amounts. `ReceiptService` includes numerous receipt and transaction management workflows. `AccountingService` produces accounting entries and supports rollback operations. The exact signatures are not available, so callers should refer to interface definitions in the service contracts directory for precise DTO types and method parameters.
+
+### Representative Sequence Flow
+```mermaid
+sequenceDiagram
+    participant Controller
+    participant ReceiptService
+    participant ReceiptValidationService
+    participant AccountingService
+    participant Repository
+
+    Controller->>ReceiptService: Async receipt operation (DTO)
+    ReceiptService->>ReceiptValidationService: Validate receipt rules
+    ReceiptValidationService-->>ReceiptService: GenericAPIResponse<m>
+    ReceiptService->>Repository: Persist receipt/transaction data
+    ReceiptService->>AccountingService: Post accounting entries
+    AccountingService-->>ReceiptService: GenericAPIResponse<T>
+    ReceiptService-->>Controller: GenericAPIResponse<T>
+    note right of ReceiptService: Handles logging, mapping, and localization
+```
+
+### Usage Guidance
+- Always pass `CancellationToken` to service calls when available to allow cooperative cancellation of long-running operations.
+- Inspect `GenericAPIResponse<T>` for success or failure before using the data payload; error messages are localized and structured.
+- Use domain-specific services rather than performing direct repository access from controllers, since service methods enforce business rules such as receipt date validation and account balance checks.
+- For operations involving financial account limits or blocks, use services like `FinancialAccountLimitService` and `FinancialAccountBlockService` through domain services such as `BankGuaranteeService` or `CreditLineService` rather than calling them directly.
+
+Detailed method signatures and code samples are not available in the provided context. Refer to the interface contract files in the services directory for exact DTOs and parameter lists.
+
+## Dependencies/Relationships
+The service layer relies on a set of repositories, adapters, external helpers, and shared services to implement its workflows. The context explicitly describes coordination with persistence, external APIs, and messaging. It also highlights shared services such as `PASTransactionCommonService` and financial account services that are reused by domain-specific services for consistent validation and data manipulation.
+
+`ReceiptService` integrates with validation services, repository/unit-of-work APIs, and external helpers such as accounting and block services. `AccountingService` integrates with repositories and external adapters for transaction configuration and rule evaluation. `CashDepositService` and `BankGuaranteeService` coordinate with financial account services to update balances, limits, and blocks. The financial account services themselves are responsible for mapping DTOs to entities, applying validations, and building standardized responses.
+
+The dependency graph emphasizes orchestration and reuse: shared services provide common behavior while domain services drive domain-specific workflows. This arrangement encourages consistent error handling and localized messaging across multiple financial operations.
+
+```mermaid
+flowchart LR
+    Common[PASTransactionCommonService] --> Receipt[ReceiptService]
+    Common --> Policy[PolicyService]
+    Common --> CashDeposit[CashDepositService]
+    Common --> BankGuarantee[BankGuaranteeService]
+    Receipt --> Accounting[AccountingService]
+    CashDeposit --> Balance[FinancialAccountBalanceService]
+    CashDeposit --> Limit[FinancialAccountLimitService]
+    BankGuarantee --> Block[FinancialAccountBlockService]
+    BankGuarantee --> Limit
+    Accounting --> Repositories[Repositories/Unit of Work]
+    Receipt --> Repositories
+    note right of Common: Shared validation, mapping, enrichment
+```
+
+### Dependency Summary Table
+| Service Component | Dependency Type | Dependency/Collaborator | Purpose of Interaction | Usage Pattern | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `ReceiptService` | Validation service | `ReceiptValidationService` | Validates receipt dates, duplicates, balances | Called before persistence | Explicitly described in context |
+| `ReceiptService` | Repository/unit-of-work | Repositories | Persist receipts and transactions | CRUD and query operations | Exact repository names not provided |
+| `ReceiptService` | External helpers | Accounting, block services, PDF/storage | Orchestrate accounting and document flows | Called as part of receipt workflows | Explicit helper types described without details |
+| `AccountingService` | Adapter | External transaction configuration adapter | Validate transaction configuration | Invoked in accounting rule processing | Adapter details not provided |
+| `CashDepositService` | Financial account services | Balance/limit/block services | Update balances and manage limits/blocks | Orchestration for cash deposit lifecycle | Detailed method names provided |
+| `BankGuaranteeService` | Financial account services | Balance/limit/block services | Update account state and block amounts | Lifecycle operations | Includes receipt handling and rollbacks |
+| `PASTransactionCommonService` | Shared service | Reused by multiple domain services | Common validation/mapping/enrichment | Utility-style orchestration | Central facade for shared logic |
+
+## Error Handling/Edge Cases
+Service implementations handle validation failures and business rule violations by returning `GenericAPIResponse<T>` with localized messages. This response pattern ensures that callers receive structured error information rather than exceptions for expected validation failures. Logging is centralized in service implementations to capture failures and domain-specific errors.
+
+`ReceiptValidationService` enforces date validation rules including backdate and future-date constraints, duplicate checks, and balance-related validations. These checks prevent invalid receipt transactions and safeguard against negative future balances or inconsistent posting windows. The service returns a structured response indicating validation outcomes and includes localized messages for downstream consumers.
+
+`ReceiptService`, `BankGuaranteeService`, and `AccountingService` are described as performing centralized error handling and logging. They coordinate repository and adapter calls and wrap exceptions or rule violations into `GenericAPIResponse<T>` envelopes with message metadata. This pattern allows callers to implement standardized error handling without direct dependence on lower-level exceptions.
+
+`CreditLineService` explicitly includes many placeholder methods that throw `NotImplementedException`. This is an important edge case: callers should not assume all credit line operations are available. Instead, they should rely only on those methods that are implemented and delegate to financial account services, and ensure defensive handling of unimplemented functionality.
+
+### Caller Guidance for Failures
+- Treat `GenericAPIResponse<T>` as the authoritative indicator of success or failure; do not rely on exceptions for expected validation errors.
+- Use localized message payloads to surface user-friendly error information, especially for receipt validation issues such as backdated or future-dated receipts.
+- Plan for rollback or compensating actions when orchestration fails part-way through workflows such as bank guarantee or receipt transactions.
+- Handle `NotImplementedException` in credit line flows by verifying supported operations in the interface and implementation.
+
+## Related Components
+This service layer relates closely to controllers, repositories, adapters, and domain models that are not detailed in this page. Controllers depend on service interfaces to execute domain operations, while repositories and adapters provide persistence and external integration capabilities that services coordinate. DTOs and persistence entities are fundamental to service mapping and validation, but their detailed definitions are not included in the provided context.
+
+Related services within the PASTransaction_MS scope include `ReceiptService` and `AccountingService` for transaction posting, `CashDepositService` alongside financial account services for balance and limit management, and `PolicyService` and `EndorsementService` for policy-related workflows. `PASTransactionCommonService` provides shared logic across multiple domains and should be considered a central dependency when tracing cross-service behavior.
+
+Detailed context for controllers, repositories, adapters, and DTO definitions is not available in this section. To fully understand input structures and persistence mappings, consult the service contract interfaces and related repository/adapters in the broader PASTransaction_MS codebase.

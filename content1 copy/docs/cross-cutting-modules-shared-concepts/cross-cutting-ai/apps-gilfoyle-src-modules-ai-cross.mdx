@@ -1,0 +1,443 @@
+---
+title: "AI Services Across Apps"
+description: "Overview of the gilfoyle application AI surface: module wiring, services, provider adapters, editor/chat integrations, persistence and telemetry."
+---
+
+## Purpose & Scope
+
+The AI surface for `apps/gilfoyle` centers on `AiModule` and related services. These services expose text generation, embeddings, retrieval and conversation persistence. The React editor and chat integrations in `apps/pixel` consume these capabilities through typed transports and hooks.
+
+This page covers module wiring, service responsibilities, provider adapters, editor and chat integrations, persistence, and observability. It focuses on `AiModule`, core services (`AiService`, `ModelService`, `PromptService`, `VectorEmbedService`, `BaseAgentService`), provider components such as `VercelAiService`, and UI integrations in `ChatView`, `AIInline`, and related context and storage types.
+
+Out of scope: internal implementation details not visible in the provided snippets, low-level provider SDK usage, and any behavior not stated in the context or code.
+
+## Quick Facts
+
+| Aspect | Primary entities | Notes / path |
+| --- | --- | --- |
+| AI Nest module wiring | `AiModule` | `apps/gilfoyle/src/modules/ai/ai.module.ts` wires controllers, singleton services, repositories and external SDK clients. |
+| Core AI orchestration | `AiService`, `PromptService`, `ModelService`, `VectorEmbedService`, `BaseAgentService`, `AiAgentFactory` | Context states that these services expose text generation, embeddings, retrieval and agent workflows. Paths not fully listed in snippets. |
+| Provider integration | `VercelAiService`, `ModelResolver`, `ModelOptions` | Context states provider adapters implement SDK calls and provider selection. `ModelResolver` and `ModelOptions` appear in the Entity Manifest. |
+| Storage and persistence | `AIStorage`, `AIEditorStorage` | Context states these classes persist conversation and editor-related AI state. Paths not fully listed. |
+| Observability | `ObservabilityService` | Context states `PromptService` and agent runtimes call `ObservabilityService` for telemetry and metrics. |
+| Chat sidebar UI | `ChatView`, `ChatViewContent`, `ChatContextProvider`, `useChatContext` | `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx` and `chat-context.tsx` define chat UI and state. |
+| Chat metadata and file mentions | `MessageContent`, `MyMessage`, `BaseMeta`, `ExistingMeta`, `NewMeta`, `MessageMetadata`, `ConversationRenameInput`, `FileMentionInput`, `FilePill`, `useBookmarkedFiles` | Implemented under `apps/pixel/src/components/organs/editor/sidebars/views/chat/`. `file-mention-input.tsx` and related components manage metadata and file mentions. |
+| Inline editor AI | `AIInline`, `AIInlineNodeView`, `Commands`, `addCommands`, `AIEditorStorage`, `AIExtensionStorage`, `AIExtensionOptions`, `AIInlineNodeOptions`, `handleReplace`, `stripSpansKeepText`, `extractText`, `TextPart`, `MessageWithTextPart` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` and `ai-extension.ts` implement TipTap inline AI integration. |
+| Compose agent transport | `createChatTransport`, `useComposeAgent`, `ComposeAgentContext`, `generate`, `MessageWithTextPart`, `MessagePart` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` defines the chat transport for compose flows. |
+| Outline agent transport | `createOutlineTransport`, `useOutlineAgent` | `apps/pixel/src/components/organs/editor/extensions/ai/outline-api.ts` defines outline agent transport. |
+| Contribution docs | `CONTRIBUTING.md` | Entity Manifest marks this file as `MISSING`. |
+| Root README | `README.md` | Entity Manifest marks this file as `MISSING`. |
+
+## Architecture Overview
+
+The AI architecture spans the Nest `AiModule` in `apps/gilfoyle` and React integrations in `apps/pixel`.
+
+Key points from context and manifest:
+
+- `AiModule` wires controllers, singleton services, repositories and external SDK clients in `apps/gilfoyle/src/modules/ai/ai.module.ts`.
+- Core services include `AiService`, `ModelService`, `PromptService`, `VectorEmbedService`, `BaseAgentService`.
+- `AiAgentFactory`, `ModelResolver`, `ModelOptions` and `VercelAiService` support provider selection and SDK integration.
+- `AIStorage` and `AIEditorStorage` handle persistence for conversations and editor-specific AI data.
+- `ObservabilityService` integrates telemetry for prompts and agent runs.
+- React integrations in `apps/pixel` (`ChatView`, `ChatViewContent`, `AIInline`, transports and hooks) call into the AI surface through HTTP or API endpoints (details not present in snippets).
+
+### Component-layer flowchart
+
+```mermaid
+flowchart TD
+  aiModule["AiModule\napps/gilfoyle/src/modules/ai/ai.module.ts"]
+  aiService["AiService"]
+  modelService["ModelService"]
+  promptService["PromptService"]
+  vectorEmbed["VectorEmbedService"]
+  baseAgent["BaseAgentService"]
+  modelResolver["ModelResolver"]
+  vercelAi["VercelAiService"]
+  aiStorage["AIStorage"]
+  aiEditorStorage["AIEditorStorage"]
+  observability["ObservabilityService"]
+
+  aiModule --> aiService
+  aiModule --> modelService
+  aiModule --> promptService
+  aiModule --> vectorEmbed
+  aiModule --> baseAgent
+  aiModule --> vercelAi
+  aiModule --> aiStorage
+  aiModule --> aiEditorStorage
+  aiModule --> observability
+
+  modelService --> modelResolver
+  modelService --> vercelAi
+
+  promptService --> observability
+  baseAgent --> observability
+
+  aiService --> aiStorage
+  vectorEmbed --> aiStorage
+```
+
+Relationships in the diagram follow the context description (wiring, orchestration and persistence). Exact method calls are not shown because signatures are not available.
+
+## Request & Response Flow (Text Generation)
+
+Context states the following flow for text generation:
+
+- Presentation components such as `ChatView`, `ChatViewContent` and `AIInline` initiate requests.
+- Hooks such as `useComposeAgent` and helpers such as `generate` and `createChatTransport` prepare messages and request options.
+- Server-side `AiService`, `PromptService`, `ModelService`, `ModelResolver` and `VercelAiService` handle prompt construction, model resolution, and provider calls.
+- `ObservabilityService` records telemetry at prompt and model call boundaries.
+- `AIStorage` persists conversation messages.
+
+The code snippets for server-side services and `generate` are not present, so signatures stay unspecified.
+
+### Sequence: generation lifecycle
+
+```mermaid
+sequenceDiagram
+  participant ChatView
+  participant ChatContent as ChatViewContent
+  participant Transport as createChatTransport
+  participant Hook as useComposeAgent
+  participant Gen as generate
+  participant Service as AiService
+  participant Prompt as PromptService
+  participant Model as ModelService
+  participant Resolver as ModelResolver
+  participant Provider as VercelAiService
+  participant Obs as ObservabilityService
+  participant Store as AIStorage
+
+  ChatView ->> ChatContent: user triggers send
+  ChatContent ->> Hook: update chat state
+  Hook ->> Transport: configure chat transport
+  Hook ->> Gen: call generate with messages
+  Gen ->> Service: request generation
+  Service ->> Prompt: build prompt
+  Service ->> Model: resolve model
+  Model ->> Resolver: select model
+  Model ->> Provider: call provider SDK
+  Provider -->> Service: stream response
+  Service ->> Obs: record telemetry
+  Service ->> Store: persist messages
+  Service -->> Gen: return tokens / text
+  Gen -->> Hook: update result
+  Hook -->> ChatContent: render response
+```
+
+The diagram follows the context narrative. Implementation details for each step are not available.
+
+## Embeddings and Retrieval (RAG)
+
+Context describes embeddings and retrieval-augmented workflows:
+
+- `VectorEmbedService` handles embeddings and retrieval operations.
+- `VectorEmbedService` uses `ModelService` and `ModelResolver` to select embedding-capable models.
+- `AIStorage` stores vector data or interacts with repository adapters (details not present).
+- `AiService` orchestrates retrieval when needed.
+
+The code snippets for `VectorEmbedService`, `ModelService`, `ModelResolver`, `AIStorage`, and `AiService` are not included, so behavior stays high-level.
+
+### Flowchart: vector workflow
+
+```mermaid
+flowchart TD
+  vectorEmbed["VectorEmbedService"]
+  modelService["ModelService"]
+  modelResolver["ModelResolver"]
+  aiStorage["AIStorage"]
+  aiService["AiService"]
+
+  aiService --> vectorEmbed
+  vectorEmbed --> modelService
+  modelService --> modelResolver
+  vectorEmbed --> aiStorage
+```
+
+The diagram shows dependencies only. The context does not provide chunking or specific upsert operations.
+
+## Agents and Runtime Composition
+
+Context states that the AI layer supports agent workflows:
+
+- `BaseAgentService` provides an orchestration abstraction for agent runs.
+- `AiAgentFactory` assembles runtimes based on configuration.
+- `PromptService` integrates prompt handling into agent flows.
+- `ObservabilityService` records telemetry for agent runs.
+
+No server-side code snippets are present for these entities, so the description stays conceptual.
+
+### Class relationships
+
+```mermaid
+classDiagram
+  class BaseAgentService
+  class AiAgentFactory
+  class PromptService
+  class ObservabilityService
+
+  BaseAgentService --> PromptService : uses
+  BaseAgentService --> ObservabilityService : telemetry
+  AiAgentFactory --> BaseAgentService : creates/assembles
+```
+
+The diagram reflects relationships stated in the context without internal method details.
+
+## Editor Integration (TipTap Inline AI)
+
+Inline AI editing uses TipTap extensions and NodeViews in `apps/pixel`.
+
+Relevant entities from `ai-inline.tsx` and `ai-extension.ts`:
+
+- `AIInline` (function) represents the TipTap extension entry for inline AI.
+- `AIInlineNodeView` (function) implements a NodeView for inline AI rendering.
+- `AIInlineProps` (interface) and `AIInlineNodeOptions` (interface) define configuration and props, signatures not shown.
+- `AIExtensionStorage` (interface) and `AIExtensionOptions` (interface) define shared storage and options for the AI extension.
+- `Commands` (interface) and `addCommands` (function) integrate AI commands into the editor command set.
+- `AIEditorStorage` (class) stores editor AI session state.
+- `handleReplace` (function), `stripSpansKeepText` (function) and `extractText` (function) transform and replace editor content.
+- `TextPart` (interface) and `MessageWithTextPart` (interface) describe message fragments used for AI calls.
+
+The snippets for these files are referenced but not fully listed, so only their presence and relationships are documented.
+
+### Sequence: inline generation flow
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant Inline as AIInline
+  participant NodeView as AIInlineNodeView
+  participant Cmds as Commands/addCommands
+  participant EditorStore as AIEditorStorage
+  participant Transform as handleReplace/stripSpansKeepText/extractText
+  participant Transport as createChatTransport
+  participant Gen as generate
+
+  User ->> Inline: trigger inline AI action
+  Inline ->> Cmds: register commands
+  Cmds ->> NodeView: execute command
+  NodeView ->> EditorStore: read/write session data
+  NodeView ->> Transform: prepare text (TextPart/MessageWithTextPart)
+  NodeView ->> Transport: create chat transport
+  NodeView ->> Gen: call generate
+  Gen -->> NodeView: stream result
+  NodeView ->> Transform: apply handleReplace
+  Transform ->> Inline: update editor content
+```
+
+The sequence reflects the high-level flow described in the page plan. Specific command names and options are not inferred.
+
+## Compose & Outline Transports
+
+`apps/pixel` defines reusable transports and hooks for compose and outline agents.
+
+From `ai-api.ts`:
+
+- `createChatTransport` (function) builds a transport used by compose agents.
+- `useComposeAgent` (function) uses `createChatTransport` and manages state for compose interactions.
+- `ComposeAgentContext` (interface) describes the compose agent context shape.
+- `generate` (function) performs the AI request via the transport.
+- `MessageWithTextPart` (interface) and `MessagePart` (function) represent structured message pieces.
+
+From `outline-api.ts`:
+
+- `createOutlineTransport` (function) builds a transport for outline agent workflows.
+- `useOutlineAgent` (function) uses `createOutlineTransport` for outline-specific state and calls.
+
+Snippets are referenced by path but not expanded, so signatures remain unspecified.
+
+### Sequence: transport factories and hooks
+
+```mermaid
+sequenceDiagram
+  participant HookCompose as useComposeAgent
+  participant HookOutline as useOutlineAgent
+  participant ChatTransport as createChatTransport
+  participant OutlineTransport as createOutlineTransport
+  participant Gen as generate
+  participant MsgPart as MessagePart
+  participant MsgWithPart as MessageWithTextPart
+
+  HookCompose ->> ChatTransport: create compose-scoped transport
+  HookCompose ->> Gen: call generate with MsgWithPart
+  Gen ->> ChatTransport: send messages
+
+  HookOutline ->> OutlineTransport: create outline-scoped transport
+  HookOutline ->> OutlineTransport: send outline messages (MsgPart/MsgWithPart)
+```
+
+Exact data structures and request paths are not described in the snippets.
+
+## Chat Sidebar: UI & State
+
+The chat sidebar UI and state live under `apps/pixel/src/components/organs/editor/sidebars/views/chat/`.
+
+### Chat context
+
+From `chat-context.tsx`:
+
+- `ChatContextProvider` (function) wraps children and holds chat state.
+- `ChatContextData` (interface) and `ChatContextValue` (interface) define the context data and value shapes.
+- `ChatContextProviderProps` (interface) describes provider props.
+- `useChatContext` (function) consumes the context.
+- `setNewConversationHandler` (function), `triggerNewConversation` (function), `triggerNewConversationWithContext` (function), and `clearContext` (function) manage conversation lifecycle.
+
+The exact fields on the interfaces are not shown in the prompt.
+
+### Chat view and messages
+
+From `index.tsx` (chat view):
+
+- `ChatView` (file) exports the chat sidebar view.
+- `ChatViewContent` (function) renders chat content and consumes `ChatContextProvider`.
+- `MessageContent` (function) renders a message body.
+- `MyMessage` (function) renders user messages.
+- `BaseMeta` (function), `ExistingMeta` (function), `NewMeta` (function) and `MessageMetadata` (interface) handle message metadata display and editing.
+- `ConversationRenameInput` (function) and `ConversationRenameInputProps` (interface) manage conversation titles.
+
+Exact JSX layout stays unspecified because only file ranges are referenced.
+
+### File mentions and bookmarks
+
+From `file-mention-input.tsx` and `use-bookmarked-files.ts`:
+
+- `FileMentionInput` (function) and `FileMentionInputProps` (interface) provide an input for mentioning files in chat.
+- `FilePill` (function) renders a selected file.
+- `useBookmarkedFiles` (function) provides bookmarked file data for the mention input.
+
+The Entity Manifest lists these items; the prompt does not include their prop definitions.
+
+### Flowchart: chat sidebar control flow
+
+```mermaid
+flowchart TD
+  chatProvider["ChatContextProvider"]
+  chatView["ChatView"]
+  chatContent["ChatViewContent"]
+  messageContent["MessageContent"]
+  myMessage["MyMessage"]
+  metaBase["BaseMeta / ExistingMeta / NewMeta"]
+  convoRename["ConversationRenameInput"]
+  fileInput["FileMentionInput"]
+  filePill["FilePill"]
+  bookmarked["useBookmarkedFiles"]
+
+  chatProvider --> chatView
+  chatView --> chatContent
+  chatContent --> messageContent
+  messageContent --> myMessage
+  messageContent --> metaBase
+  chatContent --> convoRename
+  chatContent --> fileInput
+  fileInput --> filePill
+  fileInput --> bookmarked
+```
+
+The diagram uses only relationships visible from the filenames and context description.
+
+### Sidebar component quick reference
+
+| Component | Responsibility | Key props / callbacks |
+| --- | --- | --- |
+| `ChatContextProvider` | Holds chat sidebar state and exposes conversation lifecycle helpers. | `ChatContextProviderProps` (fields not shown); exposes `setNewConversationHandler`, `triggerNewConversation`, `triggerNewConversationWithContext`, `clearContext`. |
+| `useChatContext` | Returns `ChatContextValue` for components inside the provider. | Signature not available. |
+| `ChatView` | Top-level chat sidebar container in the editor. | Props not shown in snippet range. |
+| `ChatViewContent` | Renders conversations, messages and metadata controls using context and transports. | Props not shown; uses `ChatContextProvider`. |
+| `MessageContent` | Renders message text and associated metadata UI. | Props not shown. |
+| `MyMessage` | Specialized render for user-authored messages. | Props not shown. |
+| `BaseMeta` | Base UI for message metadata. | Props not shown. |
+| `ExistingMeta` | Displays existing message metadata. | Props not shown. |
+| `NewMeta` | Handles creation of new message metadata. | Props not shown. |
+| `MessageMetadata` | Interface describing metadata shape for messages. | Fields not visible. |
+| `ConversationRenameInput` | Renders input for renaming a conversation. | `ConversationRenameInputProps` (fields not shown). |
+| `FileMentionInput` | Renders file mention input for attaching files to messages. | `FileMentionInputProps` (fields not shown). |
+| `FilePill` | Displays a selected file in pill form. | Props not shown. |
+| `useBookmarkedFiles` | Returns bookmarked file data used by `FileMentionInput`. | Signature not available. |
+
+## Persistence, Telemetry & Observability
+
+Context describes persistence and telemetry responsibilities:
+
+- `AIStorage` persists conversation data and possibly embeddings or related metadata.
+- `AIEditorStorage` persists editor-specific AI state, such as inline sessions.
+- `AiService` and `ModelService` coordinate persistence of model selections and outputs to storage.
+- `PromptService` records prompt-related telemetry via `ObservabilityService`.
+- `BaseAgentService` records agent-run telemetry via `ObservabilityService`.
+- `ObservabilityService` centralizes metrics and event emission.
+
+No method signatures are present in the prompt, so the description stays at a component level.
+
+### Flowchart: telemetry and persistence
+
+```mermaid
+flowchart TD
+  promptService["PromptService"]
+  baseAgent["BaseAgentService"]
+  observability["ObservabilityService"]
+  modelService["ModelService"]
+  aiService["AiService"]
+  aiStorage["AIStorage"]
+  aiEditorStorage["AIEditorStorage"]
+
+  promptService --> observability
+  baseAgent --> observability
+
+  aiService --> aiStorage
+  modelService --> aiStorage
+  aiService --> aiEditorStorage
+```
+
+The connections follow the narrative: services call observability and persist to storage.
+
+## Operational Patterns and Integration Notes
+
+Context notes several architectural and runtime patterns:
+
+- Dependency Injection through Nest modules/providers in `AiModule`.
+- Service/facade orchestration via `AiService`, `ModelService`, `PromptService`, `VectorEmbedService`, `BaseAgentService`.
+- Factory/Strategy patterns in `AiAgentFactory`, `ModelResolver`, and provider selection around `VercelAiService`.
+- Repository/Adapter patterns for persistence and vector integration through `AIStorage` and related adapters (details not listed).
+- DTO-driven request and response shapes (DTO definitions not provided).
+- Streaming and abort behavior for editor flows, handled through transports and integration with TipTap commands/state.
+- Optimistic UI behavior in chat via `ChatContextProvider`, `ChatViewContent` and context helpers.
+
+### State and runtime behavior checklist
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Streaming : AI request from AIInline/ChatViewContent
+  Streaming --> Abortable : transport exposes abort
+  Streaming --> Completed : response received
+  Abortable --> Aborted : user cancels
+  Completed --> Persisted : AiService/ModelService write to AIStorage/AIEditorStorage
+  Aborted --> Idle
+  Persisted --> Idle
+```
+
+This diagram uses generic state names to match the context statements about streaming, abort, optimistic UI, and persistence.
+
+## References & Missing Files
+
+Context and the Entity Manifest highlight missing or recommended documentation.
+
+### Missing or recommended docs
+
+| File | Status | Recommended action |
+| --- | --- | --- |
+| `CONTRIBUTING.md` | MISSING (per Entity Manifest) | Add a `CONTRIBUTING.md` that documents contribution workflow for AI modules, services, and `apps/pixel` integrations. |
+| `README.md` | MISSING (per Entity Manifest) | Add a root `README.md` that links to AI architecture docs, `AiModule` description, and editor/chat integration guides. |
+
+Additional internal references from this page:
+
+- `apps/gilfoyle/src/modules/ai/ai.module.ts`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/file-mention-input.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/use-bookmarked-files.ts`
+- `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx`
+- `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts`
+- `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts`
+- `apps/pixel/src/components/organs/editor/extensions/ai/outline-api.ts`
+
+These paths come directly from the provided code snippet list and context.

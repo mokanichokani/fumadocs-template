@@ -1,0 +1,8 @@
+{
+  "title": "AI Core & Orchestration",
+  "pages": [
+    "apps-gilfoyle-src-modules-ai",
+    "apps-gilfoyle-src-modules-ai-services",
+    "apps-gilfoyle-src-modules-ai-rag"
+  ]
+}

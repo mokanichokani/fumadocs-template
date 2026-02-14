@@ -1,0 +1,375 @@
+---
+title: "Dialogs, Tooltips, Dropdowns, and Toaster"
+description: "Presentational overlay and sidebar primitives for the Pixel app, including dialog/sheet/alert-dialog, tooltip, dropdown, command, toolbar, button, form, card, and sidebar context/provider patterns."
+---
+
+## Purpose & Scope
+
+This directory under `apps/pixel/src/components/ui` provides the Pixel app’s UI component library for presentation primitives. It focuses on dialogs, sheets, alert dialogs, tooltips, dropdowns, command-palette pieces, toolbars, buttons, inputs, cards, avatars, popovers, and the sidebar.
+
+Components here wrap DOM elements and third-party primitives such as Radix, `cmdk`, and `Sonner`-style to centralize styling, accessibility wiring, and defaults. Most components are small, stateless adapters that merge class names via a `cn` utility and variant generators.
+
+The only primary stateful module in this area is the sidebar provider in `apps/pixel/src/components/ui/sidebar.tsx`, which exposes `SidebarContext`, manages sidebar expansion and mobile-open state, and persists this state in cookies. Business logic and feature flows stay outside this directory; this layer focuses on presentational building blocks and shared UI contracts.
+
+## Quick Facts
+
+| Item | Summary |
+| --- | --- |
+| Directory role | Presentation / UI component layer for the Pixel app |
+| Location | `apps/pixel/src/components/ui` |
+| Main patterns | Context Provider, controlled vs uncontrolled, polymorphic `asChild`/`Slot`, adapter/wrapper, composition of small stateless components |
+| Third-party primitives | Radix (`dialog`, `alert-dialog`, `dropdown-menu`, `tooltip`, `popover`, `toolbar`, `avatar`, `label`), `cmdk` (command), `react-hook-form` (Controller), `lucide-react` (icons) |
+| Styling utilities | `cn` class-name helper, `class-variance-authority` variant generators such as `buttonVariants`, `toolbarButtonVariants`, `dropdownArrowVariants` |
+| Stateful components | `SidebarProvider` and `SidebarContext` in `sidebar.tsx` (expanded/collapsed and mobile-open, cookies, controlled/uncontrolled) |
+| Overlay primitives | Dialogs, sheets, alert dialogs, tooltips, dropdown menus, popovers, command dialog/list |
+| Other primitives | Sidebar layout pieces, toolbar controls, polymorphic `Button`, form primitives, card layout, avatar, input, icon prop contracts |
+
+## Component Inventory
+
+### Overview
+
+The directory contains multiple files. The following inventory lists the files available in the context and their primary roles.
+
+| File (manifest entry) | Primary role | Stateful? |
+| --- | --- | --- |
+| `apps/pixel/src/components/ui/sidebar.tsx` | Sidebar UI layer: `SidebarContext`, `SidebarProvider`, and many presentational sidebar subcomponents (Header, Footer, Content, groups, menu pieces) with tooltip integration and cookie-backed state | Yes (context/provider state, controlled vs uncontrolled) |
+| `apps/pixel/src/components/ui/dropdown-menu.tsx` | Presentational wrappers around Radix `@radix-ui/react-dropdown-menu` primitives for dropdown/menu UI (Group, Separator, SubTrigger, RadioItem, Label, Portal, SubContent, Shortcut, Trigger, Item and variants) | No |
+| `apps/pixel/src/components/ui/toolbar.tsx` | Toolbar primitives and prop interfaces; wraps Radix toolbar/tooltip and local button utilities to standardize toolbar buttons, split buttons, toggle items, groups, and separators | No |
+| `apps/pixel/src/components/ui/dialog.tsx` | Wrappers around Radix Dialog primitives; defines `Dialog`, `DialogTrigger`, `DialogPortal`, `DialogOverlay`, `DialogContent`, `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`, `DialogClose` | No |
+| `apps/pixel/src/components/ui/command.tsx` | Command-palette UI wrappers around `cmdk` and dialog primitives: `CommandList`, `CommandShortcut`, `CommandSeparator`, `CommandEmpty`, `CommandItem`, `CommandGroup`, `CommandInput`, `CommandDialog`, `Command` | No |
+| `apps/pixel/src/components/ui/alert-dialog.tsx` | Wrappers around Radix Alert Dialog primitives: `AlertDialog`, `AlertDialogTrigger`, `AlertDialogPortal`, `AlertDialogOverlay`, `AlertDialogContent`, `AlertDialogHeader`, `AlertDialogFooter`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, `AlertDialogCancel` | No |
+| `apps/pixel/src/components/ui/sheet.tsx` | Sheet/drawer primitives built on Radix dialog: `Sheet`, `SheetTrigger`, `SheetPortal`, `SheetOverlay`, `SheetContent`, `SheetHeader`, `SheetFooter`, `SheetTitle`, `SheetDescription`, `SheetClose` | No |
+| `apps/pixel/src/components/ui/button.tsx` | Polymorphic `Button` component with `asChild` support; centralizes variant and size styling via `buttonVariants` and `cn` | No |
+| `apps/pixel/src/components/ui/form.tsx` | Form primitives and contexts: `FormField`, `FormItem`, `useFormField`, `FormControl`, `FormMessage`, `FormDescription`, `Label` wrapper; integrates `react-hook-form` and Radix Label/Slot | Yes (react-hook-form Controller integration and React context, but UI components themselves are presentational) |
+| `apps/pixel/src/components/ui/card.tsx` | Card UI primitives: `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`, `CardAction` | No |
+| Tooltip wrappers file (path not explicitly listed) | Tooltip primitives: `Tooltip`, `TooltipProvider`, `TooltipTrigger`, `TooltipContent` wrapping `@radix-ui/react-tooltip` | No |
+| Popover wrappers file (path not explicitly listed) | Popover primitives: `Popover`, `PopoverAnchor`, `PopoverTrigger`, `PopoverContent` wrapping `@radix-ui/react-popover` | No |
+| Input component file (path not explicitly listed) | Styled input primitive (single `input` wrapper component) | No |
+| Icon props file (path not explicitly listed) | `IconProps` TypeScript interface and helpers for SVG icons | No |
+| Avatar wrappers file (path not explicitly listed) | Avatar primitives: `Avatar`, `AvatarImage`, `AvatarFallback` wrapping `@radix-ui/react-avatar` | No |
+
+## Core Patterns
+
+The directory follows a consistent set of architectural and design patterns:
+
+- Adapter/wrapper components
+  - Thin React components wrap Radix, `cmdk`, and DOM primitives.
+  - Wrappers merge Tailwind-based class names with incoming `className` via `cn`.
+  - Wrappers attach `data-slot` attributes and minimal structure (icons, indicators).
+
+- Polymorphic `asChild` / `Slot` pattern
+  - `apps/pixel/src/components/ui/button.tsx` defines `Button` that uses `@radix-ui/react-slot` when `asChild` is `true`.
+  - Toolbar and form primitives use `Slot` wrappers for flexible composition.
+
+- Controlled vs uncontrolled support
+  - `SidebarProvider` in `sidebar.tsx` supports controlled and uncontrolled sidebar state through `SidebarContext` props.
+  - `FormField` wraps `react-hook-form` `Controller` and exposes field state via context.
+
+- Composition of small presentational components
+  - Sidebar file exports many stateless layout and control components.
+  - Dialog, alert dialog, sheet, dropdown menu, toolbar, command, card, avatar, input, and tooltip/popover files provide decomposed slots.
+
+### Class diagram of key types and wrappers
+
+```mermaid
+classDiagram
+    class SidebarContext {
+      <<context>>
+      +expanded : boolean
+      +mobileOpen : boolean
+      +toggleExpanded()
+      +setMobileOpen()
+    }
+
+    class SidebarProvider {
+      <<component>>
+    }
+
+    class Button {
+      <<component>>
+      +asChild : boolean
+      +variant : string
+      +size : string
+    }
+
+    class DialogWrapper {
+      <<component>>
+      +Dialog
+      +DialogTrigger
+      +DialogContent
+    }
+
+    class TooltipWrapper {
+      <<component>>
+      +Tooltip
+      +TooltipTrigger
+      +TooltipContent
+    }
+
+    SidebarProvider --> SidebarContext : provides
+    DialogWrapper --> Button : may render Button inside triggers
+    TooltipWrapper --> Button : may wrap Button with TooltipTrigger
+```
+
+> `DialogWrapper` and `TooltipWrapper` in the diagram represent the sets of wrapper components exported from the dialog and tooltip files.
+
+## Overlays and Portals
+
+Overlay primitives in this directory follow a common pattern:
+
+- Dialogs and sheets
+  - `dialog.tsx` and `sheet.tsx` compose Radix `Dialog` primitives.
+  - `DialogPortal` and `SheetPortal` render content in a portal.
+  - `DialogOverlay` and `SheetOverlay` apply overlay styling.
+  - `DialogContent` and `SheetContent` handle layout and close actions.
+
+- Alert dialogs
+  - `alert-dialog.tsx` wraps Radix Alert Dialog primitives.
+  - `AlertDialogPortal` manages portal mounting.
+
+- Tooltips and popovers
+  - Tooltip wrappers use `TooltipPrimitive.Portal` inside `TooltipContent`.
+  - Popover wrappers use a `Portal` inside `PopoverContent`.
+
+- Dropdown menus and command dialog
+  - `dropdown-menu.tsx` exports `Portal` and content components.
+  - `command.tsx` defines `CommandDialog` that composes command primitives with dialog primitives.
+
+### Overlay control and rendering flow
+
+```mermaid
+flowchart TD
+    consumer[Consumer component] --> wrapper[Wrapper component]
+    wrapper --> primitive[Radix/cmdk/Sonner primitive]
+    primitive --> portal[Portal/Provider]
+    portal --> domRoot[DOM overlay root]
+```
+
+- Consumers import wrapper components from `apps/pixel/src/components/ui/*`.
+- Wrappers forward props to Radix/`cmdk` primitives.
+- Primitives render via a portal or provider into the DOM overlay root.
+
+## Dialogs & Sheets (Usage and Interaction)
+
+`apps/pixel/src/components/ui/dialog.tsx` and `apps/pixel/src/components/ui/sheet.tsx` provide dialog and sheet primitives that centralize layout, styling, and composition.
+
+Common behaviors:
+
+- Wrappers forward props to underlying Radix `Dialog` primitives.
+- They merge Tailwind-style classes with `cn`.
+- They add `data-slot` attributes for consistent targeting.
+- Dialog content components optionally render a close button (sheet content also includes close control with lucide-react X icon).
+
+Key elements (dialogs):
+
+- `Dialog`: root wrapper around Radix Dialog.
+- `DialogTrigger`: trigger element.
+- `DialogPortal`: portal wrapper.
+- `DialogOverlay`: overlay styling.
+- `DialogContent`: container for dialog body and optional close.
+- `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`, `DialogClose`.
+
+Key elements (sheets):
+
+- `Sheet`: root for sheet/drawer.
+- `SheetTrigger`, `SheetPortal`, `SheetOverlay`, `SheetContent`.
+- `SheetHeader`, `SheetFooter`, `SheetTitle`, `SheetDescription`, `SheetClose`.
+
+### Dialog/sheet interaction sequence
+
+```mermaid
+sequenceDiagram
+    participant consumer as Consumer
+    participant wrapper as Dialog/Sheet wrapper
+    participant radixDialog as Radix Dialog
+    participant portal as Portal
+    participant focusHandlers as Focus/Close handlers
+
+    consumer->>wrapper: Render Trigger with props
+    wrapper->>radixDialog: Forward Trigger and open state
+    consumer->>wrapper: User clicks Trigger
+    radixDialog->>portal: Mount Overlay + Content
+    portal->>focusHandlers: Apply focus trap and close logic
+    focusHandlers-->>radixDialog: Close on action/overlay/escape
+    radixDialog-->>portal: Unmount Overlay + Content
+```
+
+This sequence matches the adapter-style composition described in the dialog and sheet wrappers: user actions pass through React components, reach Radix primitives, and drive portal mounting and unmounting.
+
+## Tooltips, Toasts, and Dropdowns (Lifecycle)
+
+### Tooltips
+
+The tooltip file defines:
+
+- `TooltipProvider`: wraps Radix `TooltipPrimitive.Provider` and sets `delayDuration` to `0`.
+- `Tooltip`: wrapper around `TooltipPrimitive.Root` inside `TooltipProvider`.
+- `TooltipTrigger`: wrapper around `TooltipPrimitive.Trigger` with `data-slot="tooltip-trigger"`.
+- `TooltipContent`: renders `TooltipPrimitive.Content` inside a `Portal`, merges defaults with `cn`, sets a default `sideOffset`, and renders an `Arrow`.
+
+Tooltip lifecycle:
+
+- Consumer renders `Tooltip` with `TooltipTrigger` and `TooltipContent`.
+- Provider decides delay and behavior.
+- Content shows on trigger interaction.
+- Portal mounts tooltip content and arrow.
+
+### Dropdown menus
+
+`apps/pixel/src/components/ui/dropdown-menu.tsx` defines wrappers around Radix dropdown menu primitives.
+
+- Components forward props, merge `className`, add `data-slot` attributes, and sometimes inject lucide-react icons and `ItemIndicator`.
+- `Portal` in this file renders dropdown content via a portal.
+
+Dropdown lifecycle:
+
+- Consumer renders a `Trigger` and menu content components.
+- Radix primitives manage open/close state.
+- Wrapper components standardize styles and structure.
+
+### Toasts
+
+The context mentions `Sonner`-style primitives for toasts. No concrete file path or API surface appears in the provided snippets. Context for detailed toast lifecycle is missing.
+
+### Lifecycle flow diagram
+
+```mermaid
+flowchart TD
+    trigger[Trigger (Button/Item)] --> wrapper[Wrapper (Tooltip/Dropdown)]
+    wrapper --> primitive[Primitive (Tooltip/Dropdown)]
+    primitive --> show[Show overlay]
+    show --> autoOrUser[Auto-dismiss / User action]
+    autoOrUser --> unmount[Unmount overlay]
+```
+
+## Sidebar Provider Deep Dive
+
+The sidebar logic in `apps/pixel/src/components/ui/sidebar.tsx` is the primary stateful piece in this directory.
+
+Capabilities:
+
+- `SidebarContext`
+  - Interface `SidebarContextProps` describes the context contract.
+  - Carries expanded/collapsed state, mobile-open state, and handlers.
+
+- `SidebarProvider`
+  - Manages expanded/collapsed state.
+  - Manages mobile-open state for responsive behavior.
+  - Supports controlled and uncontrolled patterns (reads props or manages internal state).
+  - Reads and writes a cookie with
+    - `SIDEBAR_COOKIE_NAME`
+    - `SIDEBAR_COOKIE_MAX_AGE`
+  - Uses constants such as `SIDEBAR_WIDTH` and `SIDEBAR_WIDTH_ICON` for CSS custom properties.
+  - Uses hooks like `useIsMobile` and `useSidebar`.
+
+- Presentational components
+  - Header, Footer, Content, Group, GroupContent, GroupAction, Menu, MenuButton, Separator, and more.
+  - Stateless wrappers that merge `className` via `cn`, forward props, and sometimes wrap children with tooltip primitives.
+
+### Sidebar state and persistence flow
+
+```mermaid
+flowchart TD
+    provider[SidebarProvider] --> context[SidebarContext]
+    context --> consumer[Sidebar consumer components]
+    provider --> cookie[Cookie persistence]
+    consumer --> provider: Trigger expand/collapse or mobile-open
+    provider --> consumer: Updated context values
+```
+
+- Consumers call handlers from `SidebarContext`.
+- `SidebarProvider` updates internal or controlled state.
+- Provider persists changes to cookies.
+- Consumers re-render based on updated context.
+
+## Accessibility & Styling Conventions
+
+### Styling
+
+- `cn` utility
+  - All wrapper components merge default Tailwind utility classes with incoming `className`.
+
+- Variant generators
+  - `button.tsx` uses `buttonVariants` with `class-variance-authority`.
+  - Toolbar uses `toolbarButtonVariants` and `dropdownArrowVariants`.
+  - Sidebar menu buttons rely on `sidebarMenuButtonVariants`.
+
+- Data attributes
+  - Many components set `data-slot` attributes to mark structural roles (e.g., tooltip trigger, card header, dialog content).
+  - Dropdown items add attributes like `data-inset` and `data-variant`.
+
+### Accessibility wiring
+
+- Forms (`form.tsx`)
+  - `FormItem` and `FormField` provide React contexts.
+  - `useFormField` computes ids and returns field state based on context.
+  - `FormControl` uses `Slot` and attaches `id`/ARIA attributes derived from context.
+  - `FormMessage` and `FormDescription` render descriptive and error text.
+
+- Dialogs and sheets
+  - Wrappers connect Radix Dialog primitives that handle focus and ARIA roles.
+  - Header/title/description components provide slots for accessible labeling.
+
+- Alert dialogs
+  - Wrappers around Radix Alert Dialog primitives centralize content structure and button variants.
+
+- Tooltips and popovers
+  - Tooltip and popover wrappers rely on Radix primitives for ARIA and focus behavior.
+  - `TooltipProvider` and `Tooltip` standardize provider configuration.
+
+### Accessibility and styling checklist
+
+| Consideration | Where enforced |
+| --- | --- |
+| Merged Tailwind classes with user classes (`cn`) | All wrapper files: `sidebar.tsx`, `dropdown-menu.tsx`, `toolbar.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `command.tsx`, card/input/avatar/popover/tooltip wrappers, `button.tsx`, `form.tsx` |
+| Variant-based styling | `button.tsx` (`buttonVariants`), toolbar (`toolbarButtonVariants`, `dropdownArrowVariants`), sidebar (`sidebarMenuButtonVariants`), alert dialog (`buttonVariants`) |
+| `data-slot` attributes for structure | Dialog, alert dialog, sheet, card, tooltip, dropdown, sidebar, avatar, input, and command wrappers |
+| Context-driven ARIA wiring for forms | `form.tsx` (`FormField`, `FormItem`, `useFormField`, `FormControl`, `FormMessage`, `FormDescription`) |
+| Focus and role handling for overlays | Radix-based wrappers: dialog/sheet (`dialog.tsx`, `sheet.tsx`), alert dialog (`alert-dialog.tsx`), tooltip and popover wrappers, dropdown menu (`dropdown-menu.tsx`) |
+| Tooltip behavior defaults | Tooltip wrappers file (`TooltipProvider`, `Tooltip`, `TooltipTrigger`, `TooltipContent`) |
+
+## Patterns & Guidelines for Consumers
+
+Guidance derived from the existing components and patterns:
+
+- Prefer wrappers over raw primitives
+  - Import from `apps/pixel/src/components/ui/*` instead of using Radix, `cmdk`, or DOM elements directly.
+  - This keeps styling, `data-slot`, and accessibility wiring consistent.
+
+- Use `Button` for actions
+  - Use `Button` from `button.tsx` for clickable actions.
+  - Use `asChild` when composing with other elements (e.g., links) to keep variants.
+
+- Use sidebar context for navigation layout
+  - Read and update sidebar state via `SidebarContext` and `useSidebar`.
+  - Allow `SidebarProvider` to manage cookies and responsive behavior.
+
+- Rely on overlay wrappers for dialogs/sheets/alerts
+  - Use `Dialog`, `Sheet`, `AlertDialog`, tooltip, popover, dropdown, and command wrappers.
+  - Avoid creating additional portal roots or bypassing the provided `Portal` components.
+
+- Use form primitives for field wiring
+  - Wrap controls with `FormField` and `FormItem`.
+  - Use `FormControl`, `FormDescription`, and `FormMessage` for ARIA wiring and messages.
+
+## Implementation Notes & Useful Files
+
+The following table lists files that are central for understanding or extending this UI layer.
+
+| File | Why open | Where to look |
+| --- | --- | --- |
+| `apps/pixel/src/components/ui/sidebar.tsx` | Inspect and modify sidebar behavior, context contract, cookie persistence, and layout primitives | `SidebarContextProps` interface, `SidebarProvider` implementation, exported sidebar components (Header, Footer, Content, groups, menu, menu buttons), cookie constants and handlers |
+| `apps/pixel/src/components/ui/dialog.tsx` | Adjust modal dialog styling and structure | `DialogContent`, `DialogOverlay`, `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`, `DialogClose` components and their classNames/data-slot attributes |
+| `apps/pixel/src/components/ui/sheet.tsx` | Configure sheet/drawer presentation and side placement | `SheetContent` (placement, animations, overlay), `SheetOverlay`, `SheetHeader`, `SheetFooter`, `SheetTitle`, `SheetDescription`, `SheetClose` |
+| `apps/pixel/src/components/ui/alert-dialog.tsx` | Standardize destructive/confirm dialog appearance and button variants | `AlertDialogContent`, `AlertDialogHeader`, `AlertDialogFooter`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, `AlertDialogCancel` |
+| `apps/pixel/src/components/ui/dropdown-menu.tsx` | Update dropdown/menu styling or add menu patterns | Item-related components, `Portal`, separators, group behavior, `ItemIndicator`, and `data-slot`/`data-inset`/`data-variant` usage |
+| `apps/pixel/src/components/ui/toolbar.tsx` | Extend toolbar controls, split buttons, and tooltips | `ToolbarButton`, split-button components, toggle group/item, tooltip content, and related variant generators (`toolbarButtonVariants`, `dropdownArrowVariants`) |
+| `apps/pixel/src/components/ui/command.tsx` | Modify command-palette appearance or structure | `CommandDialog`, `CommandList`, `CommandItem`, `CommandGroup`, `CommandInput`, and their Tailwind class sets and `data-slot` attributes |
+| `apps/pixel/src/components/ui/button.tsx` | Change global button variants, sizes, or polymorphic behavior | `Button` component implementation, `buttonVariants` usage, `asChild` handling, and `cn` integration |
+| `apps/pixel/src/components/ui/form.tsx` | Integrate new form controls with consistent ARIA and error handling | `FormField`, `FormItem`, `useFormField`, `FormControl`, `FormMessage`, `FormDescription`, and Label wrapper |
+| `apps/pixel/src/components/ui/card.tsx` | Adjust card layout and slots across the app | `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`, `CardAction` components and their default classes |
+| Tooltip wrappers file | Tweak tooltip appearance and default offsets | `TooltipProvider`, `Tooltip`, `TooltipTrigger`, `TooltipContent`, `Portal` and `Arrow` usage, `delayDuration` and `sideOffset` defaults |
+| Popover wrappers file | Change popover alignment, offset, or animation classes | `PopoverContent` implementation, `Portal` use, default `align` and `sideOffset` values |
+| Input component file | Update base input styling and data-slot conventions | Single input wrapper’s Tailwind classes and `data-slot="input"` |
+| Avatar wrappers file | Adjust avatar size, shape, and fallback styling | `Avatar`, `AvatarImage`, `AvatarFallback` wrappers and their `cn`-merged classes |
+| Icon props file | Align SVG icon props with UI design tokens | `IconProps` interface and any helper utilities related to icon styling |

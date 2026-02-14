@@ -1,0 +1,8 @@
+{
+  "title": "Development Workflow & Tooling",
+  "pages": [
+    "husky",
+    "husky-internal",
+    "apps-gilfoyle-src-config"
+  ]
+}

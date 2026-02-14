@@ -1,0 +1,12 @@
+{
+  "title": "Common Utilities & Infrastructure",
+  "pages": [
+    "apps-gilfoyle-src-common",
+    "apps-gilfoyle-src-common-utils",
+    "apps-gilfoyle-src-common-classes",
+    "apps-gilfoyle-src-common-error",
+    "apps-gilfoyle-src-common-middlewares",
+    "apps-gilfoyle-src-common-validators",
+    "apps-gilfoyle-src-common-extras"
+  ]
+}

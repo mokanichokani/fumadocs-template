@@ -1,0 +1,185 @@
+---
+title: "PASTransaction_MS DTOs and Models"
+description: "This page documents the DTO and model classes in PASTransaction_MS used as simple data contracts for policy premiums, receipts, credit lines, logging, export payloads, and related records. It explains the scope of these POCO/DTO types for serialization, ORM mapping, and transport between controllers/APIs, services, and repositories, with emphasis on receipt-related request/response payloads. The goal is to help developers understand the structure, responsibilities, and usage patterns of the data-only classes without implying business logic."
+---
+
+## Purpose & Scope
+
+The Models and DTO directories in `PASTransaction_MS` exist to provide stable, data-only contracts that represent policy and transaction records in a transportable, serializable form. These classes address the recurring need to move structured data between controllers/APIs, services, repositories, and serialization layers without embedding business logic or behavior into the data shapes themselves. By keeping these types as POCO/DTO classes, the system establishes clear boundaries between data representation and operational logic.
+
+Within the larger service architecture, these DTOs and models enable consistent serialization and ORM mapping for policy premiums, receipts and receipt history, cash-deposit records, financial balance and blocking data, credit-line records, and logging structures. Receipt-related DTOs are explicitly highlighted because they are used as request/response payloads and parameter carriers for receipt workflows and export/file generation, enabling external interfaces to transmit receipt data without exposing internal business processes.
+
+This documentation covers the classes explicitly listed in the entity manifest—`polmodaldetail`, `polpremium`, `receipt`, `polinfo`, `creditlinemaster`, `FinancialAccountLimit`, `bankguaranteemaster`, `EndorsementRequest`, `apireqresplog`, `dataexporttable`, and `log`—and describes their role as data contracts. The coverage remains at the model/DTO level and focuses on how these classes are used for data transport, persistence mapping, and serialization.
+
+Out of scope are any service methods, controller endpoints, repository implementations, and business rules that operate on these classes. The documentation does not infer any validation rules, computed properties, or behavioral methods because the context explicitly states these classes are properties-only data carriers. Detailed property lists and attribute annotations are not reproduced because the code snippet contents are not available in the provided context.
+
+### Architectural Context
+
+The architecture described in the context summary is centered on layered data flow. Data objects flow from controllers/APIs into services, then to repositories and persistence layers, and eventually to serialization layers for API responses or export generation. The DTO and model classes in `PASTransaction_MS` serve as the transport medium across these layers, providing a stable schema for data exchange.
+
+Receipt DTOs occupy a special place in this architecture because they often act as request/response contracts and parameter bags for receipt processing and export workflows. This documentation explains those roles conceptually without asserting specific endpoint shapes or file formats, which are not evidenced in the provided context.
+
+## Quick Facts
+
+The DTO/model catalog is intentionally compact and data-only, enabling straightforward serialization and mapping without enforcing behavior. The quick facts table below summarizes each class and its primary role, while acknowledging that detailed field-level definitions are not available in the provided context.
+
+These classes are typically consumed by controllers/APIs for input/output contracts, by services for business operations (without embedding logic inside the data types), and by repositories for persistence mapping. Serialization frameworks and ORMs depend on these classes to translate between in-memory structures and wire/database formats.
+
+| Name | Type | Domain Area | Primary Purpose | Consumers | Notes |
+|---|---|---|---|---|---|
+| polmodaldetail | class | Policy modal detail | Data contract for policy modal detail representation | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/polmodaldetail.cs` referenced, field-level details not in provided context. |
+| polpremium | class | Policy premium | Data carrier for policy premium records | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/polpremium.cs`. |
+| receipt | class | Receipts | Receipt record data contract | Controllers/APIs, Services, Repositories, Serializers | Used in receipt workflows; file path `Services/PASTransaction_MS/Models/receipt.cs`. |
+| polinfo | class | Policy info | Policy information transport object | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/polinfo.cs`. |
+| creditlinemaster | class | Credit line | Credit line record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/creditlinemaster.cs`. |
+| FinancialAccountLimit | class | Financial account limits | Account limit data record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/financialaccountlimit.cs`. |
+| bankguaranteemaster | class | Bank guarantees | Bank guarantee record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/bankguaranteemaster.cs`. |
+| EndorsementRequest | class | Endorsement requests | Endorsement request record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/endorsementrequest.cs`. |
+| apireqresplog | class | API request/response logging | API log record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; file path `Services/PASTransaction_MS/Models/persistentapireqresplog.cs`. |
+| dataexporttable | class | Export payloads | Export or file-generation payload record | Controllers/APIs, Services, Repositories, Serializers | DTO for export/file generation; no code snippet details available. |
+| log | class | Logging | Generic log record | Controllers/APIs, Services, Repositories, Serializers | Properties-only model; no snippet path provided in context. |
+
+## Architecture/Structure
+
+The Models and DTO directories are organized by data domain rather than by behavior. This reflects the data-contract nature of the classes, which are used to model external and internal payloads for transport and persistence. The context summary explicitly identifies categories such as policy premiums, receipt and receipt history, cash-deposit records, financial balance/blocks, credit-line records, logging, export payloads, rollback/backup entries, and archive/config persistence data.
+
+A conceptual separation exists between general models (policy, credit, account limits, logging) and receipt-specific DTOs. Receipt DTOs are highlighted because they carry request/response payloads and parameter bags used in receipt workflows and export/file generation. This separation supports clear boundaries between receipt processing contracts and other data domains.
+
+The structure is described at a conceptual level because exact file paths and namespaces beyond those listed in the code snippet list are not provided. The classes are treated as standalone data carriers with no behavior, which simplifies their use across multiple layers without introducing runtime dependencies on business logic.
+
+### Conceptual Class Catalog
+
+```mermaid
+classDiagram
+  class polmodaldetail
+  class polpremium
+  class receipt
+  class polinfo
+  class creditlinemaster
+  class FinancialAccountLimit
+  class bankguaranteemaster
+  class EndorsementRequest
+  class apireqresplog
+  class dataexporttable
+  class log
+  note for receipt "Receipt-related data contract; used for request/response and receipt workflows as per context summary"
+  note for dataexporttable "Export or file-generation payload carrier as described in context"
+```
+
+### File and Directory Notes
+
+The available snippet list references the following files: `Services/PASTransaction_MS/Models/polmodaldetail.cs`, `polpremium.cs`, `receipt.cs`, `polinfo.cs`, `creditlinemaster.cs`, `financialaccountlimit.cs`, `bankguaranteemaster.cs`, `endorsementrequest.cs`, and `persistentapireqresplog.cs`. These paths establish that the classes are housed under the Models directory. The context also mentions receipt DTOs residing in a receipt DTO folder, but file-level details for that folder are not present in the provided context.
+
+## Key Components
+
+The classes listed in the entity manifest are used as data-only structures. Each class is described below in terms of domain area, role, and intended usage. All descriptions are constrained to the context summary and file list, and no field-level details are inferred.
+
+These classes are intended to be serialized and persisted by external layers. There is no evidence of business logic, method behavior, or validation annotations within the available context. As a result, this section focuses on the data contract role and usage patterns rather than implementation details.
+
+### Component Reference Table
+
+| Class | Domain Area | Role/Description | Data Contract Usage | Serialization/ORM Notes | Evidence Limitations |
+|---|---|---|---|---|---|
+| polmodaldetail | Policy modal details | Represents modal detail records in policy domain | Transport between controllers/APIs, services, repositories | Properties-only POCO; used for serialization and mapping | Field definitions not available in provided context. |
+| polpremium | Policy premiums | Represents premium record data | Transport and persistence mapping for premium-related operations | Properties-only POCO; likely serialized in API payloads | No property list provided in context. |
+| receipt | Receipts | Represents receipt record | Used in receipt workflows and as data contract in APIs and repositories | Properties-only POCO; receipt DTOs mentioned as parameter bags | Exact request/response DTO variants not present in provided snippets. |
+| polinfo | Policy information | Represents policy info data | Transport and mapping for policy info | Properties-only POCO; serialized across layers | Property definitions not provided. |
+| creditlinemaster | Credit line | Represents a credit line record | Used for credit line persistence and transport | Properties-only POCO | No fields or relationships available. |
+| FinancialAccountLimit | Financial account limits | Represents account limit data | Used for account limit transport and persistence | Properties-only POCO | Details of limit fields not available. |
+| bankguaranteemaster | Bank guarantees | Represents bank guarantee records | Data contract for bank guarantee handling | Properties-only POCO | Property list absent. |
+| EndorsementRequest | Endorsements | Represents endorsement request data | Transport between layers for endorsement flows | Properties-only POCO | No property list available. |
+| apireqresplog | API logging | Represents API request/response log | Used for logging data persistence | Properties-only POCO | Logging field definitions not available. |
+| dataexporttable | Export payloads | Represents export/file-generation payload data | Used for export workflows and serialization | Properties-only DTO | No snippet path or fields provided. |
+| log | Logging | Generic log record | Used to persist or transport logging data | Properties-only POCO | No snippet path or fields provided. |
+
+### Code Evidence Notes
+
+Code snippets are listed for several model files but their contents are not included in the provided context. As a result, no inline code excerpts are reproduced here. The documentation focuses on the domain role and data-contract purpose derived from the context summary and file list.
+
+## Usage/Integration
+
+These data-only classes are typically used as the boundary objects between controllers/APIs, services, repositories, and serialization layers. The controllers/APIs receive request DTOs (particularly for receipt workflows), services coordinate business operations using these data shapes, and repositories map them to persistence structures. Serialization frameworks transform these classes into wire formats for API responses or export payloads.
+
+Receipt-related DTOs are noted as request/response contracts and parameter bags, including list initializations, for receipt workflows and file generation/export. The documentation remains conceptual because endpoint definitions and service methods are not provided. The focus is on how these DTOs fit into the flow rather than the specifics of an API contract.
+
+### Conceptual Data Flow
+
+```mermaid
+sequenceDiagram
+  participant Controllers as Controllers/APIs
+  participant Services as Services
+  participant Repositories as Repositories
+  participant Serializers as Serializers
+  participant receipt as receipt
+  participant dataexporttable as dataexporttable
+  Controllers->>Services: Receive request DTO (e.g., receipt)
+  Services->>Repositories: Map to model and persist
+  Repositories-->>Services: Return persisted data model
+  Services->>Serializers: Prepare response/export payload
+  Serializers-->>Controllers: Serialize receipt or dataexporttable payload
+  note over Controllers,Serializers: Conceptual flow based on context summary; specific endpoints not provided
+```
+
+### Usage Examples
+
+Detailed usage examples and code snippets are not available in the provided context. The file list indicates that model classes exist under `Services/PASTransaction_MS/Models/`, but the property-level definitions are not included here. When code excerpts become available, this section should include explicit examples of how DTOs are instantiated, mapped, and serialized in receipt and policy workflows.
+
+### Common Patterns
+
+Common patterns inferred from the context include:
+
+- **Data transfer across layers**: The models move through controllers/APIs, services, and repositories without embedded logic.
+- **Serialization boundaries**: Receipt DTOs and export payloads are prepared for serialization in API responses or file outputs.
+- **Persistence mapping**: Models such as `polpremium`, `creditlinemaster`, and `FinancialAccountLimit` are used to map records to persistence stores via repositories.
+
+## Dependencies/Relationships
+
+The primary relationships involving these models and DTOs are conceptual rather than structural. The context does not indicate inheritance or composition within the model classes. Instead, the dependencies are defined by how the data objects are used together in workflows and across layers.
+
+Receipts are conceptually related to receipt history and export payloads, while policy-related classes (`polmodaldetail`, `polpremium`, `polinfo`) may be used together in policy-centric workflows. Logging-related classes (`apireqresplog`, `log`) are used by logging subsystems to capture system activity. These relationships are understood as operational, not structural, because explicit relationships are not provided in the context.
+
+### Conceptual Dependency Flow
+
+```mermaid
+flowchart TD
+  Controllers[Controllers/APIs] --> Services[Services]
+  Services --> Repositories[Repositories]
+  Controllers --> receipt[receipt]
+  Services --> polpremium[polpremium]
+  Services --> polinfo[polinfo]
+  Services --> polmodaldetail[polmodaldetail]
+  Services --> creditlinemaster[creditlinemaster]
+  Services --> FinancialAccountLimit[FinancialAccountLimit]
+  Services --> bankguaranteemaster[bankguaranteemaster]
+  Services --> EndorsementRequest[EndorsementRequest]
+  Services --> apireqresplog[apireqresplog]
+  Services --> dataexporttable[dataexporttable]
+  Services --> log[log]
+  note right of receipt: Receipt workflow payloads
+  note right of dataexporttable: Export/file generation payloads
+```
+
+### Relationship Interpretation
+
+These classes should be interpreted as standalone contracts that can be composed in workflows without implying direct object references. For example, a service may consume both `receipt` and `dataexporttable` in a receipt export flow, but no evidence suggests a class-level reference between them. Any structural relationships must be documented only when explicit code evidence is available.
+
+## Error Handling/Edge Cases
+
+The DTOs and models do not implement error handling or validation because they are properties-only data carriers. Error handling and validation responsibilities reside in controllers, services, or validation layers that operate on these classes. This design keeps data contracts stable and prevents logic leakage into the data types.
+
+Potential edge cases relevant to data transport include missing or null fields in incoming payloads, serialization mismatches between API versions, and incomplete data during persistence mapping. These concerns should be addressed by validation logic outside the DTOs, such as model validation in controllers or service-level checks before persistence.
+
+Detailed validation constraints are not available in the provided context. If future code introduces data annotations, validation attributes, or custom serialization rules, this section should be updated to reflect those explicit behaviors without inference.
+
+## Related Components
+
+The classes in this documentation are intended to be used by controllers/APIs, services, repositories, and serializers. Specific component names or modules are not provided in the context, so this section lists the generic layers that are known to interact with the DTOs and models.
+
+Related documentation that should be linked once identified includes:
+
+- **Controllers/APIs**: Receives and returns DTOs such as `receipt`, `dataexporttable`, and policy-related models.
+- **Services**: Coordinates business operations and maps between DTOs and persistence models.
+- **Repositories**: Performs database mapping using data-only classes.
+- **Serializers**: Converts model and DTO instances into API responses or export formats.
+
+Receipt workflow documentation and export/file generation guides should be cross-referenced if they exist, since receipt DTOs and export payloads are emphasized in the context summary.

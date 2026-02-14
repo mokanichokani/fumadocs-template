@@ -1,0 +1,209 @@
+---
+title: "ProductConfig_MS – Database, Repositories & Migrations"
+description: "This page documents the data-access infrastructure of ProductConfig_MS, focusing on EF Core DbContexts, PostgreSQL configuration, and schema evolution via migrations. It also explains the repository layer patterns used across product configuration domains, including async CRUD, predicate-based querying, DTO mapping, and specialized logic like topological sorting and code generation. The goal is to provide a comprehensive guide to how read/write separation, persistence boundaries, and repository usage fit together in this service."
+---
+
+## Purpose & Scope
+
+ProductConfig_MS uses a dedicated data-access layer to provide reliable persistence and query capabilities across multiple product configuration domains. The service encapsulates database interactions using EF Core `DbContext` implementations and specialized repositories. This separation solves the problem of centralized and consistent data access, ensuring that domain logic does not leak into persistence concerns and that the system can apply PostgreSQL-specific features such as enums, extensions, and function mappings while still leveraging EF Core’s unit-of-work semantics.
+
+The data-access layer is a foundational component in the service architecture because it establishes the read/write separation that guides how queries and mutations are executed. A write-side `WriteDBContext` configures the PostgreSQL provider and model mappings, while a read-side `ReadDBContext` is described in the context as connecting to a read-replica. This separation is important for scalability and operational safety, because it allows read-heavy operations (such as rules lookups and rate table queries) to be isolated from transactional writes.
+
+This documentation covers the visible EF Core contexts, the migration artifacts used for schema evolution, and the repository implementations that perform domain-specific persistence logic. It also captures the patterns visible in repository code: async CRUD methods, predicate-based filtering, DTO mapping with LINQ and JSON deserialization, and specialized algorithms like topological sorting and code generation. Where a repository uses helper services or builds dynamic expressions, the documentation highlights those behaviors without speculating beyond the provided context.
+
+The scope is limited to what is explicitly described in the provided context and the available code snippets. Components mentioned in the plan but not present in the snippet list (such as `ReadDBContext`, migration class definitions, or certain repository classes) are only summarized at a high level. Standard project files such as `CONTRIBUTING.md`, `README.md`, and `LICENSE` are explicitly missing from the provided context and are therefore out of scope for detailed analysis.
+
+Architecturally, this page should be read as a reference guide for how ProductConfig_MS structures its data access. It provides the conceptual model for read/write boundaries, repository responsibilities, and schema change management. It is intended for engineers who need to understand how to consume the repositories, how database models are configured, and how migrations relate to model metadata.
+
+## Quick Facts
+
+The following table summarizes key metadata and scope for the ProductConfig_MS database and repository layer based strictly on the provided context.
+
+| Attribute | Value | Description | Example/Notes |
+|---|---|---|---|
+| Page Title | ProductConfig_MS – Database, Repositories & Migrations | Documentation target for the data-access layer | Focuses on contexts, repositories, migrations |
+| Primary Concerns | DbContexts, repositories, migrations | Core data-access artifacts | EF Core, PostgreSQL, DTO mapping |
+| Read/Write Separation | Yes | Separate contexts for read and write operations | `WriteDBContext` for writes; `ReadDBContext` for read-replica usage |
+| Patterns | Repository, Unit of Work, async I/O | Encapsulation of persistence logic and transactional boundaries | Async CRUD, predicate filtering, DTO mapping |
+| PostgreSQL-Specific Features | Enums, extensions, function mappings | Configured in the EF Core model | `jsonb_path_exists` mapping and Postgres enum/extension registration |
+| Migration Strategy | EF Core migrations | Schema evolution with Up/Down and model snapshots | Npgsql annotations in migration metadata |
+| Domains Covered by Repositories | Transactions, validation/rules, formulas, rate tables, validators, accounts, product setup/suggestions, BI generation, validation flow | Domain-specific persistence responsibilities | Repositories listed in `Services/ProductConfig_MS/Repository/Implementations/` |
+| Composition Root | Present (directory described) | Registers contexts, repositories, services, mappers, validators | Application startup configuration |
+| Missing Standard Files | CONTRIBUTING.md, README.md, LICENSE | Not present in provided context | Not documented further |
+
+## Architecture/Structure
+
+The data-access architecture of ProductConfig_MS is organized around four core layers: EF Core DbContexts, migration artifacts, repository implementations, and a composition root that wires dependencies. This structure ensures that persistence logic is isolated, database configuration is centralized, and domain-specific queries are encapsulated in dedicated classes rather than spread across the application.
+
+The `WriteDBContext` is the central unit-of-work for write operations and model configuration. It defines the PostgreSQL provider configuration using `UseNpgsql` for the write connection string and contains `OnModelCreating` logic that registers Postgres enums, extensions, and a `jsonb_path_exists` function mapping. This is an explicit example of PostgreSQL-specific modeling that goes beyond simple entity mapping. The presence of a partial hook `OnModelCreatingPartial` provides a customization extension point.
+
+A read-side context (`ReadDBContext`) is described in the context as being configured using an injected `IConfiguration` and `UseNpgsql` with a read connection string. The use of separate read and write contexts indicates a designed read/write boundary, which allows read-heavy operations to avoid contention with transactional writes. Detailed source for `ReadDBContext` is not included in the provided snippets, so this documentation does not describe its mappings in depth.
+
+Migration artifacts are described as a dedicated directory containing EF Core migration classes, designer files, and snapshot companions. These artifacts are responsible for schema evolution through `Up` and `Down` methods and encode model metadata with Npgsql annotations. The file-level definitions are not included in the snippets, so the documentation focuses on their role rather than implementation details.
+
+Repository implementations provide domain-specific persistence services and sit above the contexts. The directory includes repositories for transactions, validation configuration, rule evaluation, formulas, rate tables, validators, accounts, product setup/suggestions, BI generation, and validation flow. Each repository encapsulates EF Core queries and updates, often using async methods, predicate-building, LINQ projections, and JSON deserialization. Some repositories include specialized logic such as topological sorting for formula dependency ordering or code generation helpers for BI output.
+
+### Structural Relationships (Class Diagram)
+
+```mermaid
+classDiagram
+    class WriteDBContext {
+        +OnConfiguring()
+        +OnModelCreating()
+        +OnModelCreatingPartial()
+    }
+    class ReadDBContext {
+        +OnConfiguring()
+    }
+    class Repositories {
+        +CommonRepository
+        +ValidationConfigRepository
+        +RuleEvaluationRepository
+        +FormulaRepository
+        +RateTableRepository
+        +ValidatorRepository
+        +AccountsRepository
+        +TransactionRepository
+        +GenerateBIRepository
+    }
+    class Migrations {
+        +Up()
+        +Down()
+        +ModelSnapshot
+    }
+    class CompositionRoot {
+        +ServiceRegistration
+        +DbContextRegistration
+    }
+
+    CompositionRoot --> WriteDBContext : registers
+    CompositionRoot --> ReadDBContext : registers
+    CompositionRoot --> Repositories : registers
+    WriteDBContext --> Migrations : model metadata
+    ReadDBContext --> Repositories : read queries
+    WriteDBContext --> Repositories : writes/transactions
+    note for WriteDBContext "Postgres enums, extensions, jsonb_path_exists mapping"
+    note for Migrations "Schema evolution with Npgsql annotations"
+```
+
+## Key Components
+
+The key components in the ProductConfig_MS data-access layer are the EF Core contexts, the migration artifact set, and the concrete repository implementations. The contexts define the model and database behavior, migrations persist model changes over time, and repositories implement the domain-oriented persistence logic. The provided snippets include `WriteDBContext` and multiple repositories; other components are described but not fully available, and those are documented at a high level without inferred details.
+
+The `WriteDBContext` is explicitly shown in `Services/ProductConfig_MS/Database/WriteDBContext.cs`. It contains constructor overloads, `OnConfiguring` logic using `UseNpgsql`, and a detailed `OnModelCreating` implementation. The context registers PostgreSQL enums and extensions and maps a `jsonb_path_exists` database function. These details indicate that the schema depends on PostgreSQL features, and the context is responsible for mapping that behavior into EF Core. A partial method hook (`OnModelCreatingPartial`) suggests the model can be extended in separate partial class files.
+
+Repository implementations provide domain-specific data access. The `CommonRepository` is described as providing many async CRUD and query methods, reflection-based property mapping for product keywords, adapter calls for master data, and a generic repository resolver (`GetRepository<T>`) that uses read/write contexts. This indicates a central shared repository used to route to other repositories and to encapsulate repeated CRUD patterns. Specific repositories like `ValidationConfigRepository`, `RateTableRepository`, `FormulaRepository`, and `ValidatorRepository implement filtering, mapping, dependency resolution, JSON deserialization, and recursion-based tree building. `GenerateBIRepository` includes extensive private helpers for code generation, SQL-to-C# formula translation, and JSON manipulation, likely using `StringBuilder` for output assembly.
+
+Where code snippets are available, they are referenced below. The actual code lines are not included in the provided context, so no inlined code blocks are produced. This section provides behavioral summaries grounded in the file descriptions.
+
+### Component Reference Table
+
+| Component | Type | Responsibilities | Key Methods/Behaviors | Data Access Pattern | Notes/Examples |
+|---|---|---|---|---|---|
+| `WriteDBContext` | EF Core DbContext | Write-side unit-of-work and model configuration | `OnConfiguring` uses `UseNpgsql`; `OnModelCreating` registers Postgres enums/extensions and `jsonb_path_exists` mapping; partial hook for extensions | Write operations, transactional boundaries | File: `Services/ProductConfig_MS/Database/WriteDBContext.cs` |
+| `ReadDBContext` | EF Core DbContext | Read-side data access using read-replica connection | Uses `UseNpgsql` with read connection string; read-side mappings | Read-only queries | Detailed context not available in snippets |
+| Migrations Directory | EF Core migrations | Schema evolution via Up/Down and model snapshots | Up/Down methods and Npgsql annotations in model metadata | Schema management | No migration class snippets provided |
+| `CommonRepository` | Repository | Shared async CRUD, repository resolution, reflection-based mapping, master data adapter integration | `GetRepository<T>`, reflection-based product keyword mapping, async query utilities | Uses read/write contexts | File: `Repository/Implementations/CommonRepository.cs` |
+| `ValidationConfigRepository` | Repository | Validation config queries, predicate-based filtering, DTO mapping | Builds predicates from filters, maps entity/metadata via LINQ and JSON deserialization | Read-heavy queries with DTO projection | File: `Repository/Implementations/ValidationConfigRepository.cs` |
+| `RuleEvaluationRepository` | Repository | Validation rules and dependencies persistence/query | Fetch/persist rules, assemble rule sets, query metadata | Read/write via injected contexts | File: `Repository/Implementations/RuleEvaluationRepository.cs` |
+| `FormulaRepository` | Repository | Formula CRUD and dependency resolution | Topological sorting for execution order, dependency resolution across formulas/rulesets | Read/write with algorithmic processing | File: `Repository/Implementations/FormulaRepository.cs` |
+| `RateTableRepository` | Repository | Rate table types/details/dependencies and JSONB data | Dynamic predicates, DTO projections, paging, JSON deserialization | Read/write with JSONB handling | File: `Repository/Implementations/RateTableRepository.cs` |
+| `ValidatorRepository` | Repository | Regkeyword values, dependencies, nested keyword tree | Recursive `BuildChildNodes`, table filters, data source retrieval | Read queries and recursive mapping | File: `Repository/Implementations/ValidatorRepository.cs` |
+| `GenerateBIRepository` | Repository | BI data access and code generation | SQL-to-C# translation, JSON manipulation, loop/block emission using `StringBuilder` | Read/write plus code generation helpers | File: `Repository/Implementations/GenerateBIRepository.cs` |
+| `AccountsRepository` | Repository | Accounts CRUD/query | EF Core CRUD methods, mapping with helper services | Read/write | File: `Repository/Implementations/AccountsRepository.cs` |
+| `TransactionRepository` | Repository | Transactions CRUD/query | RegCode extraction, EF Core async CRUD | Read/write | File: `Repository/Implementations/TransactionRepository.cs` |
+| `ProductSuggestionRepository` | Repository | Product suggestions CRUD/query | Uses read/write contexts and helpers | Read/write | Mentioned in context; snippet not provided |
+| `ProductSetupRepository` | Repository | Product version resolution and master records retrieval | Resolves product versions and filters mappings | Read-side query patterns | Mentioned in context; snippet not provided |
+| `ValidationFlowRepository` | Repository | Validation data upsert | Async upsert using `WriteDBContext` | Write operations | Mentioned in context; snippet not provided |
+
+### Notes on Code Examples
+
+Code examples are only included when the actual lines are available in the provided snippets. While file-level snippets are listed for many repositories, the content is not included in this context payload. As a result, this documentation does not embed raw code blocks and instead provides descriptive summaries of the behaviors explicitly stated in the file descriptions.
+
+## Usage/Integration
+
+Repositories and DbContexts are intended to be consumed through dependency injection configured in the service’s composition root. The composition root (described as a directory that registers configuration, JSON serialization, Npgsql DbContexts, repositories, services, and validators) establishes how `WriteDBContext` and `ReadDBContext` are provided to repositories, ensuring that a repository receives the correct context for its operations. This wiring is essential for consistent unit-of-work boundaries and for controlling whether queries run against read replicas or the primary write database.
+
+A common usage pattern is to resolve a specific repository (for example, `RateTableRepository`) and perform async operations using EF Core. Repository methods encapsulate predicate-building and DTO mapping, so callers provide filtering parameters and receive structured domain DTOs rather than entities. When specialized logic is required—such as formula dependency sequencing or BI code generation—repository implementations handle that internally, returning results that are already ordered or generated according to business logic.
+
+`CommonRepository` acts as a shared façade for common operations and repository resolution. Its generic resolver (`GetRepository<T>`) indicates that the service can route requests to the correct repository by type, and its reflection-based mapping implies use cases where dynamic product keyword properties need to be populated based on metadata. This is a reusable pattern for applying cross-cutting data-access logic.
+
+### Typical Interaction Flow (Sequence Diagram)
+
+```mermaid
+sequenceDiagram
+    participant CR as CompositionRoot
+    participant CRR as CommonRepository
+    participant WR as WriteDBContext
+    participant RR as ReadDBContext
+    participant RT as RateTableRepository
+
+    CR->>CRR: Resolve repository via DI
+    CRR->>RT: GetRepository<T>()
+    RT->>RR: Execute read queries (async)
+    RT->>WR: Execute write operations (async)
+    RT-->>CRR: Return DTOs/results
+    CRR-->>CR: Provide repository output
+    note over RT: Dynamic predicates, DTO projections, JSON deserialization
+```
+
+### Usage Patterns and Guidance
+
+- **Choosing read vs write contexts**: Use repositories that explicitly perform read queries against `ReadDBContext` to benefit from read-replica isolation. Write operations should be routed through repositories that use `WriteDBContext` to preserve transactional integrity. The context separation is visible in repositories that accept both contexts or are described as using read/write DbContexts.
+
+- **Async CRUD operations**: Repositories consistently expose async methods, indicating that callers should await operations to avoid blocking threads. This is crucial for scalable I/O handling in a service architecture.
+
+- **Predicate-based filtering**: Repositories like `ValidationConfigRepository` and `RateTableRepository` build predicates from filter parameters. Consumers should supply well-defined filters because the repository transforms them into query expressions.
+
+- **DTO mapping and JSON handling**: Several repositories map entity data into DTOs and perform JSON deserialization. Callers can expect DTOs with parsed JSON data rather than raw JSON strings, but should be aware of possible deserialization failures.
+
+## Dependencies/Relationships
+
+Repository classes depend on the EF Core contexts to execute database operations. The `WriteDBContext` is the dependency for mutation operations and model configuration, while `ReadDBContext` provides read-only access. The dependency injection configuration described in the composition root directory ensures that repositories receive the correct context instances. Some repositories also depend on additional services (as implied by constructors in the file descriptions), but those service details are not provided in the current context and therefore cannot be documented in detail.
+
+Migrations depend on the EF Core model configuration defined in `WriteDBContext`. When the model configuration changes—for example, if a Postgres enum registration is updated—migrations are generated to capture those changes. Migration snapshots hold the model metadata, including Npgsql annotations, which ties the DbContext’s model configuration to schema evolution and ensures repeatable database updates.
+
+There are also implied relationships among repositories. `FormulaRepository` resolves dependencies across formulas and rule sets, which suggests it must interact with data stored by rule evaluation or validation configuration repositories. `RuleEvaluationRepository` assembles rule sets and persists dependencies. `ValidatorRepository` builds nested keyword nodes and data source lookups, which likely rely on shared data structures. These relationships are conceptual rather than direct method calls in the provided context, so this documentation does not assume explicit inter-repository calls.
+
+### Data Access Dependency Flow (Flowchart)
+
+```mermaid
+flowchart TD
+    WDB[WriteDBContext\nPostgres enums/extensions\njsonb_path_exists mapping]
+    RDB[ReadDBContext\nRead connection string]
+    MIG[Migrations\nUp/Down + Model Snapshot]
+    RER[RuleEvaluationRepository]
+    VCR[ValidationConfigRepository]
+    VR[ValidatorRepository]
+    RTR[RateTableRepository]
+    FR[FormulaRepository]
+
+    RER --> WDB
+    RER --> RDB
+    VCR --> RDB
+    VR --> RDB
+    RTR --> RDB
+    RTR --> WDB
+    FR --> RDB
+    FR --> WDB
+    WDB --> MIG
+    note right of MIG: Npgsql annotations reflect model config
+```
+
+## Error Handling/Edge Cases
+
+The provided context does not expose explicit error handling code, but several patterns imply where edge cases can occur. Predicate-based filtering in repositories like `ValidationConfigRepository` and `RateTableRepository` can fail if filters are null or improperly formatted, or if predicate composition results in unsupported database expressions. Repository consumers should provide validated filter objects and handle empty-result scenarios gracefully.
+
+JSON deserialization is another potential source of runtime errors. Repositories that parse JSONB data or metadata into DTOs—such as `RateTableRepository` and `ValidationConfigRepository`—need to handle invalid JSON or schema mismatches. While explicit try/catch or validation code is not visible in the provided context, consumers should expect that deserialization failures could surface as exceptions and should be managed appropriately in higher layers.
+
+Specialized algorithms introduce additional edge cases. `FormulaRepository` performs a custom topological sort to compute formula execution order; cyclical dependencies or missing dependency records can lead to ordering failures. `ValidatorRepository` builds nested keyword nodes using recursive `BuildChildNodes`, which can be sensitive to deep or cyclic hierarchies. `GenerateBIRepository` performs code generation using SQL-to-C# translation and JSON manipulation; invalid input data or malformed formulas could produce invalid output or runtime errors in generated artifacts.
+
+Finally, read/write separation creates operational edge cases related to eventual consistency. Reading from `ReadDBContext` immediately after writing via `WriteDBContext` may yield stale data if the read replica lags. Callers should design workflows to avoid assumptions about immediate read-after-write consistency unless explicitly guaranteed by the data source configuration.
+
+## Related Components
+
+The data-access layer interacts directly with the service’s composition root, which registers contexts and repositories. This makes the composition root a primary integration point for consumers who need to resolve repositories via dependency injection. The repository implementations directory is another essential reference because it contains the concrete persistence logic for each domain area.
+
+Related components for cross-reference include the domain-specific repositories: transactions, validation configuration, rule evaluation, formulas, rate tables, validators, accounts, product setup/suggestions, BI generation, and validation flow. If separate domain documentation exists for those components, it should link back to this page to explain persistence behavior and query patterns.
+
+Standard project documentation files such as `CONTRIBUTING.md`, `README.md`, and `LICENSE` are missing in the provided context. Any onboarding or licensing guidance must be sourced from other repositories or organizational documentation outside the scope of this page.

@@ -1,12 +1,10 @@
 {
   "root": true,
-  "title": "Talakunchi Squad",
+  "title": "Nvest Poc",
   "pages": [
-    "architecture-overview",
-    "server-areas-apis",
-    "frontend-modules-dashboards",
-    "editors-files-and-assets",
-    "tables-charts-visualization",
-    "frontend-vendors-plugins"
+    "backend-microservices",
+    "shared-libraries-and-domain-models",
+    "infrastructure-and-data-access",
+    "application-api-layers"
   ]
 }

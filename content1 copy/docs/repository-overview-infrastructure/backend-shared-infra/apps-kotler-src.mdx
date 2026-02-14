@@ -1,0 +1,276 @@
+---
+title: "Kotler Payload Bootstrap & Configuration"
+description: "Bootstrap and configuration documentation for the Kotler app’s Payload CMS setup, including the Postgres adapter wiring, storage and image configuration, and generated GraphQL/DTO type artifacts."
+---
+
+## Purpose & Scope
+
+The Kotler app uses Payload CMS with a dedicated bootstrap and configuration layer and a generated type layer. The configuration wires the Postgres adapter, upload/storage backends, sharp-based image transformations, and environment-driven settings that define collections, globals, and plugins.
+
+This page documents that bootstrap/configuration surface and the generated TypeScript GraphQL payload types. It focuses on configuration boundaries, initialization flow, and how the project organizes compile-time DTO types that mirror the Payload schema.
+
+This page does not describe Payload collection schemas, business logic, or client UI behavior. It also does not cover the full Next.js configuration or runtime behavior beyond what relates directly to the Payload bootstrap and generated GraphQL/DTO artifacts.
+
+## Quick Facts
+
+| Property | Value | Location (entity) |
+| --- | --- | --- |
+| CMS configuration entrypoint | Payload configuration that exports a configured setup for the Kotler app | `apps/kotler/src/payload.config.ts` |
+| Database adapter | `@payloadcms/db-postgres` adapter instantiated and wired into Payload | `apps/kotler/src/payload.config.ts` |
+| Image transformation library | `sharp` used for image transformation rules | `apps/kotler/src/payload.config.ts` |
+| Environment configuration | Environment variable reads via `@vyaasa/env-config`, `path`, and `url` | `apps/kotler/src/payload.config.ts` |
+| Upload/storage backends | Upload/storage configuration assembled as part of the Payload config | `apps/kotler/src/payload.config.ts` and the Payload bootstrap directory (unnamed) |
+| Payload bootstrap directory | Central bootstrap/configuration layer for CMS, storage, and adapters | unnamed Payload CMS bootstrap/config directory under `apps/kotler/src` |
+| GraphQL payload types (directory) | Generated TypeScript DTOs mirroring Payload GraphQL schema (e.g. `Admin`, `Page`, `Post`, `Media`) | unnamed generated GraphQL payload types directory under `apps/kotler/src/__generated__` |
+| GraphQL payload types (file) | Generated `payload-types` DTO-style definitions for many schema entities | `apps/kotler/src/__generated__/payload-types.ts` |
+| Contract/payload layer | Directory that centralizes DTOs, request/response schemas, serialization/validation logic | unnamed `payload` directory in the Kotler app |
+
+## Configuration Overview
+
+The Kotler app centralizes Payload CMS configuration in a dedicated bootstrap layer and a main configuration file.
+
+Key responsibilities:
+
+- Instantiate and configure the Postgres adapter from `@payloadcms/db-postgres`.
+- Configure upload/storage backends.
+- Configure image transformation rules via `sharp`.
+- Read environment variables via `@vyaasa/env-config`, `path`, and `url`.
+- Assemble collections, globals, and plugins based on environment-driven settings.
+- Export a final Payload configuration object that the application uses at startup.
+
+The unnamed Payload CMS bootstrap directory under `apps/kotler/src` acts as an infrastructure/bootstrapping layer. It wires:
+
+- CMS infrastructure (Payload configuration).
+- File/image processing via `sharp`.
+- Database connectivity via the Postgres adapter.
+
+### Configuration flow (Mermaid)
+
+```mermaid
+flowchart TD
+  cfgFile[payload.config.ts<br/>Payload CMS config entrypoint]
+  cfgDir[Payload CMS bootstrap directory<br/>Infrastructure/config wiring]
+  dbAdapter[@payloadcms/db-postgres<br/>Postgres adapter]
+  storage[Upload/Storage backends]
+  sharpNode[sharp<br/>Image transformation rules]
+  envNode[@vyaasa/env-config, path, url<br/>Environment-driven settings]
+  payloadRuntime[Payload runtime config<br/>Exported configuration]
+
+  cfgFile --> cfgDir
+  cfgFile --> dbAdapter
+  cfgFile --> storage
+  cfgFile --> sharpNode
+  cfgFile --> envNode
+  cfgFile --> payloadRuntime
+```
+
+### Configuration surface summary
+
+| Configuration area | Configured implementation (as described) | Where to inspect |
+| --- | --- | --- |
+| Database | Postgres via `@payloadcms/db-postgres` adapter | `apps/kotler/src/payload.config.ts` and unnamed Payload bootstrap directory |
+| Upload/Storage | Upload and storage backends wired for Payload | Unnamed Payload bootstrap directory under `apps/kotler/src` |
+| Image Processing | Image transformation rules using `sharp` | `apps/kotler/src/payload.config.ts` and unnamed Payload bootstrap directory |
+| Environment handling | Environment-derived settings for collections, globals, plugins, and paths | `apps/kotler/src/payload.config.ts` |
+| CMS runtime assembly | Factory-style initialization that assembles the Payload configuration | `apps/kotler/src/payload.config.ts` and unnamed Payload bootstrap directory |
+
+## Bootstrapping Sequence
+
+The initialization sequence connects configuration, database, storage, and seeding utilities.
+
+High-level steps:
+
+- The application imports and uses `apps/kotler/src/payload.config.ts` to obtain a configured Payload instance.
+- The configuration file instantiates the Postgres adapter from `@payloadcms/db-postgres`.
+- The same configuration wires upload/storage and sharp-based image processing.
+- Environment configuration shapes collections, globals, and plugins.
+- Database seeding utilities connect to the configured Payload instance to populate data.
+
+The seeding directory orchestrates data initialization:
+
+- It defines DTO/value-object types for collections and globals.
+- It offers helpers such as `seedMedia`, `seedCollection`, `seedPages`, `seedAuthors`, `seedPosts`, `seedGlobal`, `seedHomePageMeta`, and a top-level `seed` orchestrator.
+- It reads local JSON and image assets and persists them via the Payload SDK against the configured Postgres-backed CMS.
+
+### Bootstrapping sequence diagram
+
+```mermaid
+sequenceDiagram
+  participant Startup as App startup
+  participant PayloadConfig as payload.config.ts
+  participant PayloadBootstrap as Payload bootstrap directory
+  participant Postgres as @payloadcms/db-postgres adapter
+  participant Storage as Upload/Storage backends
+  participant Sharp as sharp image rules
+  participant Seeder as DB seeding utilities
+
+  Startup->>PayloadConfig: Import configured Payload setup
+  PayloadConfig->>Postgres: Instantiate Postgres adapter
+  PayloadConfig->>Storage: Configure upload/storage backends
+  PayloadConfig->>Sharp: Configure image transformation rules
+  PayloadConfig->>PayloadBootstrap: Assemble collections/globals/plugins
+  Startup->>Seeder: Run `seed` orchestrator (when seeding)
+  Seeder->>PayloadConfig: Use configured Payload instance
+  Seeder->>Storage: Upload media and content data
+  Seeder->>Postgres: Persist seeded records via Payload SDK
+```
+
+## Storage & Image Processing Details
+
+The Payload bootstrap directory under `apps/kotler/src` handles upload/storage and image configuration as part of the CMS infrastructure.
+
+Known aspects:
+
+- It wires upload/storage backends that Payload uses to store media.
+- It defines image transformation rules and uses `sharp` as the processing library.
+- It participates in the same infrastructure/bootstrapping layer as the Postgres adapter configuration.
+- Database seeding utilities read local image assets and upload them through the Payload SDK into this storage pipeline.
+
+### Upload and image flow (Mermaid)
+
+```mermaid
+flowchart TD
+  uploader["Client or Seeder<br/>uploads file"]
+  payloadCMS["Payload CMS runtime<br/>(configured from payload.config.ts)"]
+  storageBackends["Upload/Storage backends<br/>(configured in bootstrap dir)"]
+  sharpNode["sharp<br/>image transformations"]
+  dbNode["Postgres via @payloadcms/db-postgres"]
+
+  uploader --> payloadCMS
+  payloadCMS --> sharpNode
+  sharpNode --> storageBackends
+  payloadCMS --> dbNode
+```
+
+### Storage and image checklist
+
+| Aspect | What to check in code | Entity to inspect |
+| --- | --- | --- |
+| Storage configuration | Verify upload/storage backend configuration and any related paths | Unnamed Payload CMS bootstrap directory under `apps/kotler/src` |
+| Image rules | Verify `sharp` configuration and defined transformation rules | `apps/kotler/src/payload.config.ts` and unnamed Payload bootstrap directory |
+| Seeding image uploads | Verify how seeding utilities bundle and upload media | Unnamed database seeding utilities directory |
+
+## Generated GraphQL / DTO Artifacts
+
+The Kotler app includes generated GraphQL payload types that mirror the schema for compile-time safety and editor support.
+
+The unnamed generated TypeScript directory under `apps/kotler/src/__generated__` contains:
+
+- GraphQL payload DTO-style types that mirror schema entities such as `Admin`, `Page`, `Post`, `Media`, and others.
+- Schema-derived type unions and interfaces.
+- Enum-like string unions.
+- Mappings for scalar types.
+
+The file `apps/kotler/src/__generated__/payload-types.ts` specifically contains:
+
+- Generated TypeScript `type` and `interface` declarations.
+- DTO-style representations for entities like `SupportedTimezones`, `Config`, `AdminAuthOperations`, `Admin`, `MediaAvatar`, `Page`, `MediaBanner`, `Post`, `Category`, `Author`, and many more.
+- No runtime logic, classes, or behavior; it is purely declarative.
+
+Architectural role:
+
+- Schema-to-code/type layer at the API boundary.
+- GraphQL codegen output consumed by GraphQL clients and server resolvers.
+- DTO/Value Object pattern with schema-derived unions.
+
+### DTO/type relationships (Mermaid)
+
+```mermaid
+classDiagram
+  class Admin
+  class Page
+  class Post
+  class Media
+  class Category
+  class Author
+  class Config
+
+  Admin <.. Config : referenced in
+  Page <.. Media : media fields (e.g. banners/avatars)
+  Post <.. Author : authored by
+  Post <.. Category : categorized by
+
+  class GeneratedPayloadTypes {
+    <<module>>
+    +types, interfaces, unions
+    +enum-like string unions
+  }
+
+  GeneratedPayloadTypes --> Admin
+  GeneratedPayloadTypes --> Page
+  GeneratedPayloadTypes --> Post
+  GeneratedPayloadTypes --> Media
+  GeneratedPayloadTypes --> Category
+  GeneratedPayloadTypes --> Author
+  GeneratedPayloadTypes --> Config
+```
+
+### Collection/global to type mapping (high level)
+
+Context does not list each collection/global explicitly. Mapping remains high level.
+
+| Payload collection/global | Generated type filename | Entity location |
+| --- | --- | --- |
+| Admin-related schema entities (e.g. `Admin`, `AdminAuthOperations`) | `payload-types.ts` | `apps/kotler/src/__generated__/payload-types.ts` |
+| Page-related schema entities (e.g. `Page`) | `payload-types.ts` | `apps/kotler/src/__generated__/payload-types.ts` |
+| Post-related schema entities (e.g. `Post`, `Category`, `Author`) | `payload-types.ts` | `apps/kotler/src/__generated__/payload-types.ts` |
+| Media-related schema entities (e.g. `Media`, `MediaAvatar`, `MediaBanner`) | `payload-types.ts` | `apps/kotler/src/__generated__/payload-types.ts` |
+| Configuration-related schema entities (e.g. `Config`, `SupportedTimezones`) | `payload-types.ts` | `apps/kotler/src/__generated__/payload-types.ts` |
+
+## Runtime Integration & Extensions
+
+The main Payload configuration file `apps/kotler/src/payload.config.ts` manages runtime integration.
+
+Known behaviors:
+
+- Reads environment variables via `@vyaasa/env-config`, `path`, and `url`.
+- Assembles environment-driven settings for collections, globals, and plugins.
+- Wires external services (Postgres adapter, storage backends, sharp) into the Payload configuration.
+- Exports a configured Payload setup that the application imports during startup.
+
+The unnamed Payload CMS bootstrap directory complements this by centralizing CMS infrastructure wiring as an initialization layer.
+
+### Environment-driven configuration flow
+
+```mermaid
+flowchart TD
+  envVars[Environment variables]
+  envLib[@vyaasa/env-config<br/>path, url]
+  payloadConfig[payload.config.ts]
+  cmsBootstrap[Payload CMS bootstrap directory]
+  collections[Collections]
+  globals[Globals]
+  plugins[Plugins]
+
+  envVars --> envLib
+  envLib --> payloadConfig
+  payloadConfig --> cmsBootstrap
+  payloadConfig --> collections
+  payloadConfig --> globals
+  payloadConfig --> plugins
+```
+
+## Troubleshooting & Verification
+
+This section provides a checklist that maps common symptoms to relevant configuration or artifact locations.
+
+### Verification checklist
+
+| Symptom | Where to inspect | Evidence to look for |
+| --- | --- | --- |
+| Payload fails to start or cannot connect to the database | `apps/kotler/src/payload.config.ts` and unnamed Payload CMS bootstrap directory | Correct `@payloadcms/db-postgres` adapter configuration, proper environment variables for Postgres, no missing adapter imports |
+| Media uploads fail or files do not store correctly | Unnamed Payload CMS bootstrap directory and seeding utilities directory | Upload/storage backend configuration, any path/URL settings, how seeding helpers upload media via the Payload SDK |
+| Images appear without expected transformations | `apps/kotler/src/payload.config.ts` and unnamed Payload bootstrap directory | `sharp` import and configuration, defined image transformation rules |
+| Seed script does not populate data | Unnamed database seeding utilities directory | Presence and usage of helpers such as `seedMedia`, `seedCollection`, `seedPages`, `seedAuthors`, `seedPosts`, `seedGlobal`, `seedHomePageMeta`, and the `seed` orchestrator; successful admin login and Payload SDK calls |
+| API clients lack type safety or autocomplete for Payload entities | `apps/kotler/src/__generated__/payload-types.ts` and unnamed generated GraphQL payload types directory | Generated TypeScript types for entities like `Admin`, `Page`, `Post`, `Media`, `Category`, `Author`, `Config`, `SupportedTimezones`; correct import paths in client and resolver code |
+| DTOs or validation logic do not match external payload shapes | Unnamed `payload` directory (contract layer) | DTO definitions, request/response schemas, serialization and validation logic, and any mapping utilities that adapt external payloads to internal models |
+
+## Purpose & Scope – Summary Table
+
+| In scope | Out of scope |
+| --- | --- |
+| Payload CMS bootstrap and configuration for Kotler, including Postgres adapter wiring | Detailed Payload collection field definitions or schema internals |
+| Upload/storage backends and sharp-based image transformation rules as configured | Client-side UI behavior or Next.js routing details not tied to Payload integration |
+| Environment-driven settings that define collections, globals, and plugins | Business/domain logic implemented outside the Payload configuration and seeding utilities |
+| Generated GraphQL payload DTO types and their architectural role | Implementation details of the GraphQL server, resolvers, or client libraries |
+| Database seeding utilities that interact with the configured Payload instance | Non-Payload-related infrastructure such as unrelated build tooling or deployment scripts |

@@ -1,0 +1,222 @@
+---
+title: "DocConfig_MS – Database Contexts and Repositories"
+description: "This page documents the EF Core persistence layer and repository implementations for the DocConfig_MS service, focusing on read/write DbContext configuration, model mappings, and repository patterns. It explains how contexts and repositories are organized, configured, and intended to be used together for Postgres-backed data access. The scope is limited to the database contexts, repository factory, and concrete repositories described in the provided codebase context."
+---
+
+## Purpose & Scope
+The DocConfig_MS service includes a persistence layer that centralizes Entity Framework Core (EF Core) configuration, mapping, and repository-based access to a PostgreSQL backend. This layer solves the problem of providing consistent, testable, and infrastructure-focused data access logic while preserving a clear boundary between read-side queries and write-side persistence. The architecture uses dedicated `ReadDbContext` and `WriteDbContext` classes for read/write separation and employs repository abstractions for CRUD-style operations.
+
+Within the larger system, these components allow query handlers, controllers, and other application services to depend on stable data access interfaces rather than directly coupling to EF Core configuration. The read/write split supports patterns such as CQRS-style access and helps organize Postgres-specific configuration—such as enums, extensions, and JSONB function mappings—at the infrastructure boundary.
+
+This documentation covers the database contexts (`ReadDbContext` and `WriteDbContext`), the partial model configuration responsible for mapping the `jsonb_path_exists` PostgreSQL function, the `CommonRepository` factory, and the concrete `DocConfigRepository`. It explains how these elements are configured, how they collaborate, and how they are intended to be used together in a Postgres-backed EF Core environment.
+
+Out of scope are unrelated infrastructure concerns (such as non-database middleware), application-level business logic, and any repository or DbContext not described in the provided context. Where implementation details are not available from the provided snippets, this document explicitly notes the limitation rather than inferring missing behavior.
+
+Architecturally, the persistence layer uses the Unit of Work pattern via EF Core `DbContext`, relies on Dependency Injection for configuration and runtime wiring, uses Fluent API model configuration, and implements a Repository pattern with a factory that resolves repositories for read or write use-cases.
+
+## Quick Facts
+The following table summarizes the primary components documented on this page, with their roles, responsibilities, and associated architectural patterns. It is designed to provide a fast orientation to the data access layer for new contributors.
+
+| Component | Type | Purpose | Key Responsibilities | Patterns/Concepts | Notes |
+|---|---|---|---|---|---|
+| `ReadDbContext` | EF Core `DbContext` | Read-side data access | Exposes `DbSet<TEntity>` properties, configures model mappings, and configures `UseNpgsql` using a `ReadDbContext` connection string | Unit of Work, Dependency Injection, Read/Write separation | Uses `IConfiguration` in constructor for connection string retrieval; intended for query handlers and read operations |
+| `WriteDbContext` | EF Core `DbContext` | Write-side persistence | Exposes `DbSet<TEntity>` properties, configures mappings with Postgres enums and extensions, and wires Npgsql provider in `OnConfiguring` | Unit of Work, Fluent API, Template Method (partial hook) | Includes a partial method hook for additional model configuration; contains Postgres-specific mapping and extension configuration |
+| `WriteDbContext.Functions` partial | Partial class file | Function mapping | Maps the CLR helper `EfCoreJsonbExtensions.JsonbPathExists` to PostgreSQL `jsonb_path_exists` using `ModelBuilder.HasDbFunction` | Fluent API configuration, partial class extensibility | Establishes query translation for JSONB path existence checks |
+| `CommonRepository` | Repository factory | Central repository resolver | Resolves `IGenericRepository<T>` from DI and configures for read or write | Factory/Factory Method, Dependency Injection | Holds `IServiceProvider`, `ReadDbContext`, and `WriteDbContext` to configure repositories |
+| `DocConfigRepository` | Concrete repository | Domain-specific data access | Implements CRUD-style logic including metadata-driven soft-delete via reflection and expression trees | Repository pattern, Unit of Work, Dynamic predicates | Uses read/write contexts and `DeleteRowAsync` to mark `isdeleted` and save changes |
+| Persistence directory | Directory | Data access infrastructure | Hosts DbContexts and EF Core configurations for Postgres | Data access layer boundary | Contains specialized DbContexts and function mapping partial class |
+| Repository implementations directory | Directory | Repository implementations | Hosts concrete and generic repositories and factory | Repository pattern | Includes `CommonRepository` and `DocConfigRepository` |
+
+## Architecture/Structure
+The persistence layer is organized into directories that separate EF Core configuration from repository implementations. The DbContexts (`ReadDbContext` and `WriteDbContext`) live in the database-focused directory, which encapsulates all infrastructure code related to EF Core and PostgreSQL mappings. This placement keeps provider configuration and model mapping isolated from higher-level logic.
+
+Repository implementations are placed under a dedicated repository directory. This includes a generic repository factory (`CommonRepository`) and a concrete `DocConfigRepository` that implements specialized data access behaviors. This separation reflects a layered architecture where repositories depend on DbContexts, while controllers and query handlers depend on repositories or abstractions.
+
+A notable structural pattern is the use of a partial class (`WriteDbContext.Functions.cs`) to extend the `WriteDbContext` model configuration with a function mapping. This pattern keeps specialized Postgres features logically separated from core entity mapping, while still participating in EF Core’s `OnModelCreating` execution.
+
+### Directory and Component Layout
+The following table summarizes the key paths and how they relate to each other.
+
+| Path/Component | Type | Purpose | Key Contents | Relationships |
+|---|---|---|---|---|
+| `Services/DocConfig_MS/DocConfig_MS/Database` | Directory | EF Core persistence and configuration | `ReadDbContext`, `WriteDbContext`, and `WriteDbContext.Functions` | Used by repositories; configured in DI in service composition |
+| `Services/DocConfig_MS/DocConfig_MS/Repositories/Implementations` | Directory | Repository implementations | `CommonRepository`, `DocConfigRepository` | Depends on DbContexts; consumed by application services |
+| Composition/integration directory | Directory | Service startup and DI wiring | Startup configuration, repository registration, DbContext registration | Wires DbContexts and repositories into DI container |
+
+### Structural Relationships (Class Diagram)
+The following diagram highlights the core classes and their relationships as described in the provided context.
+
+```mermaid
+classDiagram
+  class ReadDbContext {
+    +DbSet<TEntity>
+    +OnConfiguring(DbContextOptionsBuilder)
+  }
+  class WriteDbContext {
+    +DbSet<TEntity>
+    +OnModelCreating(ModelBuilder)
+    +OnConfiguring(DbContextOptionsBuilder)
+    +partial OnModelCreatingPartial(ModelBuilder)
+  }
+  class WriteDbContext_Functions {
+    +OnModelCreating(ModelBuilder)
+  }
+  class CommonRepository {
+    +GetRepository<T>(bool isWriteRepository)
+    +GetReadRepository<T>()
+    +GetWriteRepository<T>()
+  }
+  class DocConfigRepository {
+    +DeleteRowAsync(deleterowrequest, CancellationToken)
+  }
+
+  WriteDbContext <|-- WriteDbContext_Functions : partial configuration
+  CommonRepository --> ReadDbContext : configures for read
+  CommonRepository --> WriteDbContext : configures for write
+  DocConfigRepository --> ReadDbContext : read operations
+  DocConfigRepository --> WriteDbContext : write operations
+```
+
+## Key Components
+The persistence layer hinges on two DbContexts and two repository-related classes. Each component has a distinct responsibility: DbContexts provide EF Core configuration and unit-of-work behavior, while repositories provide abstraction around query and persistence logic. The `CommonRepository` factory and `DocConfigRepository` show how read and write concerns are handled at the data access layer.
+
+These components are intended to be composed via Dependency Injection so that higher layers never directly instantiate DbContexts. `ReadDbContext` reads a connection string from configuration, while `WriteDbContext` configures Npgsql directly using a named connection string. A partial model configuration adds database function mapping to enable PostgreSQL JSONB path queries through CLR functions.
+
+### `ReadDbContext`
+`ReadDbContext` is a dedicated EF Core context for read-side operations. It exposes `DbSet<TEntity>` properties for mapped entities and configures Npgsql using a `ReadDbContext` connection string obtained via `IConfiguration`. This design ensures read queries can be routed separately from writes and allows connection string or configuration-specific tuning.
+
+Key behaviors include:
+- `OnConfiguring(DbContextOptionsBuilder)` retrieves the `ReadDbContext` connection string from `IConfiguration` and calls `UseNpgsql`.
+- Constructors include a parameterless constructor and an overload that accepts `IConfiguration` and `DbContextOptions` to support DI-driven initialization.
+
+Because it focuses on read operations, it is intended to be injected into query handlers, controllers, or repositories that need read-only access. The context’s role is to centralize read-side mappings and provide a unit-of-work boundary for query execution.
+
+### `WriteDbContext`
+`WriteDbContext` is the write-side EF Core context. It defines `DbSet<TEntity>` properties and uses Fluent API configuration in `OnModelCreating` to map entities, configure Postgres enums, and register extensions. It also implements `OnConfiguring` to wire the Npgsql provider using a configured connection string. Two constructors are available: a parameterless constructor and a `DbContextOptions`-based constructor for DI.
+
+A partial method hook allows additional model configuration to be injected from separate files. This is used by the `WriteDbContext.Functions` partial to register database functions, enabling organization of specialized mappings without cluttering the primary context class.
+
+### `WriteDbContext.Functions` (Partial Configuration)
+The partial class file `WriteDbContext.Functions.cs` maps a CLR method `EfCoreJsonbExtensions.JsonbPathExists` to PostgreSQL’s `jsonb_path_exists` using `ModelBuilder.HasDbFunction`. This mapping allows LINQ queries to translate a CLR call into a server-side JSONB path existence check.
+
+This configuration participates in `OnModelCreating`, meaning it is part of the same model-building pipeline as entity mappings and Postgres enum/extension registration. The use of a partial class keeps specialized function mappings decoupled from core mapping definitions.
+
+### `CommonRepository`
+`CommonRepository` is a factory responsible for resolving and configuring `IGenericRepository<T>` instances. It stores an `IServiceProvider` and both read/write DbContext instances, enabling it to provide repositories configured for either read or write usage.
+
+Key methods include:
+- `GetRepository<T>(bool isWriteRepository)` resolves the generic repository from the DI container and configures it based on the read/write flag.
+- `GetReadRepository<T>()` and `GetWriteRepository<T>()` are thin convenience wrappers that call `GetRepository` with the correct flag.
+
+This factory simplifies repository resolution and ensures the correct DbContext is used for a given operation, reinforcing read/write separation at the repository level.
+
+### `DocConfigRepository`
+`DocConfigRepository` is a concrete repository that encapsulates data access operations for the DocConfig_MS service. It holds references to both `ReadDbContext` and `WriteDbContext`, and implements a metadata-driven `DeleteRowAsync` method that performs a soft-delete by setting an `isdeleted` flag on a dynamically resolved entity.
+
+The `DeleteRowAsync` method accepts a `deleterowrequest` and a `CancellationToken`. It uses reflection and expression trees to:
+- Determine the entity type and relevant DbSet
+- Construct a predicate for filtering
+- Use EF Core’s async query APIs (such as `FirstOrDefaultAsync`) to locate the entity
+- Set the `isdeleted` property and save changes via `SaveChangesAsync`
+
+Because this method uses reflection and expression trees, it supports generic soft-deletion without needing a separate method per entity type. It participates in the EF Core unit-of-work by delegating persistence to `WriteDbContext`.
+
+### Method Signatures (Context-Confirmed)
+The following snippet lists method identifiers and parameters that are explicitly described in the provided context. Full signatures are not available, but the names and parameter types are known.
+
+```
+GetRepository<T>(bool isWriteRepository)
+GetReadRepository<T>()
+GetWriteRepository<T>()
+DeleteRowAsync(deleterowrequest, CancellationToken)
+```
+
+## Usage/Integration
+The contexts and repositories are designed to be wired through ASP.NET Core dependency injection. The microservice composition directory contains startup code that registers DbContexts and repositories, which then allows controllers or handlers to request either read or write dependencies based on their use-case. This pattern avoids direct instantiation of DbContexts, ensuring configuration is centralized and consistent.
+
+A common integration pattern is to inject `CommonRepository` into services that need to dynamically choose read or write repositories. For domain-specific operations—such as configuration metadata management—`DocConfigRepository` can be used directly, with its `DeleteRowAsync` method providing a standardized soft-delete behavior.
+
+### Dependency Injection and Configuration
+- `ReadDbContext` uses `IConfiguration` to read a `ReadDbContext` connection string and configures Npgsql within `OnConfiguring`.
+- `WriteDbContext` wires Npgsql in `OnConfiguring` and uses Fluent API model mapping in `OnModelCreating`.
+- The service composition directory is responsible for registering these contexts and repositories into the DI container. Detailed registration code is not included in the provided context.
+
+### Typical Read/Write Usage Flow
+For read operations, a consumer can request a repository configured for reads. For write operations, it can request a write-configured repository or use `DocConfigRepository` for specialized operations such as soft-deletes. The factory handles selection and configuration.
+
+```mermaid
+sequenceDiagram
+  participant Consumer as Consumer (Controller/Handler)
+  participant Factory as CommonRepository
+  participant ReadCtx as ReadDbContext
+  participant WriteCtx as WriteDbContext
+  participant Repo as DocConfigRepository
+
+  Consumer->>Factory: GetReadRepository<T>()
+  Factory->>ReadCtx: Configure repository for read
+  Factory-->>Consumer: IGenericRepository<T>
+
+  Consumer->>Repo: DeleteRowAsync(deleterowrequest, CancellationToken)
+  Repo->>WriteCtx: Resolve entity via EF Core
+  Repo->>WriteCtx: SaveChangesAsync
+  Repo-->>Consumer: GenericAPIResponse
+```
+
+### Usage Guidance
+- Use `ReadDbContext` for query handlers or read-only operations where no data mutation is required.
+- Use `WriteDbContext` for operations that must persist changes or rely on Postgres-specific write-side mapping.
+- Use `CommonRepository` when a caller needs to choose between read or write repositories based on runtime logic.
+- Use `DocConfigRepository` when soft-delete or configuration-specific persistence is required.
+
+Detailed code examples from the service composition layer are not available in the provided context, so DI registration snippets are not included here.
+
+## Dependencies/Relationships
+The persistence layer relies on EF Core and the Npgsql provider to map CLR entities to Postgres tables and functions. The `WriteDbContext` configures Postgres enums and extensions and includes a function mapping for JSONB path existence. The `ReadDbContext` focuses on read-side configuration and uses `IConfiguration` to read the connection string.
+
+Repositories depend on these contexts for their unit-of-work behavior. `CommonRepository` requires both contexts and the DI container to resolve `IGenericRepository<T>` instances and to configure them appropriately for read or write operations. `DocConfigRepository` depends on both contexts to perform read and write operations, particularly for soft-delete behavior.
+
+The composition/integration directory is responsible for assembling these dependencies via DI. While the actual registration code is not provided, the context establishes that DbContexts and repositories are registered at service startup.
+
+### Dependency Flow (Flowchart)
+```mermaid
+flowchart TD
+  A[Persistence Directory] --> B[ReadDbContext]
+  A --> C[WriteDbContext]
+  C --> D[WriteDbContext.Functions]
+  E[Repository Implementations] --> F[CommonRepository]
+  E --> G[DocConfigRepository]
+  F --> B
+  F --> C
+  G --> B
+  G --> C
+  H[Composition/Integration Directory] --> A
+  H --> E
+```
+
+### Dependency Table
+| Source Component | Target Component | Relationship Type | Purpose | Notes |
+|---|---|---|---|---|
+| `CommonRepository` | `ReadDbContext` | Dependency | Configure generic repositories for read usage | Requires DI-injected instance |
+| `CommonRepository` | `WriteDbContext` | Dependency | Configure generic repositories for write usage | Requires DI-injected instance |
+| `DocConfigRepository` | `ReadDbContext` | Dependency | Read-side resolution and query support | Used during soft-delete lookup |
+| `DocConfigRepository` | `WriteDbContext` | Dependency | Write-side persistence via `SaveChangesAsync` | Used to persist soft-delete updates |
+| `WriteDbContext` | `WriteDbContext.Functions` | Partial configuration | Extend model mapping with db function | Maps `EfCoreJsonbExtensions.JsonbPathExists` |
+| Composition/Startup | DbContexts & repositories | Registration | Wires everything into DI | Specific code not provided |
+
+## Error Handling/Edge Cases
+The provided context does not describe explicit exception handling mechanisms in the DbContexts or repositories. However, several edge cases are implied by the design and should be considered by consumers. For `ReadDbContext`, connection string resolution depends on `IConfiguration` and a `ReadDbContext` connection string entry. If the key is missing or misconfigured, `OnConfiguring` will fail to connect.
+
+`WriteDbContext` includes Postgres enum and extension registration. If the database schema does not match the configured enums or extensions, model creation could fail at runtime. Similarly, the JSONB function mapping depends on the availability of the `jsonb_path_exists` function in PostgreSQL; mismatch or unsupported versions could prevent query translation.
+
+`DocConfigRepository.DeleteRowAsync` performs soft-delete operations using reflection and expression trees. Reflection-based property discovery can fail if entity types do not contain the expected `isdeleted` property. The method also depends on type conversion (`Convert.ChangeType`) and dynamic predicate construction; invalid values in `deleterowrequest` could cause runtime errors. The method accepts a `CancellationToken`, enabling cancellation of async operations in long-running queries.
+
+Error handling behavior such as logging, retry policies, or explicit validation is not described in the provided snippets. Consumers should ensure that inputs to `DeleteRowAsync` are validated and that DI configuration is correct to avoid runtime failures.
+
+## Related Components
+The persistence layer is integrated into a larger microservice architecture. The composition/integration directory contains startup and DI registration code for the service, including wiring of DbContexts, repositories, and potentially hosted background components. This is the primary place to look for registration of `ReadDbContext`, `WriteDbContext`, and repository interfaces.
+
+The repository implementation directory provides concrete data access classes and a repository factory. It should be consulted for additional repository types and for understanding how query and persistence logic is structured across the service.
+
+The database directory hosts the DbContexts and EF Core model configuration. It should be the first stop for understanding how the service maps its entity types to Postgres and how advanced features such as JSONB path querying are supported.
+
+If additional usage examples or DI registration patterns are needed, the service composition directory is the appropriate place to investigate. Detailed code from those files is not included in the provided context, so this document does not describe their implementation beyond their role in wiring and integration.

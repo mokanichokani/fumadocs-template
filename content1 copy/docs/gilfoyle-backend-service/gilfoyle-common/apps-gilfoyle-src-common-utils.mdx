@@ -1,0 +1,648 @@
+---
+title: "Utility Functions & Helpers"
+description: "Catalog of small, focused utilities and application-level helpers used across Gilfoyle, covering cryptography, password hashing/versioning, safety guards, GraphQL helpers, and adapters for AI UI messaging."
+---
+
+## Purpose & Scope
+
+The `apps/gilfoyle/src/common/utils` directory centralizes small utilities and application-level helpers for the Gilfoyle app. These helpers support cryptography, password hashing and versioning, database teardown, security validation, identifier and TTL handling, GraphQL field extraction, and AI UI message adaptation.
+
+These utilities live in the shared utilities and application service layer. Controllers, resolvers, and higher-level services use them as providers, transformers, and guards. The utilities do not contain business domain logic.
+
+The documentation covers responsibilities, integration patterns, and design approaches such as Service/Facade, Adapter/Transformer, Strategy-like versioning, memoization with TTL, and predicate/guard utilities. It does not cover unrelated feature modules or domain-specific workflows.
+
+## Quick Facts
+
+| Item | Primary responsibility | Representative file / entry | Typical callers |
+| --- | --- | --- | --- |
+| Cryptography helpers | Key derivation, AES-256-CBC encrypt/decrypt, secure zeroization, short-lived key cache | `apps/gilfoyle/src/common/utils/encrypt.ts` | Application services that need encryption/decryption |
+| Password hashing & versioning | Argon2 password hashing and version-aware verification | `apps/gilfoyle/src/common/utils/hash.ts` | Authentication services and related utilities |
+| DB teardown service | Database connection and state cleanup on shutdown or tests | NestJS service in `common` directory (DbCleanupService) | NestJS lifecycle (graceful shutdown, test teardown) |
+| SSRF / IP guards | URL and IP validation for safe public HTTPS endpoints | `apps/gilfoyle/src/common/utils/ssrf.ts` | HTTP clients, outbound networking helpers |
+| Internal email predicate | Internal email domain checks | `apps/gilfoyle/src/common/utils/isInternal.ts` | Identity, access control, and routing logic |
+| TTL parsing | Parse TTL strings like `"10s"`, `"5m"` into milliseconds | `apps/gilfoyle/src/common/utils/ttl.ts` | Caching, key TTL configuration, and timers |
+| Random ID generator | Generate random alphanumeric identifiers | `apps/gilfoyle/src/common/utils/random-id.ts` | Filename generators, correlation IDs, lightweight identifiers |
+| GraphQL field extraction | Extract selected field names from resolver info | `apps/gilfoyle/src/common/utils/graphql.ts` | GraphQL resolvers and data access layers |
+| AI UI stream → SSE adapter | Adapt AI SDK v5 UI message streams into SSE for HTTP responses | `apps/gilfoyle/src/common/utils/ui-message-stream-response.ts` | HTTP controllers that expose streaming AI responses |
+| ApiChatMessage → UIMessage adapter | Convert first `ApiChatMessage` entry into a system `UIMessage` | `apps/gilfoyle/src/common/utils/system-message.ts` | Callers that build UI message payloads |
+
+## Cryptography & Key Management
+
+### Overview
+
+`apps/gilfoyle/src/common/utils/encrypt.ts` implements low-level encryption utilities for the Gilfoyle app. It centralizes key derivation with `scrypt`, AES-256-CBC encryption/decryption, a short-lived key cache with TTL, and secure cache wipe logic.
+
+Higher-level services call these helpers instead of using cryptography APIs directly. The module enforces defensive validation and explicit clearing of key material.
+
+### Components
+
+- `CachedKeyData`
+  - Internal DTO or cache wrapper for processed key material and metadata.
+- `clearKeyCache`
+  - Zeroes cached key bytes.
+  - Releases cached key material from memory.
+- `getDerivedKey`
+  - Derives a key and salt using `scrypt` and a random salt.
+  - Returns a TTL-cached key and salt, or returns the cached value when valid.
+- `encrypt`
+  - Derives a key.
+  - Generates an IV.
+  - Encrypts payloads with AES-256-CBC.
+  - Returns a `salt:iv:ciphertext` hex string.
+- `decrypt`
+  - Parses `salt:iv:data` input.
+  - Derives or reuses key material.
+  - Decrypts AES-256-CBC data.
+  - Zeroes derived key material after use.
+
+Module-level constants and variables configure key length, salt length, IV length, key cache TTL, and the encryption key.
+
+### Dependencies
+
+- Node.js `crypto` API
+  - `scryptSync`
+  - `randomBytes`
+  - `createCipheriv`
+  - `createDecipheriv`
+- `Buffer` and TypedArray operations
+  - `Buffer.from`
+  - `Buffer.concat`
+  - `buffer.fill`
+  - `buffer.toString`
+- `Date.now`
+- Application-specific constants and error types
+  - `ENCRYPTION_KEY`
+  - `KEY_LENGTH`
+  - `SALT_LENGTH`
+  - `IV_LENGTH`
+  - `KEY_CACHE_TTL`
+  - `GilError`
+  - `ErrorCode`
+
+### Flow: Key Derivation, Cache, Encrypt/Decrypt
+
+```mermaid
+flowchart TD
+  inputPlaintext[Input plaintext]
+  encryptFn[encrypt]
+  deriveKey[getDerivedKey]
+  keyCache[CachedKeyData + TTL]
+  aesEncrypt[AES-256-CBC encrypt]
+  ciphertext[Output salt:iv:ciphertext]
+  decryptFn[decrypt]
+  parsePayload[Parse salt:iv:data]
+  aesDecrypt[AES-256-CBC decrypt]
+  clearCache[clearKeyCache / zeroization]
+
+  inputPlaintext --> encryptFn
+  encryptFn --> deriveKey
+  deriveKey --> keyCache
+  keyCache --> aesEncrypt
+  aesEncrypt --> ciphertext
+
+  ciphertext --> decryptFn
+  decryptFn --> parsePayload
+  parsePayload --> deriveKey
+  deriveKey --> aesDecrypt
+  aesDecrypt --> clearCache
+```
+
+### Encryption Helper Reference
+
+| Function | Primary inputs | Primary outputs | Notes |
+| --- | --- | --- | --- |
+| `getDerivedKey` | Encryption key material, salt (generated or cached), TTL metadata | Derived key bytes plus salt | Uses `scrypt` for key derivation and caches keys with TTL. |
+| `encrypt` | Plaintext payload, encryption key configuration | `salt:iv:ciphertext` hex string | Uses AES-256-CBC and random IV; relies on `getDerivedKey`. |
+| `decrypt` | `salt:iv:data` hex payload, encryption key configuration | Decrypted plaintext | Parses input, calls `getDerivedKey`, decrypts, then zeroes derived key. |
+| `clearKeyCache` | None | None | Zeroes and releases cached key bytes; supports secure zeroization on cache cleanup. |
+
+## Password Hashing & Versioning
+
+### Overview
+
+`apps/gilfoyle/src/common/utils/hash.ts` manages versioned Argon2 password hashing and verification. It provides one async hashing utility that creates a bundle and one async verification utility.
+
+The module selects parameters from `HASH_VERSIONS[CURRENT_VERSION]` and uses a Strategy-like versioning model.
+
+### Components
+
+- Async hashing/creation function
+  - Uses `HASH_VERSIONS[CURRENT_VERSION]` to choose Argon2 parameters.
+  - Generates a random 16-byte salt with `randomBytes`.
+  - Calls `argon2.hash` to create an Argon2 hash string.
+  - Extracts a final hash fragment for storage or comparison.
+  - Returns a hash bundle that includes:
+    - Raw hash fragment
+    - Base64 salt
+    - Version
+    - Full Argon2 string
+- `verifyHash`
+  - Async function that checks plaintext against a stored hash.
+  - Uses the versioned configuration to select parameters.
+  - Relies on `HASH_VERSIONS` and `CURRENT_VERSION`, and project error types.
+
+### Dependencies
+
+- `argon2` (npm)
+- Node.js `crypto`
+  - `randomBytes`
+  - `Buffer`
+- Local configuration
+  - `HASH_VERSIONS`
+  - `CURRENT_VERSION`
+- Project error types
+  - `GilError`
+  - `ErrorCode`
+
+### Version Strategy Diagram
+
+```mermaid
+classDiagram
+  class HashModule {
+    +hash(plaintext) async
+    +verifyHash(plaintext, stored) async
+  }
+
+  class HashVersionConfig {
+    +versionId
+    +params
+  }
+
+  class HASH_VERSIONS {
+    +[versionId]: HashVersionConfig
+  }
+
+  class CURRENT_VERSION {
+    +value
+  }
+
+  HashModule --> HASH_VERSIONS : selects by version
+  HashModule --> CURRENT_VERSION : default for new hashes
+  HASH_VERSIONS --> HashVersionConfig
+```
+
+### Hash Versions Table
+
+Context does not enumerate specific versions or parameter values.
+
+| Version | Argon2 params (high-level) | Verify behavior | Migration note |
+| --- | --- | --- | --- |
+| Context missing | Context missing | Context missing | Context missing |
+
+## DB Teardown & Cleanup (Service/Facade)
+
+### Overview
+
+The `common` directory contains a NestJS service `DbCleanupService` that centralizes database teardown logic. It participates in the application shutdown lifecycle and test teardown.
+
+This service acts as a Service/Facade over injected DB clients or providers.
+
+### Components
+
+- `DbCleanupService`
+  - NestJS service class.
+  - Implements `OnApplicationShutdown` lifecycle hook.
+  - Invokes injected DB clients/providers to:
+    - Close connections.
+    - Run cleanup queries or disconnects.
+  - Emits logs as side effects.
+
+### Dependencies
+
+- NestJS common lifecycle/contracts
+  - `OnApplicationShutdown`
+  - Logger patterns
+- DB clients
+  - `DataSource` from TypeORM
+  - Other injected DB client implementations supported by the app
+
+### Lifecycle Flow
+
+```mermaid
+flowchart TD
+  appInit[Application init]
+  running[Application running]
+  shutdownEvent[NestJS OnApplicationShutdown]
+  dbCleanupService[DbCleanupService]
+  closeConnections[Close DB connections]
+  cleanupState[Cleanup DB state]
+  confirmDone[Shutdown complete]
+
+  appInit --> running
+  running --> shutdownEvent
+  shutdownEvent --> dbCleanupService
+  dbCleanupService --> closeConnections
+  dbCleanupService --> cleanupState
+  closeConnections --> confirmDone
+  cleanupState --> confirmDone
+```
+
+## Security Guards & Predicates
+
+### Overview
+
+Security-related utilities in this directory focus on SSRF protection and internal email detection. They expose small, side-effect-free predicate and guard functions.
+
+### SSRF and IP Validation (`apps/gilfoyle/src/common/utils/ssrf.ts`)
+
+#### Components
+
+- `isSafePublicUrl(url: string): Promise<boolean>`
+  - Asynchronously parses a URL.
+  - Enforces HTTPS.
+  - Enforces non-local hostnames.
+  - Resolves the hostname via `dns.lookup`.
+  - Rejects the URL when any resolved address is private or local.
+- `isPrivateOrLocalIp(ip: string): boolean`
+  - Validates and classifies an IP using `ipaddr.js`.
+  - Checks against blocked ranges:
+    - private
+    - loopback
+    - linkLocal
+    - reserved
+    - multicast
+    - uniqueLocal
+    - unspecified
+    - carrier-grade NAT
+    - broadcast
+
+#### Dependencies
+
+- `ipaddr.js` (`ipaddr`)
+- Node `dns` (`dns.lookup`)
+- Global `URL` constructor
+- Standard string and array operations
+
+### Internal Email Predicate (`apps/gilfoyle/src/common/utils/isInternal.ts`)
+
+#### Components
+
+- `isInternal(email: string): boolean`
+  - Returns `false` for falsy input.
+  - Splits the email on `"@"`.
+  - If the email lacks `"@"`, returns `false`.
+  - Extracts the domain and checks membership in `INTERNAL_EMAIL_DOMAINS`.
+
+#### Dependencies
+
+- `INTERNAL_EMAIL_DOMAINS` constant
+- `String.prototype.split`
+- `Array.prototype.includes`
+
+### Validation Flow Diagram
+
+```mermaid
+flowchart TD
+  inputUrl[Input URL]
+  validateUrl[isSafePublicUrl]
+  parseUrl[Parse + enforce HTTPS]
+  resolveDns[dns.lookup]
+  checkIps[isPrivateOrLocalIp]
+  allow[Allow request]
+  deny[Deny or reject URL]
+
+  inputUrl --> validateUrl
+  validateUrl --> parseUrl
+  parseUrl --> resolveDns
+  resolveDns --> checkIps
+  checkIps -->|private/local| deny
+  checkIps -->|public| allow
+```
+
+### Guard Utility Reference
+
+| Predicate / Guard | Input | Return | Intended use |
+| --- | --- | --- | --- |
+| `isSafePublicUrl` | `url: string` | `Promise<boolean>` | Validate that a URL points to a safe public HTTPS endpoint before making server-side requests. |
+| `isPrivateOrLocalIp` | `ip: string` | `boolean` | Detect private, local, or blocked IP ranges during SSRF checks. |
+| `isInternal` | `email: string` | `boolean` | Check whether an email belongs to an internal domain. |
+
+## GraphQL Field Extraction Helper
+
+### Overview
+
+`apps/gilfoyle/src/common/utils/graphql.ts` contains a small wrapper around `graphql-fields-list`. It extracts selected field names from a GraphQL resolver `info` object and returns them as a string `Array` while excluding `"__typename"`.
+
+### File Contents
+
+```ts
+import type { GraphQLResolveInfo } from 'graphql';
+import type { FieldsListOptions } from 'graphql-fields-list';
+import fieldsList from 'graphql-fields-list';
+
+export const getGqlFields = (
+  info: GraphQLResolveInfo,
+  options?: FieldsListOptions,
+): string[] => fieldsList(info, options).filter((field) => field !== '__typename');
+```
+
+### Components
+
+- `getGqlFields(info: GraphQLResolveInfo, options?: FieldsListOptions): string[]`
+  - Calls `fieldsList(info, options)` from `graphql-fields-list`.
+  - Filters out the `"__typename"` field.
+  - Returns an `Array<string>` of selected field names.
+
+### Dependencies
+
+- `graphql`
+  - `GraphQLResolveInfo`
+- `graphql-fields-list`
+  - `fieldsList`
+  - `FieldsListOptions`
+
+### Typical Data Flow
+
+```mermaid
+flowchart TD
+  resolverInfo[GraphQLResolveInfo info]
+  getGqlFieldsFn[getGqlFields]
+  fieldsListCall[fieldsList(info, options)]
+  filterTypename[Filter out "__typename"]
+  selectionArray[Array<string> fields]
+
+  resolverInfo --> getGqlFieldsFn
+  getGqlFieldsFn --> fieldsListCall
+  fieldsListCall --> filterTypename
+  filterTypename --> selectionArray
+```
+
+## AI Message Adapters (SSE & UI)
+
+### SSE Adapter for AI SDK v5 UI Streams
+
+File: `apps/gilfoyle/src/common/utils/ui-message-stream-response.ts`
+
+#### Snippet
+
+```ts
+import type { Response } from 'express';
+
+import type { Output } from '@mastra/core';
+
+const encoder = new TextEncoder();
+
+export function flush(controller: TransformStreamDefaultController<Uint8Array>) {
+  controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+}
+
+export function transform(
+  part: string | object,
+  controller: TransformStreamDefaultController<Uint8Array>,
+) {
+  const json = typeof part === 'string' ? part : JSON.stringify(part);
+  const sseFormatted = `data: ${json}\n\n`;
+
+  controller.enqueue(encoder.encode(sseFormatted));
+}
+
+export function jsonToSseTransform() {
+  return new TransformStream<string | object, Uint8Array>({
+    transform(chunk, controller) {
+      transform(chunk, controller);
+    },
+    flush(controller) {
+      flush(controller);
+    },
+  });
+}
+
+export async function pipeUIMessageStreamToResponse(
+  res: Response,
+  output: Output<unknown>,
+  uiOutputOptions?: Parameters<Output<unknown>['toUIMessageStream']>[0],
+) {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const uiStream = await output.toUIMessageStream(uiOutputOptions);
+
+  const reader = uiStream
+    .pipeThrough(jsonToSseTransform())
+    .getReader();
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+  } catch (error) {
+    console.error('Error streaming UI messages:', error);
+  } finally {
+    res.end();
+  }
+}
+```
+
+#### Components
+
+- `encoder`
+  - `TextEncoder` instance used to encode strings into `Uint8Array` chunks.
+- `flush(controller)`
+  - Writes the terminal SSE marker `data: [DONE]\n\n` into the stream.
+  - Encodes the marker with `TextEncoder` and enqueues it.
+- `transform(part, controller)`
+  - Accepts a `string` or `object`.
+  - Converts objects to JSON using `JSON.stringify`.
+  - Formats data as `data: <json>\n\n`.
+  - Encodes the formatted string and enqueues bytes into the stream.
+- `jsonToSseTransform()`
+  - Returns a `TransformStream<string | object, Uint8Array>`.
+  - Uses the above `transform` for each chunk.
+  - Uses `flush` at the end of the stream to emit `[DONE]`.
+- `pipeUIMessageStreamToResponse(res, output, uiOutputOptions?)`
+  - Sets standard SSE headers on the Express `Response`.
+  - Calls `output.toUIMessageStream(uiOutputOptions)` to obtain a UI message stream.
+  - Pipes the UI stream through `jsonToSseTransform()`.
+  - Reads `Uint8Array` chunks via `.getReader()` and writes them to `res` using `Buffer.from(value)`.
+  - Calls `res.end()` in a `finally` block.
+  - Logs errors when streaming fails.
+
+#### Dependencies
+
+- Web Streams API
+  - `TransformStream`
+  - `TransformStreamDefaultController`
+  - `ReadableStream.getReader`
+- Encoding and serialization
+  - `TextEncoder`
+  - `JSON.stringify`
+- Express
+  - `Response`
+  - `res.setHeader`
+  - `res.write`
+  - `res.end`
+  - `res.flushHeaders` (optional)
+- Node `Buffer`
+- AI SDK
+  - `Output` from `@mastra/core`
+  - `output.toUIMessageStream`
+
+#### SSE Streaming Sequence
+
+```mermaid
+sequenceDiagram
+  participant Controller as HTTP Controller
+  participant Output as Output<unknown>
+  participant UIStream as UI Message Stream
+  participant Transform as jsonToSseTransform
+  participant Res as Express Response
+
+  Controller->>Res: set SSE headers
+  Controller->>Output: toUIMessageStream(uiOutputOptions)
+  Output-->>Controller: UIStream
+  Controller->>UIStream: pipeThrough(jsonToSseTransform())
+  UIStream->>Transform: chunks (string | object)
+  Transform->>Transform: transform(chunk) -> "data: <json>\n\n"
+  Transform->>Res: Uint8Array -> res.write(Buffer.from(value))
+  Transform->>Res: flush() -> "data: [DONE]\n\n"
+  Controller->>Res: res.end()
+```
+
+### ApiChatMessage → UIMessage Adapter
+
+File: `apps/gilfoyle/src/common/utils/system-message.ts`
+
+#### Overview
+
+This file exports a single transformer function that adapts the first element of an `ApiChatMessage` `Array` into a `UIMessage` with role `"system"`.
+
+#### Behavior
+
+- Extracts the first message's content from an `ApiChatMessage[]` input.
+- Wraps the content as a single text part in a `UIMessage`.
+- Sets the `UIMessage` role to `"system"`.
+- Assumes the input `Array` is non-empty and the first element is a system message.
+- Does not perform validation for empty arrays or incorrect roles.
+
+#### Dependencies
+
+- Internal type definitions
+  - `ApiChatMessage`
+  - `UIMessage`
+- Imported but not further detailed in the context
+  - `langfuse`
+  - `ai`
+
+#### Single-Message Adaptation Sequence
+
+```mermaid
+sequenceDiagram
+  participant Caller as Caller
+  participant Adapter as system-message adapter
+  participant UI as UI layer
+
+  Caller->>Adapter: ApiChatMessage[] (first element system)
+  Adapter->>Adapter: Extract first message content
+  Adapter->>Adapter: Build UIMessage { role: "system", parts: [text] }
+  Adapter-->>UI: UIMessage
+```
+
+## Small Helpers & Utilities
+
+### TTL Parser (`apps/gilfoyle/src/common/utils/ttl.ts`)
+
+#### Overview
+
+This file provides one function to parse TTL (time-to-live) strings and convert them to milliseconds.
+
+#### Behavior
+
+- Accepts strings like `"10s"`, `"5m"`, `"2h"`, or `"1d"`.
+- Uses a regular expression to extract numeric and unit parts.
+- Converts the number to milliseconds according to the unit.
+- Throws a `GilError` with `ErrorCode.INTERNAL_CONFIG_ERROR` on invalid input.
+
+#### Dependencies
+
+- `GilError`
+- `ErrorCode.INTERNAL_CONFIG_ERROR`
+- `RegExp` and `String.prototype.match`
+- `parseInt`
+
+### Random ID Generator (`apps/gilfoyle/src/common/utils/random-id.ts`)
+
+#### Snippet
+
+```ts
+import { customAlphabet } from 'nanoid';
+
+export function generateRandomId(size = 10) {
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const nanoid = customAlphabet(alphabet, size);
+  return nanoid();
+}
+```
+
+#### Behavior
+
+- Exports `generateRandomId(size = 10)`.
+- Builds an alphanumeric `alphabet` with digits and ASCII letters.
+- Calls `customAlphabet(alphabet, size)` from `nanoid` to create a generator.
+- Invokes the generator and returns a random identifier string.
+- Default length is `10` when `size` is not provided.
+
+#### Dependencies
+
+- `nanoid`
+  - `customAlphabet`
+
+### Helper Catalogue
+
+| Utility | Signature / default | Purpose | Representative file |
+| --- | --- | --- | --- |
+| TTL parser | Signature not available (single exported function) | Parse TTL strings (e.g. `"10s"`, `"5m"`) into milliseconds with validation. | `apps/gilfoyle/src/common/utils/ttl.ts` |
+| `generateRandomId` | `generateRandomId(size = 10): string` | Generate random alphanumeric identifiers for general use. | `apps/gilfoyle/src/common/utils/random-id.ts` |
+
+## Usage & Integration Patterns
+
+### Architectural Role
+
+The `common` utilities directory and related service files sit in a shared utilities and infrastructure layer. Controllers, resolvers, and higher-level services rely on them for cross-cutting concerns.
+
+Responsibilities include:
+
+- Cryptography
+  - Key derivation
+  - AES encrypt/decrypt
+  - Secure zeroization
+- Password hashing and versioning
+- DB teardown lifecycle cleanup
+- SSRF/URL/IP safety checks
+- ID generation and TTL parsing
+- GraphQL field extraction
+- AI UI message adaptation to SSE/HTTP
+
+### Integration Points
+
+- Service and utility layer
+  - Encryption and hashing helpers support authentication and secure storage.
+  - TTL and random ID utilities support configuration and identifier generation.
+- Controllers and HTTP handlers
+  - `pipeUIMessageStreamToResponse` integrates with Express responses.
+  - SSRF guards protect outbound HTTP calls.
+- GraphQL resolvers
+  - `getGqlFields` shapes database queries based on requested fields.
+- Application lifecycle
+  - `DbCleanupService` participates in NestJS `OnApplicationShutdown`.
+
+### Patterns
+
+- Service/Facade
+  - `DbCleanupService` centralizes database teardown logic.
+- Adapter/Transformer
+  - `ui-message-stream-response.ts` adapts AI SDK v5 UI message streams to SSE.
+  - `system-message.ts` adapts `ApiChatMessage` to `UIMessage`.
+- Strategy-like
+  - `hash.ts` versioned Argon2 configuration via `HASH_VERSIONS` and `CURRENT_VERSION`.
+- Memoization/cache-with-TTL
+  - `encrypt.ts` key cache around derived key material.
+- Predicate/Guard
+  - `ssrf.ts` URL and IP checks.
+  - `isInternal.ts` email domain predicate.
+
+These utilities remain small and focused, which supports targeted testing and reuse across the Gilfoyle application.

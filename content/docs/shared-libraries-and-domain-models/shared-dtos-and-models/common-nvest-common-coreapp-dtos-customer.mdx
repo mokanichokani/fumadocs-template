@@ -1,0 +1,206 @@
+---
+title: "Customer & Prospect DTO Contracts"
+description: "This page documents the Customer and Prospect Data Transfer Object (DTO) contracts in the shared core application layer, detailing how these POCO types define transport payloads across the system. It explains the structure, grouping, and usage of DTOs for customer, prospect, address, bank, and request/response data, and why these contracts are important for stable serialization and mapping boundaries."
+---
+
+## Purpose & Scope
+The `common/Nvest.Common.CoreApp/DTOs/Customer` directory defines the transport-layer contract boundary for customer- and prospect-related payloads. It exists to standardize how data moves between controllers, services, and persistence layers without embedding domain logic. The core problem it solves is the need for stable, explicit, and serialization-friendly shapes that can be reliably bound from requests, mapped across layers, and returned as responses. The context evidence consistently describes these types as POCO DTOs with public properties only and no behavior.
+
+This directory is architecturally positioned in the shared application/transport layer. The DTOs are designed for model binding, JSON serialization, and mapping tools such as AutoMapper, and they intentionally avoid business logic so that domain behaviors remain isolated elsewhere. The context emphasizes that these DTOs are the stable contracts used by API boundaries and integration points; they provide consistent payload shapes and make serialization concerns explicit.
+
+The documentation on this page covers DTOs for customers and prospects, create and update request contracts, address and bank payloads, and the overall structural organization of these DTOs. The evidence set includes specific files such as `prospectdto`, `customerdto`, `updateprospectreq`, `updatecustomerreq`, `createprospectreq`, `createcustomerreq`, and address/bank request/response DTOs. These represent the core transport shapes used by customer/prospect workflows, focusing on data-only object models suitable for serialization.
+
+Out of scope are internal validation rules, domain logic, persistence schemas, or service-layer behaviors, because the DTOs explicitly contain no methods or business rules. Property-level details are not included in the manifest summaries, and the available context does not include full field listings for each class. Detailed field-by-field documentation requires direct inspection of the source files beyond the provided context. This page also does not document controllers, services, or repositories, but it notes where those components would interact with these DTOs.
+
+From an architectural perspective, this directory is a contract surface that supports mapping pipelines and serialization boundaries across the application. It keeps the transport layer decoupled from domain models, allowing the system to evolve domain logic without breaking external contracts. This role is explicitly stated in the directory-level context and repeated across file-level summaries.
+
+## Quick Facts
+The DTOs in this directory are POCO classes whose purpose is to carry data across layers. The table below consolidates the key metadata and the manifest-like entries from the available evidence.
+
+| Attribute | Value | Notes/Description | Source |
+| --- | --- | --- | --- |
+| Directory Path | `common/Nvest.Common.CoreApp/DTOs/Customer` | Shared DTO contracts for customer and prospect payloads | unnamed (Directory) |
+| Architectural Layer | Application/Transport (DTO contract boundary) | Used for model binding, serialization, mapping, and API contracts | unnamed (Directory) |
+| Design Pattern | DTO (Data Transfer Object) | POCO, property-only types without business logic | unnamed (Directory) |
+| Primary Customer DTO | `customerdto` | Data carrier for customer data across boundaries | unnamed (File): customerdto |
+| Primary Prospect DTO | `prospectdto` | Data carrier for prospect/customer fields across boundaries | unnamed (File): prospectdto |
+| Create Prospect Requests | `createprospectreq`, `prospectidentitydetailsrequest` | Request contracts for prospect creation and identity details | unnamed (File): createprospectreq |
+| Create Customer Requests | `CreateCustomerReq`, `CustomerIdentityDetailsRequest` | Request contracts for customer creation and identity details | unnamed (File): createcustomerreq |
+| Update Requests | `updateprospectreq`, `updatecustomerreq` | Update contracts for prospect and customer | unnamed (File): updateprospectreq; updatecustomerreq |
+| Prospect Address Requests | `createprospectaddressreq`, `ProspectAddressReq`, update-prospect-address DTO | Address payloads for prospect create/update | unnamed (File): createprospectaddressreq |
+| Customer Address Requests | `createcustomeraddressreq` | Create-customer address payloads | unnamed (File): createcustomeraddressreq |
+| Prospect Bank DTOs | Multiple DTOs including ProspectBankDetailResponse | Bank account payloads for prospect operations | unnamed (File): prospectbankdto |
+| Customer Bank DTOs | `CustomerBankDTO`, `createbankreqdto`, `updatebankreqdto`, `bankdetailresp`, `bankdetailresponse` | Bank account payloads for customer operations | unnamed (File): customerbankdto |
+| Serialization Focus | JSON (System.Text.Json / Newtonsoft.Json), mapping tools | DTOs prepared for mapping and serialization | unnamed (Directory), file summaries |
+
+## Architecture/Structure
+The DTOs in this directory are organized by functional concern, aligning with how the system models customer and prospect data at the transport boundary. The structure separates core profile payloads (`customerdto`, `prospectdto`) from request contracts (`create*`, `update*`), and further distinguishes address and bank details as distinct payload types. This partitioning makes the API contracts easier to reason about and allows independent evolution of specific parts of the payload surface.
+
+From the available evidence, the directory contains multiple files, each defining one or more DTO classes. The `customerdto` and `prospectdto` files define primary data carriers for customer and prospect data. Request-oriented files (`createcustomerreq`, `createprospectreq`, `updatecustomerreq`, `updateprospectreq`) provide explicit shapes for API calls that create or update records. Address-specific payloads are in `createcustomeraddressreq` and `createprospectaddressreq`, while bank/account payloads are in `customerbankdto` and `prospectbankdto`. These files collectively form the core contract boundary.
+
+The DTOs are explicitly described as POCO classes with public properties only and no business logic or methods. This indicates a design focused on serialization and mapping rather than behavior. The architecture supports model binding in controllers, validation in the service or validation layers, and mapping into domain or persistence models using tools such as AutoMapper. The file-level summaries emphasize that these DTOs intentionally contain no domain logic, and that they depend only on basic CLR types and optional serialization/validation attributes.
+
+The following diagram provides a high-level structural map of the DTO grouping within this directory. It focuses on the relationship between files and the conceptual areas they represent, rather than property-level inheritance or composition, which are not provided in the evidence.
+
+```mermaid
+classDiagram
+  class DTOs_Customer_Directory {
+    <<directory>>
+    common/Nvest.Common.CoreApp/DTOs/Customer
+  }
+  class prospectdto {
+    <<DTO>>
+    data carrier for prospect/customer fields
+  }
+  class customerdto {
+    <<DTO>>
+    data carrier for customer fields
+  }
+  class updateprospectreq {
+    <<Request DTO>>
+    update prospect contract
+  }
+  class updatecustomerreq {
+    <<Request DTO>>
+    update customer contract
+  }
+  class createprospectreq {
+    <<Request DTO>>
+    create prospect contract
+  }
+  class createcustomerreq {
+    <<Request DTO>>
+    create customer contract
+  }
+  class createprospectaddressreq {
+    <<Request DTO>>
+    prospect address payloads
+  }
+  class createcustomeraddressreq {
+    <<Request DTO>>
+    customer address payload
+  }
+  class prospectbankdto {
+    <<DTOs>>
+    prospect bank payloads
+  }
+  class customerbankdto {
+    <<DTOs>>
+    customer bank payloads
+  }
+
+  DTOs_Customer_Directory --> prospectdto
+  DTOs_Customer_Directory --> customerdto
+  DTOs_Customer_Directory --> updateprospectreq
+  DTOs_Customer_Directory --> updatecustomerreq
+  DTOs_Customer_Directory --> createprospectreq
+  DTOs_Customer_Directory --> createcustomerreq
+  DTOs_Customer_Directory --> createprospectaddressreq
+  DTOs_Customer_Directory --> createcustomeraddressreq
+  DTOs_Customer_Directory --> prospectbankdto
+  DTOs_Customer_Directory --> customerbankdto
+```
+
+## Key Components
+This section enumerates the primary DTO files and describes their responsibilities based on the provided file-level evidence. Each file defines one or more DTO classes with public properties and no business logic, serving as pure data carriers for transport-layer contracts. The emphasis here is on responsibility and usage rather than specific field names, because the manifest summaries do not include field-level details.
+
+The `prospectdto` and `customerdto` files define the core data carriers for prospect and customer data. These DTOs are used for reading or writing customer/prospect information in a consistent shape across controllers, services, and persistence layers. The request DTOs (`create*` and `update*`) provide explicit input contracts for API calls, separating create and update concerns and enabling different validation rules at the boundary layer. Address and bank DTOs further segment the payload for address and account details, enabling more focused operations and maintenance.
+
+The table below summarizes each DTO file, the DTO classes referenced by the context, their responsibility, and the primary domain area they represent. For properties or detailed fields, direct code inspection is required.
+
+| File | Primary DTO Names | Responsibility/Purpose | Domain Area (Customer/Prospect/Address/Bank/Request) | Serialization/Mapping Notes | Example Usage Context |
+| --- | --- | --- | --- | --- | --- |
+| `prospectdto.cs` | `prospectdto` | Carries prospect/customer fields across application boundaries | Prospect | POCO, property-only, used for serialization and mapping | Response payloads or mapped data transfer between services |
+| `customerdto.cs` | `customerdto` | Carries customer data across layers | Customer | POCO, property-only, supports JSON serialization | Customer response or mapping into domain entities |
+| `updateprospectreq.cs` | `updateprospectreq` | Update contract for prospect/customer records | Prospect / Request | Model binding and validation boundary | Update endpoints mapping into services |
+| `updatecustomerreq.cs` | `updatecustomerreq` | Update contract for customer records | Customer / Request | Model binding and validation boundary | Update endpoints mapping into services |
+| `createprospectreq.cs` | `createprospectreq`, `prospectidentitydetailsrequest` | Create prospect contract and identity details payload | Prospect / Request | Model binding and serialization friendly | Create prospect API calls |
+| `createcustomerreq.cs` | `CreateCustomerReq`, `CustomerIdentityDetailsRequest` | Create customer contract and identity details payload | Customer / Request | May include DataAnnotations for validation | Create customer API calls |
+| `createprospectaddressreq.cs` | `createprospectaddressreq`, `ProspectAddressReq`, update-prospect-address DTO | Prospect address create/update payloads | Prospect / Address / Request | POCO types for mapping and validation | Prospect address endpoints |
+| `createcustomeraddressreq.cs` | `createcustomeraddressreq` | Customer address creation payload | Customer / Address / Request | Model binding and JSON serialization | Customer address creation APIs |
+| `prospectbankdto.cs` | Multiple DTOs including `ProspectBankDetailResponse` | Prospect bank account request/response payloads | Prospect / Bank | Mapping and serialization oriented DTOs | Prospect bank account operations |
+| `customerbankdto.cs` | `CustomerBankDTO`, `createbankreqdto`, `updatebankreqdto`, `bankdetailresp`, `bankdetailresponse` | Customer bank account request/response payloads | Customer / Bank | Data-only classes for API contracts | Customer bank account operations |
+
+### Usage Examples
+Detailed code examples are not included because the exact code snippet content is not available in the provided context. The evidence only indicates that snippet files exist (e.g., `common/Nvest.Common.CoreApp/DTOs/Customer/prospectdto.cs:1-112`), but the actual code lines are not provided. For concrete field lists and sample instantiations, direct inspection of these files is required.
+
+### Common Patterns
+Across these files, the most consistent pattern is the DTO-only design. Each file defines one or more POCO classes, exposes public properties, and avoids methods or logic. This pattern reinforces the separation between transport contracts and domain logic and enables consistent serialization and mapping.
+
+### Data-Only Design Notes
+The context repeatedly notes the absence of methods, interfaces, and constants. This is a key architectural decision: by keeping DTOs simple, the system prevents domain logic leakage into the API contract layer and allows independent evolution of validation and business rules in separate layers.
+
+## Usage/Integration
+These DTOs are intended to be used by API endpoints and service layers as explicit input and output contracts. Model binding uses the DTOs as targets for JSON deserialization, while the service layer maps them into domain entities or persistence models. The absence of methods means the DTOs are not responsible for validation or transformation; those concerns are delegated to validators, mappers, or service logic.
+
+The `create*` and `update*` request DTOs represent inputs for create and update operations. For example, a `CreateCustomerReq` would be bound from an incoming JSON payload, validated, and then mapped into a domain entity or command object. Similarly, `updatecustomerreq` and `updateprospectreq` encapsulate update fields and identifiers and are passed to services or repositories for persistence. The corresponding `customerdto` and `prospectdto` represent outbound or internal transfer shapes when responses are serialized or data is transferred between internal components.
+
+The address and bank DTOs integrate similarly but focus on more specific payload areas. `createcustomeraddressreq` is a create-only request payload for customer address data, while `createprospectaddressreq` and related types handle prospect address creation and update. The bank DTO files provide request and response shapes for bank account operations, including create and update contracts and detailed response DTOs.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant Controller
+  participant Mapper
+  participant Service
+  participant Repository
+  Client->>Controller: POST /customer (JSON payload)
+  Controller->>Controller: Model binding -> CreateCustomerReq
+  Controller->>Mapper: Map CreateCustomerReq to domain entity
+  Mapper->>Service: Pass mapped domain entity
+  Service->>Repository: Persist customer data
+  Repository-->>Service: Persisted entity
+  Service-->>Mapper: Map entity to customerdto
+  Mapper-->>Controller: customerdto response
+  Controller-->>Client: JSON serialized customerdto
+```
+
+### Usage Examples
+Detailed usage examples are not included because the snippet content for the DTO files is not available in the provided context. The example sequence above is a structural illustration based on the documented responsibilities and does not assume any specific property names or method signatures.
+
+### Serialization Considerations
+The DTOs are prepared for JSON serialization via `System.Text.Json` or `Newtonsoft.Json`. The context notes that null-safe collection initialization may be used in some DTOs, which is a common pattern for ensuring predictable serialization outputs. However, specific property initialization patterns are not included in the evidence.
+
+## Dependencies/Relationships
+The DTOs in this directory relate to each other primarily through conceptual composition and usage, not inheritance. Create and update request DTOs are coupled to core data DTOs through application workflows; for example, a `createcustomerreq` is mapped into a customer domain model and later serialized as `customerdto`. Similarly, address and bank DTOs are associated with customer or prospect workflows by virtue of the operations they support.
+
+The context indicates dependencies on basic CLR types and optional validation attributes. It also references mapping and serialization infrastructures such as AutoMapper and JSON serializers, which are typical collaborators but not explicit dependencies within the DTO code. Controllers, services, and repositories are the consuming components that interpret these DTOs, handle validation, and perform mapping.
+
+The relationship diagram below illustrates how request DTOs, core DTOs, and supporting address/bank DTOs align within typical workflows. This is a structural map rather than a class inheritance diagram, as no inheritance details are provided.
+
+```mermaid
+flowchart TD
+  CreateProspect[createprospectreq] --> Mapper1[Mapping Layer]
+  UpdateProspect[updateprospectreq] --> Mapper1
+  CreateCustomer[CreateCustomerReq] --> Mapper2[Mapping Layer]
+  UpdateCustomer[updatecustomerreq] --> Mapper2
+  Mapper1 --> ProspectDTO[prospectdto]
+  Mapper2 --> CustomerDTO[customerdto]
+  ProspectAddress[createprospectaddressreq / ProspectAddressReq] --> Mapper1
+  CustomerAddress[createcustomeraddressreq] --> Mapper2
+  ProspectBank[prospectbankdto DTOs] --> Mapper1
+  CustomerBank[customerbankdto DTOs] --> Mapper2
+```
+
+### Relationship Notes
+- The `create*` and `update*` DTOs are entry points for inbound requests and depend on model binding and validation frameworks.
+- `customerdto` and `prospectdto` are outbound or internal transfer shapes often used for responses or internal data exchange.
+- Address and bank DTOs are supporting payloads tied to specific operations and likely mapped into corresponding domain entities.
+
+## Error Handling/Edge Cases
+The DTOs themselves do not implement error handling or validation logic, as they are intentionally data-only POCO classes. This absence is consistent across the directory and emphasizes that error handling belongs to higher layers such as validators, service logic, or API controllers.
+
+Common edge cases in DTO usage include null properties, optional fields, and partial update payloads. Update request DTOs such as `updateprospectreq` and `updatecustomerreq` are expected to allow partial updates, but exact property-level behaviors are not visible in the provided evidence. Calling layers should validate required fields, enforce constraints, and sanitize or normalize input values prior to mapping or persistence.
+
+Because DTOs can be serialized and deserialized, another edge case is mismatched or missing JSON fields. Model binding may produce nulls for missing fields, which must be handled explicitly by validators or service logic. The context mentions optional validation attributes (e.g., `System.ComponentModel.DataAnnotations`) in request DTOs, indicating that validation can be applied at the API boundary rather than within the DTOs themselves.
+
+## Related Components
+These DTOs are intended to be consumed by controllers, services, repositories, and mapping layers, but the current evidence set does not include those components. For integration details, relevant code would typically reside in API controller projects, application services, validation configurations, and AutoMapper profiles that map between DTOs and domain entities.
+
+For future documentation expansion, the following components are typical interaction points:
+- Controller classes that accept `create*` and `update*` DTOs as action parameters.
+- Service or handler classes that validate DTOs and map them into domain entities.
+- Mapping profiles (e.g., AutoMapper profiles) that define conversions between DTOs and domain models.
+- Repository interfaces or persistence models that store the mapped entities.
+
+Detailed context not available for this section beyond the directory-level architectural description. This section is provided as a conceptual pointer to adjacent layers that commonly interact with DTOs in the application architecture.

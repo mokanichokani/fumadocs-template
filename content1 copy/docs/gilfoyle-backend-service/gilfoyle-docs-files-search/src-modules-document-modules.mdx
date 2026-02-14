@@ -1,0 +1,83 @@
+---
+title: "Document Feature Modules"
+description: "Documentation plan for feature modules under src-modules, focused on discovery, structure, integration, and maintenance, constrained to available repository context."
+---
+
+## Purpose & Scope
+
+This page defines a documentation plan for feature modules under `src-modules` or an equivalent directory. It focuses on discovery, structure, integration points, and maintenance practices.
+
+Content stays limited to information derivable from the referenced repository area and available metadata. The page does not describe specific modules, functions, classes, or configuration files because the required context is missing.
+
+The goal is to provide a repeatable outline that a maintainer can fill in once repository details exist. All sections that need concrete evidence state that the context is missing.
+
+## Quick Facts
+
+Context missing for this section.
+
+| Module Name | Type | File/Path | Primary Export | Notes |
+| --- | --- | --- | --- | --- |
+
+## Module Discovery (brief)
+
+Context missing for this section.
+
+```mermaid
+flowchart TD
+  scanPaths[Scan target paths under src-modules]
+  detectFolders[Detect feature module folders]
+  parseManifests[Parse manifests and index exports]
+  collectMetadata[Collect basic module metadata]
+  outputCatalog[Produce module catalog]
+
+  scanPaths --> detectFolders
+  detectFolders --> parseManifests
+  parseManifests --> collectMetadata
+  collectMetadata --> outputCatalog
+```
+
+## Module Structure (brief)
+
+Context missing for this section.
+
+```mermaid
+classDiagram
+  class ModulePublicAPI {
+    +exports
+  }
+  class ModuleInternalImpl {
+    -helpers
+    -internalLogic
+  }
+  class ModuleModels {
+    +types
+    +interfaces
+  }
+
+  ModulePublicAPI --> ModuleInternalImpl : uses
+  ModuleInternalImpl --> ModuleModels : depends on
+  ModulePublicAPI --> ModuleModels : exposes
+```
+
+## Integration Points (brief)
+
+Context missing for this section.
+
+```mermaid
+sequenceDiagram
+  participant HostApp
+  participant FeatureModule
+  participant ModuleServices
+
+  HostApp->>FeatureModule: initialize()
+  FeatureModule->>HostApp: register APIs
+  FeatureModule->>ModuleServices: setup services
+  HostApp->>ModuleServices: call services at runtime
+```
+
+## Maintenance & Documentation Guidelines
+
+Context missing for this section.
+
+| Item | Recommended Format | Why | Evidence Source |
+| --- | --- | --- | --- |

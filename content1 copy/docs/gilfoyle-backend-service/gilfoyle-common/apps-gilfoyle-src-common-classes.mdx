@@ -1,0 +1,292 @@
+---
+title: "Base Entities & Repositories"
+description: "Overview of the shared BaseEntity and BaseRepository abstractions and the barrel index that exposes them, including responsibilities, integration points, and extension patterns for domain entities and TypeORM-based repositories."
+---
+
+## Purpose & Scope
+
+This directory under `apps/gilfoyle/src/common/classes` centralizes reusable class artifacts for the app. It exposes an index barrel and two foundational abstractions: an abstract `BaseEntity` for domain models and an abstract `BaseRepository` for TypeORM-based persistence.
+
+These classes sit at the shared/domain and infrastructure boundary. `BaseEntity` focuses on domain/model behavior and persistence concerns, while `BaseRepository` focuses on repository and data-access responsibilities, including integration with NestJS transactional tooling.
+
+This page describes the architectural role of the directory, the barrel module, and the two abstract classes. It covers responsibilities, design patterns, integration points, and extension patterns. Details beyond the provided context and snippets remain out of scope.
+
+## Quick Facts
+
+| Topic | Value |
+| --- | --- |
+| Directory path | `apps/gilfoyle/src/common/classes` |
+| Directory role | Centralizes reusable class artifacts that sit at the shared/domain and infrastructure boundary |
+| Main exports | `BaseEntity`, `BaseRepository` via `apps/gilfoyle/src/common/classes/index.ts` |
+| Barrel module file | `apps/gilfoyle/src/common/classes/index.ts` |
+| `BaseEntity` layer | Domain/model (entity) layer for persistent models |
+| `BaseRepository` layer | Repository / data-access layer for TypeORM persistence |
+| Persistence stack | TypeORM, with NestJS DI/logging/serialization ecosystem |
+| Transaction integration | `@nestjs-cls/transactional`, `@nestjs-cls/transactional-adapter-typeorm` used in `BaseRepository` |
+| Design patterns (directory) | Barrel/module-aggregation, Repository pattern, Template Method/generic base class, Active Record–style entity behavior, DTO shaping, transaction/unit-of-work support |
+
+## Barrel (index) module
+
+The barrel module in `apps/gilfoyle/src/common/classes/index.ts` aggregates and re-exports class-related artifacts from the local `classes` directory.
+
+**Responsibilities**
+
+- Aggregate exports for `BaseEntity` and `BaseRepository`.
+- Provide a single import location for class-related artifacts.
+- Re-export local classes, interfaces/types, and small helpers defined in sibling files.
+- Avoid additional runtime logic.
+
+**Import pattern**
+
+Consumers import shared classes through the barrel rather than individual files.
+
+```ts
+// Example pattern (structure only; exact exports depend on the index file)
+import { BaseEntity, BaseRepository } from 'apps/gilfoyle/src/common/classes';
+```
+
+**Table: Barrel responsibilities and import pattern**
+
+| Topic | Recommended content |
+| --- | --- |
+| File path | `apps/gilfoyle/src/common/classes/index.ts` |
+| Primary role | Barrel that aggregates and re-exports class-related artifacts |
+| Export sources | Local files such as `base.entity.ts`, `base.repository.ts` |
+| External dependencies | None; only local module re-exports |
+| Architectural layer | Domain/shared utility aggregation module |
+| Recommended import style | Import `BaseEntity` and `BaseRepository` from the barrel instead of deep file paths |
+
+## BaseEntity (abstract)
+
+The `BaseEntity` abstraction in `apps/gilfoyle/src/common/classes/base.entity.ts` centralizes common persistence concerns for domain models.
+
+**Responsibilities**
+
+- Provide common fields:
+  - `id` for identity.
+  - Timestamps for lifecycle tracking.
+  - Soft-delete markers/flags.
+- Encapsulate persistence-related concerns at the entity level.
+- Provide default serialization behavior.
+- Provide small mutation helpers for controlled state changes.
+
+**Behavior and helpers**
+
+- Accept partial or DTO-like inputs.
+- Normalize and assign values to instance fields.
+- Emit plain/serialized representations (for example via `toObject`/`toJSON` described in context).
+
+**Dependencies**
+
+- `typeorm` decorators for persistence mapping.
+- `@nestjs/graphql` decorators where appropriate.
+- Project utilities such as date/UUID helpers.
+- Serialization/validation libraries such as `class-transformer` and `class-validator`.
+
+**Subclassing patterns**
+
+Concrete domain entities extend `BaseEntity` to reuse identity, timestamps, soft-delete flags, and helpers.
+
+- Define entity-specific fields and decorators on the subclass.
+- Call the base constructor and mutation helpers to apply DTO-like inputs.
+- Reuse the base serialization methods to produce consistent DTO outputs.
+
+```mermaid
+classDiagram
+  class BaseEntity {
+    <<abstract>>
+    +id
+    +createdAt
+    +updatedAt
+    +deletedAt
+    +assignFrom(dto)
+    +updateFrom(dto)
+    +toObject()
+    +toJSON()
+  }
+
+  class ConcreteEntity {
+    +domainField1
+    +domainField2
+  }
+
+  BaseEntity <|-- ConcreteEntity
+```
+
+## BaseRepository (abstract)
+
+The `BaseRepository` abstraction in `apps/gilfoyle/src/common/classes/base.repository.ts` centralizes common data-access responsibilities for TypeORM-based persistence.
+
+**Responsibilities**
+
+- Implement generic CRUD helpers.
+- Provide query helper utilities.
+- Support optional soft-delete behavior.
+- Support optional auditing behavior.
+- Provide consistent error handling for repository operations.
+- Integrate transaction-aware plumbing for TypeORM with NestJS transactional tooling.
+
+**Generic and DTO-focused behavior**
+
+- Use generic typing to operate on various `BaseEntity` subclasses.
+- Accept entity IDs for identity-based operations.
+- Accept DTOs and partial objects as input for writes.
+- Accept filter/query options for flexible querying.
+- Return hydrated entities, counts, booleans, or transformed DTOs.
+
+**Transactional integration**
+
+- Use TypeORM `DataSource`, `Repository`, `QueryRunner`, and `QueryBuilder`.
+- Integrate `@nestjs-cls/transactional` and `@nestjs-cls/transactional-adapter-typeorm` for transactional context.
+- Accept optional transaction/query-runner contexts so callers control transaction boundaries.
+
+**Key dependencies**
+
+- `typeorm`: `Repository`, `DataSource`, `QueryRunner`, `QueryBuilder`.
+- `@nestjs-cls/transactional` and `@nestjs-cls/transactional-adapter-typeorm`.
+- NestJS DI, logging, and serialization utilities.
+
+```mermaid
+classDiagram
+  class BaseEntity {
+    <<abstract>>
+  }
+
+  class BaseRepository {
+    <<abstract>>
+    +create(dto, options)
+    +findOne(filter, options)
+    +findMany(filter, options)
+    +update(id, dto, options)
+    +softDelete(id, options)
+    +restore(id, options)
+    +executeInTransaction(callback, queryRunner?)
+  }
+
+  BaseRepository --> BaseEntity : operates on
+```
+
+```mermaid
+sequenceDiagram
+  participant Caller as Caller
+  participant Repo as BaseRepository
+  participant Tx as TransactionBoundary
+  participant DB as Database
+
+  Caller->>Repo: saveEntity(dto, txOptions)
+  Repo->>Tx: beginTransaction(options)
+  Tx->>DB: perform INSERT/UPDATE
+  DB-->>Tx: write result
+  Tx->>Tx: commit or rollback
+  Tx-->>Repo: result / error
+  Repo-->>Caller: hydrated entity / DTO
+```
+
+## Integration & Usage Patterns
+
+The `apps/gilfoyle/src/common/classes` directory provides shared abstractions that connect domain models and infrastructure.
+
+**Layer integration**
+
+- `BaseEntity` sits in the domain/model layer as the base for persistent models.
+- `BaseRepository` sits in the repository/data-access layer.
+- The directory forms a boundary between shared/domain logic and infrastructure.
+
+**Typical usage patterns**
+
+- Application or domain services depend on repositories that extend `BaseRepository`.
+- These repositories operate on entities that extend `BaseEntity`.
+- Calls pass DTOs, IDs, and filters into repository methods.
+- Repository methods handle TypeORM calls and transactional concerns, and return hydrated entities or DTOs.
+
+```mermaid
+flowchart TD
+  appService[Application Service] --> repo[ConcreteRepository<br/>extends BaseRepository]
+  repo --> baseRepo[BaseRepository]
+  baseRepo --> tx[Transactional Context<br/>(@nestjs-cls/transactional)]
+  tx --> orm[TypeORM DataSource/Repository]
+  orm --> db[(Database)]
+  repo --> entity[ConcreteEntity<br/>extends BaseEntity]
+```
+
+## Design Patterns & Rationale
+
+The directory and its two core classes apply several design patterns.
+
+**Barrel/module-aggregation pattern**
+
+- `index.ts` aggregates and re-exports class artifacts.
+- Centralizes imports for `BaseEntity`, `BaseRepository`, and related types.
+
+**Repository pattern**
+
+- `BaseRepository` encapsulates persistence operations.
+- It exposes generic CRUD and query helpers instead of leaking ORM details.
+
+**Template Method / generic base-class abstraction**
+
+- `BaseEntity` and `BaseRepository` act as abstract bases.
+- Concrete entities and repositories inherit shared behavior and override or extend as required.
+
+**Active Record–style entity behavior**
+
+- `BaseEntity` carries identity, timestamps, soft-delete markers, and mutation helpers.
+- It handles DTO-like inputs and serialization responsibilities.
+
+**DTO shaping**
+
+- Both entity and repository abstractions interact with DTO-like data.
+- `BaseEntity` normalizes inputs and emits serialized representations.
+- `BaseRepository` accepts DTO inputs and can return transformed DTOs.
+
+**Transaction/unit-of-work support**
+
+- `BaseRepository` integrates NestJS transactional tooling and TypeORM.
+- It supports unit-of-work style operations using `QueryRunner` and transactional context.
+
+## Extension Points & Best Practices
+
+The abstractions provide practical extension points for domain entities and repositories.
+
+**Extending `BaseEntity`**
+
+- Create a domain model class that extends `BaseEntity`.
+- Add entity-specific fields and persistence/GraphQL decorators.
+- Use constructor or mutation helpers to populate state from DTO-like inputs.
+- Use serialization helpers to emit consistent DTOs or plain objects.
+
+**Extending `BaseRepository`**
+
+- Create a repository class that extends `BaseRepository`.
+- Inject the corresponding TypeORM `Repository`/`DataSource`/`QueryRunner`/`QueryBuilder` dependencies.
+- Reuse generic CRUD and query helpers instead of reimplementing them.
+- Use transaction-aware methods and contexts for operations that require consistency.
+
+**Using the barrel (`index.ts`)**
+
+- Export new shared classes from `apps/gilfoyle/src/common/classes/index.ts` to keep imports centralized.
+- Import `BaseEntity` and `BaseRepository` from the barrel instead of deep paths.
+
+**Transaction and soft-delete practices**
+
+- Prefer repository methods that accept transaction/query-runner contexts when performing multi-step writes.
+- Use the soft-delete helpers in `BaseRepository` and soft-delete fields in `BaseEntity` to implement consistent deletion semantics across entities.
+
+## API surface summary
+
+Context does not expose exact method signatures. The table summarizes key members based on the available descriptions.
+
+| Entity/Class | Key members | Description |
+| --- | --- | --- |
+| `BaseEntity` | `id` | Identity field for persistent entities. |
+| `BaseEntity` | `createdAt`, `updatedAt` | Timestamp fields for lifecycle tracking. |
+| `BaseEntity` | Soft-delete markers/flags | Fields that mark entities as soft-deleted instead of hard deletion. |
+| `BaseEntity` | Constructor/assign/update helpers | Accept partial/DTO-like inputs, normalize, and assign values to fields. |
+| `BaseEntity` | Serialization methods such as `toObject`/`toJSON` | Emit plain or serialized representations for responses or further processing. |
+| `BaseRepository` | Generic CRUD methods | Provide create, read, update, and delete helpers that operate on `BaseEntity` subclasses. |
+| `BaseRepository` | Query helper utilities | Accept filter/query options and use TypeORM query capabilities. |
+| `BaseRepository` | Soft-delete helpers | Implement soft-delete operations aligned with entity soft-delete markers. |
+| `BaseRepository` | Auditing-related behavior | Support auditing concerns for persistence operations. |
+| `BaseRepository` | Error handling logic | Centralize error handling for repository operations. |
+| `BaseRepository` | Transaction-aware methods | Accept optional transaction/query-runner contexts and integrate with NestJS transactional tooling. |
+| `BaseRepository` | TypeORM integration points | Use `Repository`, `DataSource`, `QueryRunner`, and `QueryBuilder` for persistence operations. |

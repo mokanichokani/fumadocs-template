@@ -1,0 +1,155 @@
+---
+title: "License Entity (TypeORM)"
+description: "Documentation of the License TypeORM Entity as the canonical Active Record persistence model for license data, its architectural role, persistence behavior, and interaction with the surrounding license module."
+---
+
+## Purpose & Scope
+
+The `License` entity in `apps/gilfoyle/src/modules/extra/license/entity/license.entity.ts` models a software license record using TypeORM. It acts as the canonical structure for license data in the application.
+
+The entity belongs to the infrastructure/domain-persistence layer. It bridges the domain model and the database by combining TypeORM mapping, Active Record persistence, and domain-level license behavior.
+
+This page covers the `License` entity’s role, its coupling to the database schema, reliance on `BaseEntity`, high-level domain responsibilities, and how other parts of the license module consume it. Method-level details and exact column definitions are out of scope because the context does not include them.
+
+## Quick Facts
+
+| Key | Value |
+| --- | --- |
+| File path | `apps/gilfoyle/src/modules/extra/license/entity/license.entity.ts` |
+| Entity name | `License` |
+| ORM | TypeORM |
+| Pattern | Active Record / ORM entity with Domain Model semantics |
+| Base class | `BaseEntity` (TypeORM) |
+| Architectural layer | Infrastructure / domain-persistence |
+| Primary role | Canonical persistence model for software license data |
+| Behavior | Validation and state-change methods for license lifecycle |
+| Relations | Includes relations (e.g., to users) per context summary |
+| Coupling | Tightly coupled to database schema and domain validation utilities |
+
+## Data Model (class diagram)
+
+The `License` class uses TypeORM decorators such as `@Entity` and `@Column`. It extends `BaseEntity` and relies on TypeORM’s Active Record API for persistence. The context states that the entity defines persisted columns and relations, including relations to users, but does not expose specific property names.
+
+The diagram below represents this structure generically, without inventing column or relation names.
+
+```mermaid
+classDiagram
+  class BaseEntity {
+    <<TypeORM BaseEntity>>
+    +load() *
+    +save() *
+    +remove() *
+  }
+
+  class License {
+    <<TypeORM Entity>>
+    +persisted columns
+    +relations (e.g., to users)
+    +validation methods
+    +state-change methods
+  }
+
+  License --|> BaseEntity : extends
+  License --> "*" RelatedUser : relation (generic)
+
+  class RelatedUser {
+    <<Domain Entity (generic)>>
+    +represents related user
+  }
+```
+
+Notes:
+
+- `License` uses TypeORM entity decorators to map to a database table.
+- `License` extends `BaseEntity` and inherits its persistence operations.
+- The context mentions relations to users but does not provide concrete type names; the diagram uses a generic `RelatedUser` placeholder.
+- The entity defines persisted columns and relations but the context does not list the exact fields.
+
+## Persistence Flow (sequence diagram)
+
+The `License` entity follows the Active Record pattern. It relies on `BaseEntity` methods to load and save license records. The following sequence diagram uses generic method names because the context does not expose specific APIs.
+
+```mermaid
+sequenceDiagram
+  participant ClientCode as Client code
+  participant License as License (entity)
+  participant BaseEntity as BaseEntity
+  participant Database as Database
+
+  ClientCode->>License: create instance / access static finder
+  License->>BaseEntity: delegate load operation (generic)
+  BaseEntity->>Database: execute SELECT
+  Database-->>BaseEntity: return license row(s)
+  BaseEntity-->>License: hydrate License instance(s)
+
+  ClientCode->>License: call validation / state-change methods
+  License-->>ClientCode: updated in-memory state
+
+  ClientCode->>License: request save
+  License->>BaseEntity: delegate save operation (generic)
+  BaseEntity->>Database: execute INSERT/UPDATE
+  Database-->>BaseEntity: acknowledge persistence
+  BaseEntity-->>License: updated persisted state
+```
+
+Key points:
+
+- `License` exposes Active Record behavior through `BaseEntity` inheritance.
+- Client code interacts with `License` instances and static utilities; `BaseEntity` handles actual database traffic.
+- Validation and state-change methods run on the entity instance before persistence, according to the context description.
+
+## Domain Behavior & Validation (brief)
+
+The context describes the `License` entity as containing instance-level behavior for license validation and lifecycle state changes.
+
+Known responsibilities:
+
+- Encapsulates license validation logic:
+  - The entity exposes validation methods that run on `License` instances.
+  - These methods use domain validation utilities mentioned in the context, but their signatures are not available.
+- Encapsulates license lifecycle behavior:
+  - The entity provides state-change methods that adjust the license lifecycle (for example, enabling lifecycle-related transitions).
+  - Exact method names and states are not available in the provided context.
+
+Constraints:
+
+- The code snippet range (`apps/gilfoyle/src/modules/extra/license/entity/license.entity.ts:1-29`) is not included in full in the context, so method signatures and internal logic are not visible.
+- Only the presence of validation and state-change behavior is known, not its detailed implementation.
+
+## Guidelines for Consumers
+
+Consumers interact with the `License` entity within the broader license feature module, which includes REST and GraphQL façades and an application-level `LicenseService`.
+
+Recommended usage patterns based on the context:
+
+- Use `License` as the canonical persistence model:
+  - Treat `License` as the single source of truth for license records.
+  - Use it wherever persistence and basic domain behavior for licenses are required.
+- Rely on Active Record operations via `BaseEntity`:
+  - Use `License` methods and inherited `BaseEntity` APIs for loading and saving.
+  - Expect database operations to execute through TypeORM’s infrastructure.
+- Use higher-level services for orchestration:
+  - The license module defines a `LicenseService` that performs lifecycle operations such as create, sign, validate, renew, and revoke (per context summary for the license module, not for this file).
+  - Prefer `LicenseService` for application workflows and orchestration, while `License` represents domain/persistence details.
+- Expect domain behavior on entity instances:
+  - `License` instances expose validation and state-change methods.
+  - Callers can invoke these behaviors before persisting changes.
+
+Limitations:
+
+- Specific public methods, input types, and return types for the `License` entity are not available in the context.
+
+## Schema Coupling & Migration Notes (brief)
+
+The `License` entity tightly couples to the underlying database schema and to domain validation utilities.
+
+Implications:
+
+- Schema changes:
+  - Structural changes to the license database schema require corresponding changes in `apps/gilfoyle/src/modules/extra/license/entity/license.entity.ts`.
+  - Such changes also require database migrations coordinated with TypeORM.
+- Consumer impact:
+  - Because other modules treat `License` as the canonical license representation, changes to its columns or relations affect all consumers.
+  - Clients that rely on its validation and state-change methods also require review when the entity shape or behavior changes.
+
+The context does not provide specific migration tooling or processes beyond the fact that the entity follows TypeORM’s entity pattern and couples directly to the schema.

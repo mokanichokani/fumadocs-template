@@ -1,0 +1,7 @@
+{
+  "title": "Application & API Layers",
+  "pages": [
+    "crosscutting-service-composition",
+    "crosscutting-api-layer"
+  ]
+}

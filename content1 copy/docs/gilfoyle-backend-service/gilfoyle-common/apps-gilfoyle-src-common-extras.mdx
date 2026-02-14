@@ -1,0 +1,222 @@
+---
+title: "Pagination & GraphQL Connection Helpers"
+description: "Relay-style cursor pagination utilities and GraphQL DTO/type factories for building opaque, consistent paginated connections from TypeORM queries in the gilfoyle app."
+---
+
+## Purpose & Scope
+
+This directory provides Relay-style cursor pagination helpers and GraphQL DTO/type factories that operate on TypeORM `SelectQueryBuilder` instances. The utilities sit in the shared `common` layer of the gilfoyle app and support GraphQL resolvers and services.
+
+The file `apps/gilfoyle/src/common/extras/relay-pagination.ts` defines cursor encoding/decoding and comparison helpers, sort configuration helpers, edge and connection GraphQL factories, and the `relayPagination` routine. The code focuses on applying cursor filters, ordering, and limits to a `SelectQueryBuilder`, then returning opaque Relay Connections with `totalCount`.
+
+Out of scope are domain-specific business rules, feature-specific repositories, and UI concerns. The utilities only address pagination, cursor handling, sorting, and construction of standardized GraphQL connection shapes.
+
+## Quick Facts
+
+| Item | Value |
+| --- | --- |
+| Directory role | Shared Relay-style cursor pagination and connection helpers for the gilfoyle app |
+| Architectural layer | Utility / infrastructure layer beneath GraphQL resolvers and repositories |
+| Primary file | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| Pagination model | Relay-style cursor pagination with opaque cursors and `Connection` results |
+| Data source integration | Mutates TypeORM `SelectQueryBuilder` instances from repositories |
+| Main responsibilities | Cursor encoding/decoding, cursor comparison, sort configuration, query mutation, and connection/edge factories |
+| Intended consumers | GraphQL resolvers and services that require consistent cursor pagination |
+
+## Core Components
+
+This section summarizes the main exported helpers and type factories described in `apps/gilfoyle/src/common/extras/relay-pagination.ts`.
+
+### Main responsibilities
+
+- Provide abstract/generic GraphQL DTO/type factories for Relay edges and connections.
+- Provide sort configuration helpers that adapt client sort inputs to query ordering.
+- Provide cursor helpers for encoding, decoding, encrypting, and comparing cursors.
+- Provide a core `relayPagination` routine that applies pagination to a `SelectQueryBuilder` and returns a Relay Connection with `totalCount`.
+- Provide helpers that fetch cursor entities and construct page slices from database results.
+
+### Type and factory relationships
+
+```mermaid
+classDiagram
+    class EdgeType {
+      <<generic DTO>>
+    }
+    class PaginatedType {
+      <<generic DTO>>
+    }
+    class paginatedTypeFactory {
+      +create EdgeType
+      +create PaginatedType
+    }
+    class SortConfiguration {
+      <<value-object / adapter>>
+    }
+    class CursorComparisonResult {
+      <<value-object>>
+    }
+    class relayPagination {
+      <<function>>
+    }
+
+    paginatedTypeFactory --> EdgeType
+    paginatedTypeFactory --> PaginatedType
+    relayPagination --> SortConfiguration
+    relayPagination --> CursorComparisonResult
+    relayPagination --> EdgeType
+    relayPagination --> PaginatedType
+```
+
+### Primary utilities
+
+| Name | Role | Source |
+| --- | --- | --- |
+| `EdgeType` | Abstract/generic GraphQL DTO/type factory for Relay edges | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `PaginatedType` | Abstract/generic GraphQL DTO/type factory for Relay connections | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `paginatedTypeFactory` | Factory that builds GraphQL Edge and Paginated types for a given entity class | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `SortConfiguration` | Configuration/adapter that translates client sort input to query ordering | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `CursorComparisonResult` | Value-object representing the result of comparing decoded cursors | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getOperator` | Chooses SQL comparison operator based on sort direction and `after`/`before` semantics | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `relayPagination` | Async generic paginator that mutates a TypeORM `SelectQueryBuilder` and returns a Relay Connection with `totalCount` | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getCursorEntity` | Fetches the entity for a numeric `_autogen` cursor | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `reverseSortDirection` | Helper that inverts a sort direction | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getSortDirection` | Helper that determines effective sort direction | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `connectionFromTypeORMSlice` | Builds edges and `pageInfo` from a database slice and `_autogen` values | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `encodeCursor` | Encrypts and base64-encodes numeric ids into opaque cursors | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `isForwardPagination` | Predicate that decides forward vs backward pagination | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `applyCursorFiltering` | Applies `WHERE` clauses for cursor comparisons to a `SelectQueryBuilder` | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `buildCursorComparison` | Helper that assembles composite SQL comparisons for cursor evaluation | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+
+## Pagination Flow (control & data flow)
+
+This section describes how a typical paginated request traverses resolvers, helpers, and the database layer.
+
+### End-to-end sequence
+
+```mermaid
+sequenceDiagram
+    participant Resolver as GraphQL resolver
+    participant Pagination as relayPagination
+    participant QB as SelectQueryBuilder
+    participant DB as TypeORM / DB
+    participant Types as paginatedTypeFactory
+
+    Resolver->>QB: Obtain base SelectQueryBuilder from repository
+    Resolver->>Pagination: Call `relayPagination(QB, args, nodeConversionStrategy, sortConfig)`
+    Pagination->>QB: Apply cursor filters, sort configuration, and limits
+    QB->>DB: Execute query for slice and totalCount
+    DB-->>QB: Return rows and count
+    Pagination->>Types: Use factory-created Edge/Paginated types
+    Pagination-->>Resolver: Return Relay Connection with edges, pageInfo, totalCount
+```
+
+### Internal control and data flow inside `relayPagination`
+
+```mermaid
+flowchart TD
+    start[Start relayPagination] --> sortConfig[Apply SortConfiguration]
+    sortConfig --> cursorDecode[Decode incoming cursors]
+    cursorDecode --> cursorCompare[Use cursor comparison helpers]
+    cursorCompare --> applyFilter[applyCursorFiltering on SelectQueryBuilder]
+    applyFilter --> qbOrder[Apply ORDER BY and limit on SelectQueryBuilder]
+    qbOrder --> fetchDB[Execute TypeORM query for slice and totalCount]
+    fetchDB --> buildSlice[connectionFromTypeORMSlice constructs edges & pageInfo]
+    buildSlice --> encodeEdges[Encode cursors for edges]
+    encodeEdges --> result[Return Relay Connection with totalCount]
+```
+
+## Cursor Encoding, Comparison & Sorting
+
+This section focuses on cursor value-objects and sort configuration utilities in `apps/gilfoyle/src/common/extras/relay-pagination.ts`.
+
+### Responsibilities
+
+- Cursor helpers
+  - `encodeCursor` encrypts and base64-encodes numeric ids into opaque cursors.
+  - Local decode helpers (context mentions decode/encrypt helpers) recover numeric values from encoded cursors.
+  - `buildCursorComparison` constructs composite SQL comparison expressions from decoded cursor values.
+  - `CursorComparisonResult` represents cursor comparison outcomes.
+
+- Sort helpers
+  - `SortConfiguration` adapts client sort input to TypeORM ordering configuration.
+  - `getSortDirection` calculates effective sort direction for a query.
+  - `reverseSortDirection` inverts sort direction for backward pagination or internal logic.
+  - `getOperator` selects SQL comparison operators based on sort direction and cursor position (`after`/`before`).
+
+### Cursor lifecycle
+
+```mermaid
+flowchart TD
+    createEdge[Create edge from DB row] --> encode[encodeCursor on numeric _autogen id]
+    encode --> edgeDTO[Edge/Connection GraphQL factories attach opaque cursor]
+    edgeDTO --> client[Client receives opaque cursor]
+    client --> request[Client sends cursor in paging args]
+    request --> decode[Decode and decrypt cursor value]
+    decode --> compare[buildCursorComparison & CursorComparisonResult]
+    compare --> filter[applyCursorFiltering on SelectQueryBuilder]
+    filter --> newSlice[Fetch new page slice]
+```
+
+## Usage Patterns & Integration Guidance
+
+This section outlines how resolvers and services in the gilfoyle app integrate the pagination helpers.
+
+### Typical integration steps
+
+- A repository or service exposes a TypeORM `SelectQueryBuilder` for an entity.
+- A GraphQL resolver obtains this `SelectQueryBuilder` and passes it to `relayPagination`.
+- The resolver or service provides:
+  - Pagination arguments (for example `after`, `before`, limits) via `PaginationArgsInput` types.
+  - A node conversion callback or strategy so `relayPagination` can adapt database entities into GraphQL nodes.
+  - A `SortConfiguration` that encodes sort field and direction.
+- `relayPagination` mutates the provided `SelectQueryBuilder` to apply cursor filters, sorting, and limits.
+- The resolver returns the `Connection` result directly to the client, using the types produced by `paginatedTypeFactory`.
+
+### Adapter flow
+
+```mermaid
+flowchart LR
+    resolver[GraphQL resolver] --> service[Service layer]
+    service --> repoQB[Repository returns SelectQueryBuilder]
+    repoQB --> relay[relayPagination]
+    relay --> nodeStrategy[node conversion callback / strategy]
+    nodeStrategy --> relay
+    relay --> types[paginatedTypeFactory-created Connection type]
+    types --> resolver
+```
+
+## Implementation Notes & Constraints
+
+- The directory `apps/gilfoyle/src/common/extras` belongs to the `common` shared utilities layer for the gilfoyle app.
+- The helpers provide Relay-style cursor pagination with opaque cursors and standardized `Connection` results.
+- `relayPagination`:
+  - Accepts and mutates TypeORM `SelectQueryBuilder` instances.
+  - Applies cursor filters, sorting, and limits.
+  - Returns a Relay Connection that includes `edges`, `pageInfo`, and `totalCount`.
+- Cursor utilities use encryption and base64 encoding to keep cursors opaque.
+- `paginatedTypeFactory`, `EdgeType`, and `PaginatedType` ensure consistent GraphQL DTO shapes across resolvers.
+- Sort-related helpers and `SortConfiguration` centralize translation from client sort inputs to query ordering.
+- The code uses local cursor encryption/encoding helpers, `@nestjs/graphql` decorators and types, TypeORM, `@nestjs/common`, a `SortDirection` enum, `PaginationArgsInput` types, and Node `Buffer` APIs.
+- The utilities support reuse by multiple resolvers and services to enforce uniform pagination semantics.
+
+## API Reference (planned table)
+
+The following table summarizes the public functions and factories based on the available context for `apps/gilfoyle/src/common/extras/relay-pagination.ts`.
+
+| Function/Factory | Purpose | Inputs | Outputs | Source |
+| --- | --- | --- | --- | --- |
+| `EdgeType` | Generic GraphQL edge DTO factory | Signature not available | Edge DTO type | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `PaginatedType` | Generic GraphQL connection DTO factory | Signature not available | Connection DTO type | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `paginatedTypeFactory` | Builds edge and paginated GraphQL types for an entity class | Entity class, optional configuration (details not available) | EdgeType and PaginatedType for that entity | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `SortConfiguration` | Translates client sort input into query ordering configuration | Client sort input, sort direction | Sort configuration object for queries | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `CursorComparisonResult` | Encapsulates cursor comparison result data | Decoded cursor values, comparison metadata | Comparison result value-object | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getOperator` | Chooses SQL comparison operator for pagination comparisons | Sort direction, `after`/`before` semantics | SQL operator string | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `relayPagination` | Core paginator that applies Relay-style pagination to a `SelectQueryBuilder` | TypeORM `SelectQueryBuilder`, pagination args, node conversion strategy, `SortConfiguration` | Relay Connection with `edges`, `pageInfo`, `totalCount` | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getCursorEntity` | Fetches the entity for a numeric `_autogen` cursor | Repository or connection, `_autogen` numeric cursor | Entity instance | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `reverseSortDirection` | Inverts a sort direction | Sort direction value | Reversed sort direction | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `getSortDirection` | Determines effective sort direction | Client sort input, defaults | Sort direction enum | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `connectionFromTypeORMSlice` | Builds a Relay Connection from a TypeORM slice and `_autogen` values | Array slice of entities, pagination args, `_autogen` metadata | Connection with edges and `pageInfo` | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `encodeCursor` | Encrypts and base64-encodes numeric ids into opaque cursors | Numeric id | Opaque cursor string | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `isForwardPagination` | Determines whether pagination is forward or backward | Pagination arguments | Boolean or equivalent indicator | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `applyCursorFiltering` | Applies cursor-based `WHERE` clauses to a `SelectQueryBuilder` | `SelectQueryBuilder`, decoded cursor and comparison info | Mutated `SelectQueryBuilder` | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |
+| `buildCursorComparison` | Assembles composite SQL comparisons for cursor evaluation | Decoded cursor fields, sort configuration | SQL comparison expression or structure | `apps/gilfoyle/src/common/extras/relay-pagination.ts` |

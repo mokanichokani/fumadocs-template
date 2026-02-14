@@ -1,0 +1,135 @@
+---
+title: "Git Hooks and Husky Setup"
+description: "Overview of the repository’s .husky Git hook scripts, their role in the developer workflow, and reference points for Husky-managed hooks and helpers."
+---
+
+## Purpose & Scope
+
+The `.husky` directory in this repository stores Git hook scripts that trigger automated checks and developer tooling at specific version control events. These hooks support developer workflow automation and repository-level quality enforcement.
+
+This page describes how `.husky` fits into the repository, where related helper and bootstrap scripts live, and how hooks interact with developer tooling. It targets developers and maintainers who manage repository-level hooks and related infrastructure.
+
+This page stays within the available context: the `.husky` directory, the repository root, and the Husky helper/bootstrap directory. It does not cover application runtime logic or undocumented scripts.
+
+## Quick Facts
+
+| Key | Value |
+| --- | --- |
+| `.husky` role | Stores Git hook scripts that run automated checks and developer tooling at specific VCS events |
+| Primary purpose | Developer workflow automation and repository-level quality enforcement |
+| Typical tooling | Linters, tests, commit message validation |
+| Architectural role of `.husky` | Development infrastructure and CI tooling integrated into the repo, not application runtime logic |
+| Repository root role | Composition root and orchestration layer for source packages, configuration, build, deployment, and documentation |
+| Husky helpers directory role | Hosts Husky internal helper and bootstrap scripts for hook initialization, logging, and error handling |
+| Pattern in `.husky` | Hook/callback pattern and simple task-runner/automation scripting |
+| Pattern in helpers directory | Centralized utilities with a bootstrap/facade wrapper that exposes a small, consistent interface to hook scripts |
+
+## Directory layout and important files
+
+The repository layout relevant to Husky centers on three areas: the repository root, the `.husky` directory, and the Husky helper/bootstrap directory.
+
+### Layout overview
+
+- Repository root
+  - Houses source packages, configuration and environment files, build and deployment scripts, and documentation.
+  - Acts as the composition root and orchestration layer for the application’s dominant domains.
+- `.husky` directory
+  - Holds Git hook scripts for automated checks and developer tooling at version control events.
+  - Implements the hook/callback pattern and task-runner-style automation.
+- Husky helper/bootstrap directory
+  - Hosts internal helper and bootstrap scripts for Husky-managed hooks.
+  - Provides shared initialization, logging, and error handling utilities for hook scripts.
+
+### Paths and purposes
+
+| Path | Purpose | Where to check |
+| --- | --- | --- |
+| `/` (repository root) | Composition root for source packages, configuration, environment files, build and deployment scripts, and documentation | Inspect the repository root directory |
+| `.husky/` | Stores Git hook scripts that trigger automated checks and developer tooling at specific version control events | Inspect the `.husky` directory at the repository root |
+| Husky helper/bootstrap directory | Provides internal helper and bootstrap scripts that hook scripts source for environment initialization, logging, and error handling | Inspect the documented Husky helper/bootstrap directory in the repo |
+
+## Hook execution flow
+
+Git events trigger scripts inside `.husky` that in turn run developer tooling. The hooks follow an event-driven hook/callback pattern and task-runner-style automation.
+
+### Flow description
+
+- A Git event, such as a commit or push, triggers the corresponding hook.
+- Git looks up the matching hook script under `.husky`.
+- The hook script runs and sources Husky helper/bootstrap scripts for initialization and shared utilities.
+- The hook script runs developer tooling such as linters, tests, or commit message validation.
+- The hook script exits with a status that returns control and outcome to Git.
+
+### Flowchart
+
+```mermaid
+flowchart TD
+  gitEvent["Git event (commit/push)"] --> huskyDir[".husky directory"]
+  huskyDir --> huskyHook[".husky/<hook> script"]
+  huskyHook --> hookHelpers["Husky helper/bootstrap scripts"]
+  huskyHook --> devTooling["Developer tooling (linters / tests / commit message validation)"]
+  devTooling --> hookExit["Hook exit status"]
+  hookExit --> gitResult["Exit status -> Git"]
+```
+
+## Common hooks and recommended uses
+
+The `.husky` directory focuses on hooks that enforce repository-level quality and integrate developer tooling into the version control workflow. Exact hook names and implementations are not available in the context.
+
+### Hook reference
+
+Context missing for this section
+
+| Hook | Trigger | Typical action |
+| --- | --- | --- |
+| Context missing | Context missing | Context missing |
+
+## Bootstrapping Husky in this repository
+
+Husky bootstrap and helper scripts support all hooks by centralizing initialization and utilities.
+
+The helper/bootstrap directory hosts scripts that hook files source. These scripts set up environment variables, unify logging, and standardize error handling. This shared layer keeps hook logic focused on calling developer tooling while the helpers manage common infrastructure concerns.
+
+### Bootstrap sequence
+
+```mermaid
+sequenceDiagram
+  participant dev as developer
+  participant installer as package manager (install step)
+  participant helpers as husky bootstrap/helper scripts
+  participant huskyDir as .husky
+
+  dev->>installer: Run install step
+  installer->>helpers: Execute Husky bootstrap logic
+  helpers->>huskyDir: Initialize and wire .husky hooks for Git
+```
+
+## Troubleshooting & maintenance (brief)
+
+When hooks or Husky-related automation fail, focus on `.husky` and the helper/bootstrap directory.
+
+### Checklist
+
+- `.husky` contents
+  - Confirm relevant hook scripts exist under `.husky`.
+  - Confirm scripts align with the expected Git events (e.g., commit or push).
+- Helper/bootstrap directory
+  - Confirm helper and bootstrap scripts exist in the Husky helper directory.
+  - Confirm hook scripts source the helper scripts where required.
+- Separation of concerns
+  - Keep application runtime logic out of `.husky`.
+  - Keep shared utilities and initialization in the helper/bootstrap directory.
+
+## Examples and quick edits (brief)
+
+The repository uses `.husky` for version control event hooks and a separate helper/bootstrap directory for shared Husky utilities. Concrete example scripts are not available in the context.
+
+### Quick edit checklist
+
+| Step | Why | Where to check |
+| --- | --- | --- |
+| Review repository root layout | Understand how hooks fit into the overall composition root and CI/deployment setup | Repository root |
+| Inspect `.husky` hook scripts | Ensure each hook runs only the intended automated checks and tooling | `.husky/` directory |
+| Inspect Husky helper/bootstrap scripts | Ensure hooks share consistent initialization, logging, and error handling | Husky helper/bootstrap directory |
+| Keep hook logic focused on automation tasks | Maintain `.husky` as development infrastructure, not application runtime logic | `.husky/` directory and helper/bootstrap directory |
+| Align changes with other build/DevOps scripts | Maintain consistency with existing build and deployment pipeline scripts | Repository root build and deployment scripts |

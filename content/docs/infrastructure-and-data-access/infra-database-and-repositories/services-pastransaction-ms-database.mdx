@@ -1,0 +1,241 @@
+---
+title: "PASTransaction_MS – Database, Repositories & Service Contracts"
+description: "This page documents the persistence and data-access layer for PASTransaction_MS, covering EF Core DbContexts, PostgreSQL mappings, migrations metadata, repository abstractions/implementations, and service contracts. It explains how data access is structured, how dynamic filters are translated into EF Core queries, and how repositories serve as a Unit of Work boundary for policy, receipt, cash deposit, stamp duty, bank guarantee, accounting, endorsement, payout, and financial account domains."
+---
+
+## Purpose & Scope
+
+The persistence and data-access layer of PASTransaction_MS provides the formal boundary between transactional business logic and PostgreSQL storage. This layer exists to standardize how data is mapped, queried, and updated by consolidating Entity Framework Core configuration, database mappings, and repository patterns under a consistent Unit of Work boundary. It solves the problem of scattershot data access by enforcing a consistent method of translating domain filters into EF Core queries and by centralizing database-specific configuration such as enums, extensions, and JSONB helpers.
+
+Within the larger system, this layer acts as the infrastructure backbone for transaction-oriented domains such as policies, receipts, cash deposits, stamp duty, bank guarantees, accounting, endorsements, payouts, and financial accounts. Repositories encapsulate query logic and apply shared patterns like dynamic filter dictionaries, PredicateBuilder-style expressions, and paging normalization. Service-layer interfaces define asynchronous contracts (returning `GenericAPIResponse<T>`) that are consumed by higher-level services, with repositories acting as the boundary between those contracts and the database contexts.
+
+This page documents the EF Core `WriteDbContext` and related persistence artifacts, repository interfaces and implementations, and service-layer contracts for transaction-related domains. It describes how mappings are centralized, how dynamic filter dictionaries are translated into queries, and how repositories expose asynchronous, cancellation-aware methods. The coverage includes PostgreSQL-specific configuration (enums, extensions, and a `jsonb_path_exists` helper), migrations metadata as part of the persistence layer, and the use of read/write contexts when repository implementations require them.
+
+Out of scope are business-rule semantics that are not visible in the persistence and repository layer code. For example, domain-level validation, external integrations, and API controllers are not documented here unless they are explicitly present in the provided context. Where method signatures and detailed logic are not available in the provided snippets, this documentation states that detailed context is not available rather than assuming behavior.
+
+Architecturally, the persistence layer sits below the service layer and above PostgreSQL. EF Core contexts act as Unit of Work boundaries, while repository interfaces and implementations provide the abstraction for reading and writing domain entities. Service contracts define the interaction points for the rest of the system and are wired through dependency injection in the startup/composition root.
+
+## Quick Facts
+
+The table below provides a concise overview of the main components covered by this page. It highlights the persistence contexts, repository implementations, and service contracts visible in the provided evidence, along with their roles and known patterns. File paths are included when known from the snippet list; when paths are not fully shown in the manifest, the evidence source is included as a descriptive reference.
+
+| Component Name | Type (Directory/File/Interface/Repository) | Primary Responsibility | Key Domains/Entities | Notable Patterns (e.g., PredicateBuilder, CommonRepository, jsonb_path_exists) | Evidence Source |
+| --- | --- | --- | --- | --- | --- |
+| WriteDbContext | File | EF Core write-side DbContext with DbSet properties, Npgsql configuration, PostgreSQL enums/extensions, and partial model configuration hook | Transactional entities across policy, receipt, cash deposit, stamp duty, bank guarantee, accounting, endorsement, payout, financial account | PostgreSQL mapping, enum/extension registration, `jsonb_path_exists` helper | Services/PASTransaction_MS/Database/WriteDbContext.cs |
+| Persistence artifacts directory | Directory | Centralizes EF Core artifacts: write/read contexts, migrations metadata, PostgreSQL mappings, helper mapping | Cross-domain persistence infrastructure | Unit of Work boundary, table/enum/extension/index/default mappings | unnamed (Directory) (Directory) |
+| Repositories directory | Directory | Hosts repository interfaces and implementations for persistence and retrieval | Policy, receipt, cash deposit, stamp duty, bank guarantee, accounting, endorsements, payouts, financial accounts | PredicateBuilder-style dynamic filters, CommonRepository usage | unnamed (Directory) (Directory) |
+| PolicyRepository | Repository implementation | Query policy-related tables using dynamic predicates and mapping | Policy domain | PredicateBuilder expressions, CommonRepository query pattern | Services/PASTransaction_MS/Repositories/Implementations/PolicyRepository.cs |
+| ReceiptRepository | Repository implementation | Retrieve receipt entities and histories with dynamic predicates | Receipt domain | PredicateBuilder expressions, EF Core query composition | Services/PASTransaction_MS/Repositories/Implementations/ReceiptRepository.cs |
+| FinancialAccountBalanceRepository | Repository implementation | CRUD and domain-specific balance operations with dynamic queries | Financial account balances | Incremental updates, dynamic filters | Services/PASTransaction_MS/Repositories/Implementations/FinancialAccountBalanceRepository.cs |
+| StampDutyRepository | Repository implementation | Predicate-based queries for stamp duty entities | Stamp duty | PredicateBuilder, CommonRepository usage | Services/PASTransaction_MS/Repositories/Implementations/StampDutyRepository.cs |
+| CashDepositRepository | Repository implementation | CRUD and query operations for cash deposits | Cash deposit | PredicateBuilder, EF Core query translation | Services/PASTransaction_MS/Repositories/Implementations/CashDepositRepository.cs |
+| BankGuaranteeRepository | Repository implementation | Dynamic predicate-based queries for bank guarantees | Bank guarantee | PredicateBuilder, CommonRepository usage | Services/PASTransaction_MS/Repositories/Implementations/BankGuaranteeRepository.cs |
+| IBankGuaranteeService | Service interface | Async contracts for bank guarantee operations | Bank guarantee | `GenericAPIResponse<T>` return model | Services/PASTransaction_MS/Services/Interfaces/IBankGuaranteeService.cs |
+| ICashDepositService | Service interface | Async contracts for cash deposit operations | Cash deposit | `GenericAPIResponse<T>` return model | Services/PASTransaction_MS/Services/Interfaces/ICashDepositService.cs |
+| IReceiptService | Service interface | Async contracts for receipt operations | Receipt | `GenericAPIResponse<T>` return model | Services/PASTransaction_MS/Services/Interfaces/IReceiptService.cs |
+| Startup/composition root | Directory | Bootstraps DI registrations for contexts, repositories, services, HTTP clients, JSON options | Infrastructure wiring | DI wiring of contexts and repositories | unnamed (Directory) (Directory) |
+
+## Architecture/Structure
+
+The persistence layer is organized into a dedicated database area for EF Core artifacts and a repository layer for data-access logic. The EF Core `WriteDbContext` sits at the core of the Unit of Work boundary and is responsible for mapping domain entities to PostgreSQL tables and configuring database-specific features such as enums, extensions, and JSONB helpers. A complementary read context is referenced in the context summary, which indicates a separation between read and write models for transactional queries, although specific read context code is not provided in the available snippets.
+
+Repository interfaces and implementations form a secondary layer above the contexts. Interfaces define asynchronous, cancellation-aware contracts for data access, while implementations compose dynamic predicates (e.g., PredicateBuilder-style expressions) and execute EF Core queries through the context or shared CommonRepository helpers. These repositories are explicitly described as centralizing mappings and translating dynamic filter dictionaries into EF Core query expressions, thereby standardizing how filters, paging, date normalization, and RegCode scoping are applied.
+
+Service-layer contracts are defined as interfaces that return `GenericAPIResponse<T>` and are consumed by higher-level services. These interfaces encapsulate use-case-specific operations for transaction domains (policies, receipts, cash deposits, stamp duty, bank guarantees, accounting, endorsements, payouts, and financial accounts) and are wired together with repositories via dependency injection in the startup/composition root directory.
+
+The following diagram summarizes the structural relationships based on the provided components. Exact file paths for directories are not available in the manifest, so the diagram uses descriptive node names aligned with the evidence labels.
+
+```mermaid
+classDiagram
+    class PersistenceArtifactsDir {
+        <<Directory>>
+        WriteDbContext
+        ReadDbContext
+        MigrationsMetadata
+        PostgreSQLExtensions
+        jsonb_path_exists_Helper
+    }
+    class WriteDbContext {
+        <<DbContext>>
+        DbSet<TEntity>
+        PostgreSQL enum/extension mappings
+        partial model configuration hook
+    }
+    class RepositoriesDir {
+        <<Directory>>
+        Repository Interfaces
+        Repository Implementations
+    }
+    class RepositoryInterfacesDir {
+        <<Directory>>
+        Async contracts
+        Cancellation-aware methods
+        Dynamic filter dictionaries
+    }
+    class RepositoryImplementationsDir {
+        <<Directory>>
+        PredicateBuilder queries
+        CommonRepository usage
+        Mapping and paging
+    }
+    class ServiceInterfacesDir {
+        <<Directory>>
+        GenericAPIResponse<T>
+        Async service contracts
+    }
+    class StartupDir {
+        <<Directory>>
+        DI registrations
+        DbContext wiring
+        Service wiring
+    }
+
+    PersistenceArtifactsDir --> WriteDbContext : contains
+    RepositoriesDir --> RepositoryInterfacesDir : contains
+    RepositoriesDir --> RepositoryImplementationsDir : contains
+    RepositoryImplementationsDir --> WriteDbContext : uses
+    ServiceInterfacesDir --> RepositoryInterfacesDir : depends on
+    StartupDir --> WriteDbContext : registers
+    StartupDir --> RepositoryImplementationsDir : registers
+    StartupDir --> ServiceInterfacesDir : registers
+```
+
+### Directory and Layering Notes
+
+- The persistence artifacts directory encapsulates the EF Core context(s), migrations metadata, and PostgreSQL-specific mapping helpers. This consolidates database configuration into a single infrastructure layer and provides the Unit of Work boundary that repositories rely on.
+- The repositories directory is divided into interfaces and concrete implementations. The interfaces expose async, cancellation-aware method contracts and accept dynamic filter dictionaries for query construction. Implementations are responsible for translating those filters into EF Core queries using PredicateBuilder-like expressions and CommonRepository utilities.
+- The startup/composition root directory is responsible for registering the DbContexts, repositories, and service interfaces with dependency injection. Detailed registrations are not visible in the provided context, but the directory is explicitly referenced as containing program bootstrapping and DI configuration.
+
+## Key Components
+
+The key components of this layer include `WriteDbContext`, repository interfaces, repository implementations for specific domains, and service-layer interface contracts. `WriteDbContext` is the core EF Core context on the write side, and it defines DbSet properties and configuration for PostgreSQL provider integration. PostgreSQL mappings include enums and extensions, and the context includes a partial hook for additional model configuration, providing a consistent place to centralize table, index, and default mappings.
+
+Repository implementations define the operational semantics of data access. They apply dynamic filters supplied as dictionaries, translate them into predicate expressions, and execute queries via EF Core. The context summary explicitly mentions the use of PredicateBuilder-style expressions, CommonRepository utilities, and dynamic filter translation. Many repositories also apply paging and normalization for date ranges and RegCode scoping. Where concrete method signatures are not available in the snippets, this documentation describes the patterns at a conceptual level grounded in the context summary.
+
+Service-layer interfaces define the contracts used by upstream services and typically return `GenericAPIResponse<T>`. These interfaces are narrow, domain-focused, and asynchronous. They rely on repositories for persistence operations and enforce uniform return types and error handling at the contract boundary, though detailed response structure is not visible in the provided snippets.
+
+### Repository and Service Contract Catalog
+
+The following table catalogs repositories and service interfaces visible in the provided evidence. It describes domain focus, responsibilities, and known query patterns. When a repository uses both read and write contexts (as described in the context summary for some repositories), the table notes the intended usage pattern but does not infer unverified context details.
+
+| Name | Type | Domain Focus | Core Responsibilities | Query Patterns (PredicateBuilder/dynamic filters/paging) | DbContext Usage (Read/Write/Both) | Notes/Constraints |
+| --- | --- | --- | --- | --- | --- | --- |
+| WriteDbContext | DbContext | Cross-domain persistence | Maps entities to PostgreSQL, configures enums/extensions, registers JSONB helper | Not applicable (DbContext configuration) | Write | Partial model configuration hook; PostgreSQL-specific mapping; `jsonb_path_exists` helper referenced in persistence layer description |
+| PolicyRepository | Repository implementation | Policies | Query policy-related tables and map results | PredicateBuilder-style expressions; dynamic filter dictionaries; CommonRepository usage | Not explicitly stated; implied read/write via EF Core | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/PolicyRepository.cs` |
+| ReceiptRepository | Repository implementation | Receipts | Query receipts and receipt histories | Dynamic predicates; EF Core query translation; paging and filtering | Not explicitly stated | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/ReceiptRepository.cs` |
+| FinancialAccountBalanceRepository | Repository implementation | Financial account balances | CRUD and domain-specific balance operations | Dynamic filter translation; incremental updates; CommonRepository utilities | Not explicitly stated | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/FinancialAccountBalanceRepository.cs` |
+| StampDutyRepository | Repository implementation | Stamp duty | Query stamp duty entities | PredicateBuilder-based filters; CommonRepository usage | Not explicitly stated | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/StampDutyRepository.cs` |
+| CashDepositRepository | Repository implementation | Cash deposits | CRUD and query operations for cash deposits | PredicateBuilder-based dynamic queries; EF Core | Not explicitly stated | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/CashDepositRepository.cs` |
+| BankGuaranteeRepository | Repository implementation | Bank guarantees | Query and filter bank guarantee entities | Dynamic predicates; CommonRepository usage | Not explicitly stated | Full method signatures not available; implementation file available at `Services/PASTransaction_MS/Repositories/Implementations/BankGuaranteeRepository.cs` |
+| IBankGuaranteeService | Service interface | Bank guarantees | Async service contracts returning `GenericAPIResponse<T>` | Not applicable (service interface) | Not applicable | Interface file available at `Services/PASTransaction_MS/Services/Interfaces/IBankGuaranteeService.cs` |
+| ICashDepositService | Service interface | Cash deposits | Async service contracts returning `GenericAPIResponse<T>` | Not applicable (service interface) | Not applicable | Interface file available at `Services/PASTransaction_MS/Services/Interfaces/ICashDepositService.cs` |
+| IReceiptService | Service interface | Receipts | Async service contracts returning `GenericAPIResponse<T>` | Not applicable (service interface) | Not applicable | Interface file available at `Services/PASTransaction_MS/Services/Interfaces/IReceiptService.cs` |
+
+### PostgreSQL Mappings and jsonb_path_exists Helper
+
+The persistence layer includes a PostgreSQL-specific mapping helper that references `jsonb_path_exists`, as indicated in the context summary. This helper is part of the EF Core persistence artifacts and is used to align JSONB path queries with EF Core model building. The exact code for this helper is not provided in the available snippets, but its presence indicates deliberate support for JSONB path queries within the database layer.
+
+### Code Examples
+
+The repository and DbContext files are available in the code snippet list, but the actual code contents are not included in the provided context. For accuracy and to avoid speculation, detailed code excerpts are not reproduced here. If access to the source content is available, code examples should be inserted from:
+
+- `Services/PASTransaction_MS/Database/WriteDbContext.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/PolicyRepository.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/ReceiptRepository.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/FinancialAccountBalanceRepository.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/StampDutyRepository.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/CashDepositRepository.cs`
+- `Services/PASTransaction_MS/Repositories/Implementations/BankGuaranteeRepository.cs`
+
+## Usage/Integration
+
+Repositories and service contracts are designed to be consumed through dependency injection configured in the startup/composition root. The startup directory is identified as containing program bootstrapping and DI registrations for DbContexts, repositories, services, HTTP clients, and JSON options. This wiring ensures that the appropriate DbContext instances are injected into repository implementations and that repository interfaces are available to service layers.
+
+A typical integration flow involves a service contract being implemented in a domain service, which then uses repository interfaces to perform persistence operations. Repository implementations translate incoming filter dictionaries into EF Core predicate expressions, apply paging or date normalization where required, and map entities to DTOs before returning results. This pattern standardizes data access across domains and provides a consistent way to apply cross-cutting filters like RegCode scoping.
+
+Async methods and cancellation tokens are part of the repository contracts based on the context summary. Consumers are expected to pass `CancellationToken` values to prevent long-running queries from blocking shutdown or request cancellation. Where cancellation tokens are supported, they should be propagated from the service layer down to repository calls and through to EF Core operations.
+
+```mermaid
+sequenceDiagram
+    participant ServiceInterface as Service Interface (GenericAPIResponse<T>)
+    participant RepoInterface as Repository Interface (async contracts)
+    participant RepoImpl as Repository Implementation (PredicateBuilder, CommonRepository)
+    participant DbContext as WriteDbContext (EF Core)
+
+    ServiceInterface->>RepoInterface: Invoke async method with filter dictionary + CancellationToken
+    RepoInterface->>RepoImpl: Dispatch to implementation
+    RepoImpl->>DbContext: Build EF Core query with dynamic predicates
+    DbContext-->>RepoImpl: Return entities
+    RepoImpl-->>ServiceInterface: Map to DTOs and return response
+
+    Note over RepoImpl,DbContext: PredicateBuilder-style expressions and dynamic filter translation
+```
+
+### Usage Guidance
+
+- Use repository interfaces rather than implementations directly to ensure tests can mock dependencies and to enforce contract boundaries.
+- Provide dynamic filter dictionaries that align with the repository’s expected keys. The exact keys are not provided in the snippet context, so they must be verified from the interface definitions or repository method signatures.
+- Ensure that paging, date normalization, and RegCode scoping requirements are handled consistently by following the repository patterns in the codebase. The context summary indicates these are applied in multiple repositories.
+
+### Integration with EF Core
+
+`WriteDbContext` should be registered via DI and configured to use the Npgsql provider with the relevant PostgreSQL enums and extensions. The partial model configuration hook allows additional configuration to be layered without modifying the core context definition. This ensures consistent configuration across environments and promotes maintainability as the schema evolves.
+
+## Dependencies/Relationships
+
+Repositories depend on EF Core DbContexts to execute queries, and service contracts depend on repository interfaces to perform persistence operations. This chain establishes a clean separation between the domain/service layer and the database layer, allowing EF Core configuration to be centralized in `WriteDbContext` and related persistence artifacts.
+
+The persistence artifacts directory hosts mapping metadata and database-specific helpers, such as a `jsonb_path_exists` mapping. Repositories rely on these mappings indirectly through EF Core’s model configuration. Where repositories handle JSONB queries or enum mappings, those mappings are assumed to be enforced by the DbContext configuration rather than by the repositories themselves.
+
+The following diagram shows dependency flow from service interfaces to repositories and then to the DbContext and PostgreSQL mappings. Because file paths are not fully provided for directories, the diagram uses the descriptive evidence labels from the context.
+
+```mermaid
+flowchart TD
+    ServiceContracts[Service-layer interfaces\n(GenericAPIResponse<T>)] --> RepoInterfaces[Repository interfaces\n(async contracts, dynamic filters)]
+    RepoInterfaces --> RepoImplementations[Repository implementations\n(PredicateBuilder, CommonRepository, mapping)]
+    RepoImplementations --> PersistenceArtifacts[Persistence artifacts directory\n(DbContexts, mappings, migrations)]
+    PersistenceArtifacts --> WriteDb[WriteDbContext\n(PostgreSQL enums/extensions, jsonb helper)]
+
+    note right of RepoImplementations: Dynamic filter dictionaries translated into EF Core predicates
+    note right of PersistenceArtifacts: Unit of Work boundary and database-specific configuration
+```
+
+### Shared Infrastructure Patterns
+
+- **PredicateBuilder-style expressions**: Repositories build predicates dynamically based on filter dictionaries. This keeps query logic composable and avoids manual SQL concatenation.
+- **CommonRepository**: Several repositories are described as using a shared CommonRepository utility for standardized query execution and mapping, reinforcing a central query pattern across domains.
+- **PostgreSQL mappings**: DbContext configuration defines enums, extensions, and JSONB helpers that repositories implicitly rely on for accurate query translation and data type mapping.
+
+## Error Handling/Edge Cases
+
+The provided context indicates that repository implementations include error handling, paging edge cases, and contextual scoping such as RegCode normalization. However, detailed exception handling logic is not available in the supplied snippets, so only the existence of such patterns is documented here. Detailed behavior should be verified by inspecting the repository implementation files listed in the code snippet references.
+
+Dynamic filters introduce edge cases where filters are null, empty, or missing expected keys. The repositories are described as translating dynamic filter dictionaries into predicate expressions, implying that they must guard against invalid filters or missing keys to avoid generating invalid queries. The specifics of these checks are not visible in the provided snippets.
+
+Paging and date normalization are called out in the context summary. Paging edge cases typically include negative page numbers, zero page size, or missing paging parameters. Date normalization can include adjusting date ranges to include end-of-day boundaries or converting time zones. The context summary indicates these are handled within repositories, but exact algorithms are not visible.
+
+### Cancellation Tokens
+
+Repository interfaces are described as async and cancellation-aware. Consumers should always pass a `CancellationToken` to repository methods, allowing EF Core queries to be canceled if a request is aborted. The use of cancellation tokens should be propagated from HTTP request handling through service layers to repositories.
+
+### Repository-Specific Notes
+
+- **ReceiptRepository**: Context indicates multiple async query methods and dynamic predicates. Without method signatures, detailed error handling for receipt-specific queries cannot be confirmed.
+- **FinancialAccountLimitRepository**: Explicitly referenced for paging and dynamic filter translation, implying robust handling of paging parameters and filter edge cases.
+- **CashDepositRepository**: Described as using PredicateBuilder and EF Core for CRUD and queries. Error handling details are not visible in the provided snippets.
+
+## Related Components
+
+The persistence layer documented here is closely related to startup/composition root configuration and service-layer contracts. The startup directory is responsible for registering the DbContexts, repositories, and service interfaces into dependency injection, ensuring that persistence and service layers are wired consistently across the application.
+
+The EF Core persistence artifacts directory contains read/write contexts, migrations metadata, and PostgreSQL-specific mapping utilities, which should be consulted when investigating schema changes or database-specific behavior. This documentation focuses on the existence and role of those artifacts rather than their full implementation details.
+
+Service-layer interface contracts define the asynchronous APIs that upstream services use. These contracts should be read alongside domain-specific documentation for policies, receipts, cash deposits, stamp duty, bank guarantees, accounting, endorsements, payouts, and financial accounts to understand business rules and endpoint-level behavior. This page focuses only on persistence and data-access concerns.
+
+### Where to Look Next
+
+- **Startup/composition root**: Locate DI registrations for `WriteDbContext`, repositories, and service interfaces.
+- **Repository implementations**: Inspect the implementation files listed in the code snippet references for full method signatures and error handling specifics.
+- **EF Core mappings and migrations**: Review persistence artifacts for schema definitions, enum mappings, and JSONB helper integration.
+
+Detailed context not available for some related components, such as additional repository implementations and service interfaces that are referenced in the plan but not included in the provided code snippets.

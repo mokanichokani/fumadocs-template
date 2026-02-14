@@ -1,9 +1,0 @@
-{
-  "title": "Rich Text Editing, CKFinder & File Management",
-  "pages": [
-    "content-js-plugins-editors",
-    "content-js-plugins-editors-ckeditor",
-    "content-js-plugins-editors-richtexteditor",
-    "ckfinder-client-integration"
-  ]
-}

@@ -1,0 +1,204 @@
+---
+title: "ProductConfig_MS DTO Contracts"
+description: "This page documents the DTO contracts in the ProductConfig microservice transport layer, covering the plain POCO types used for configuration, validation, and request/response payloads. It explains how these DTOs are organized, what each file represents, and how they are intended to be serialized and mapped at API and integration boundaries. The goal is to provide a comprehensive reference for developers implementing or consuming these contracts."
+---
+
+## Purpose & Scope
+
+The `common/Nvest.Common.CoreApp/DTOs/ProductConfig_MS_DTOs` directory exists to define the transport-layer contracts for the ProductConfig microservice. Its core problem domain is data exchange between API controllers, services, repositories, and integration points such as model binding and serialization. The context explicitly states that this directory houses plain POCO Data Transfer Objects that represent configuration, validation, request/response payloads, and metadata, and that these types are intended to be serialized and mapped by infrastructure like AutoMapper and JSON serializers. The DTOs in this directory are therefore designed as stable, serializable containers that define the shape of data crossing process and layer boundaries.
+
+These DTOs play a critical role in the larger system by acting as the contract surface between product configuration services and external consumers or internal persistence layers. Because ProductConfig needs to handle configuration artifacts such as product-keyword mappings, rate table dependencies, transaction accounting responses, and validation rule sets, these DTOs provide the canonical schema used across boundaries. The context emphasizes that the dominant architectural pattern here is the DTO pattern and that the classes contain public properties only, with no business logic, which aligns with the separation of concerns expected in service-oriented architectures.
+
+This documentation covers the directory-level contract intent and each DTO file or DTO class described in the provided context and code snippet manifest. It details file-level responsibilities, the nature of the data they carry, and how they are expected to be used for serialization, model binding, and inter-layer mapping. It also includes a metadata summary, a table of DTOs, and conceptual diagrams that reflect the contract boundary and data flow. When specific member-level details are not visible in the provided evidence, the documentation explicitly states that detailed context is not available.
+
+What is out of scope is any business logic, domain behavior, or service/repository implementation, because the DTOs in this directory are explicitly described as plain data containers. There is no implementation of controllers, services, data access, validation logic, or persistence logic in the available evidence. Additionally, field-level or property-level details are only described when explicitly stated in the context; the documentation does not invent property names or validation rules that are not present in the evidence.
+
+Architecturally, the DTOs live at the transport/contract layer boundary for the ProductConfig microservice. The directory represents a collection of POCOs used for API request/response payloads, validation input, and mapping between the service layer and persistence. The documentation treats these DTOs as a contract boundary because the context explicitly situates them between controllers, services, and repositories, and because they are intended to be serialized by JSON serializers and mapped by tools such as AutoMapper.
+
+## Quick Facts
+
+The directory is a transport-layer DTO contract repository for the ProductConfig microservice, and its dominant design pattern is the DTO pattern. The classes within this directory are plain data carriers with public properties and no behavioral logic. Their primary role is to define configuration and metadata payloads, validation input structures, and request/response wrappers. The context also highlights that these DTOs are meant to be serialized and mapped at API and integration boundaries, which means they are designed to be stable, predictable, and simple to map between layers.
+
+The artifacts listed below include the directory itself and all files referenced by the provided context and code snippet list. Each entry summarizes the type, the purpose, and the scope of usage. The table does not speculate about exact properties when they are not provided in the evidence, and instead focuses on the intended contract role.
+
+| Entity | Type | Purpose | Layer/Scope | Notes |
+| --- | --- | --- | --- | --- |
+| `common/Nvest.Common.CoreApp/DTOs/ProductConfig_MS_DTOs` | Directory | Contract container for ProductConfig microservice DTOs used for configuration, validation, and request/response payloads. | Transport/contract layer | DTO pattern; designed for serialization and mapping; no business logic. |
+| `productkeyworddto.cs` (`ProductKeywordDTO`) | File / DTO class | Carries product-keyword information across API, service, and persistence layers. | DTO/transfer layer | Simple POCO with public properties only; no methods. |
+| `calculationformuladto.cs` (`calculationformuladto`) | File / DTO class | Carries calculation formula metadata and configuration (IDs, names, expression, flags, timestamps, related identifiers). | DTO/contract layer | Single class; no behavior; used with AutoMapper and JSON serializers. |
+| `keyvaluedependencydto.cs` (`KeyValueDependencyDTO`) | File / DTO class | Carries driving key and dependent keys/values with related condition/metadata. | DTO/contract layer | Data container for serialization/deserialization. |
+| `keydependencydto.cs` (`KeyDependencyDTO`) | File / DTO class | Carries key-dependency configuration and state across layers. | DTO/transport layer | Properties only; may include nested DTO collections. |
+| `productkeywordvaluedto.cs` (`ProductKeywordValueDTO`) | File / DTO class | Represents product keyword/value metadata such as keyword id, value, product id, and related metadata. | DTO/contract layer | Properties only; no logic. |
+| `productkeyworddatasourcedto.cs` (`productkeyworddatasourcedto`) | File / DTO class | Carries mapping information for a product keyword’s data source; includes identifiers, flags, audit fields. | DTO/contract layer | Simple POCO; no methods. |
+| `transactionconfigresponse.cs` (`transactionconfigresponse`) | File / DTO class | Response wrapper for transaction configuration operations; includes status, messages, errors, and payload collections. | DTO/transport layer | Defensive constructor initializes nested mappings and `List<T>` collections. |
+| `transactionmasterdto.cs` (`transactionmasterdto`) | File / DTO class | Carries transaction-master data across API/service/persistence boundaries. | DTO/transfer layer | Public properties only; no behavior. |
+| `keywordgroupproductmappingdto.cs` (mapping DTO class) | File / DTO class | Represents mapping between a keyword group and a product. | DTO/contract layer | Properties only; used for serialization. |
+| `productmasterversiondto.cs` (`productmasterversiondto`) | File / DTO class | Carries product master version metadata across service boundaries. | DTO/contract layer | Public properties only; no behavior. |
+| Rate table type DTO (class name not specified) | DTO class (context) | Models a rate-table-type record for ProductConfig. | DTO/transport layer | Properties only; serialization/mapping focus. |
+| `RateTableDependencyDTO` | DTO class (context) | Represents dependency relationships between rate tables. | DTO/contract layer | Properties for IDs, flags, timestamps, related DTO references. |
+| `productridercalculationtypeDTO` | DTO class (context) | Carries product rider calculation-type data. | DTO/contract layer | POCO; no behavior. |
+| `productmasterDTO` | DTO class (context) | Represents product master/configuration data as a serialized contract. | DTO/transfer layer | Public auto-properties only. |
+| `commonproductmasterparamsdto` | DTO class (context) | Carries parameters for product master operations (filtering, paging, identification, audit fields). | DTO/contract layer | Input DTO; properties only. |
+
+## Architecture/Structure
+
+The ProductConfig_MS DTO directory is structured as a flat collection of independent POCO classes. Each file typically contains a single public DTO class with auto-properties and no methods. This structure reinforces the contract-layer role described in the context: the DTOs are intended to be stable schemas for serialization, deserialization, and mapping across boundaries. The architecture does not contain controllers, services, repositories, or domain logic, which keeps these DTOs decoupled from business rules and makes them suitable for transport use.
+
+At the architectural level, these DTOs are positioned between API endpoints, service logic, and persistence adapters. For example, a controller can model-bind request payloads into DTOs such as `commonproductmasterparamsdto` or `ProductKeywordDTO`, pass them to services, and later return response DTOs such as `transactionconfigresponse`. The context explicitly mentions that AutoMapper and JSON serializers are typical infrastructure dependencies, which implies that the DTOs are shaped to support mapping from domain models and serialization to JSON.
+
+The files represent different payload categories—configuration metadata (e.g., `productmasterDTO`, `productmasterversiondto`), dependencies (e.g., `KeyDependencyDTO`, `KeyValueDependencyDTO`, `RateTableDependencyDTO`), and response wrappers (`transactionconfigresponse`). Despite these differences in semantic intent, they share the same structural characteristic: they are property-only data carriers without any business logic, consistent with the DTO pattern.
+
+### Directory as Contract Boundary
+
+The directory forms a contract boundary for the ProductConfig microservice, which is the layer where data exchange occurs between the microservice and its consumers. A contract boundary defines the precise structure of data exchanged; therefore, the DTO files are expected to be stable and versioned alongside API changes. This is reinforced by the context noting that `ProductKeywordDTO` is updated when the payload contract changes.
+
+### DTO Organization and Independence
+
+The files are independent of each other in implementation, but the context implies conceptual relationships. For example, `transactionconfigresponse` depends on other DTOs such as `transactionexecutionmapping` and `transactionaccountinggroupmapping`. This is a composition relationship rather than a behavioral dependency, and it still aligns with the contract-layer purpose of encapsulating related data into a response payload.
+
+```mermaid
+classDiagram
+    class ProductConfig_MS_DTOs_Directory {
+      <<directory>>
+      Transport/Contract Layer
+    }
+    class ProductKeywordDTO
+    class calculationformuladto
+    class KeyValueDependencyDTO
+    class KeyDependencyDTO
+    class ProductKeywordValueDTO
+    class productkeyworddatasourcedto
+    class transactionconfigresponse
+    class transactionmasterdto
+    class keywordgroupproductmappingdto
+    class productmasterversiondto
+
+    ProductConfig_MS_DTOs_Directory --> ProductKeywordDTO : contains
+    ProductConfig_MS_DTOs_Directory --> calculationformuladto : contains
+    ProductConfig_MS_DTOs_Directory --> KeyValueDependencyDTO : contains
+    ProductConfig_MS_DTOs_Directory --> KeyDependencyDTO : contains
+    ProductConfig_MS_DTOs_Directory --> ProductKeywordValueDTO : contains
+    ProductConfig_MS_DTOs_Directory --> productkeyworddatasourcedto : contains
+    ProductConfig_MS_DTOs_Directory --> transactionconfigresponse : contains
+    ProductConfig_MS_DTOs_Directory --> transactionmasterdto : contains
+    ProductConfig_MS_DTOs_Directory --> keywordgroupproductmappingdto : contains
+    ProductConfig_MS_DTOs_Directory --> productmasterversiondto : contains
+
+    note for ProductConfig_MS_DTOs_Directory "Directory represents the contract boundary for ProductConfig microservice DTOs. Each class is a POCO with public properties only."
+```
+
+## Key Components
+
+The key components in this directory are the DTO classes themselves. Each file defines a single class that models a specific transport payload used by the ProductConfig microservice. The provided context emphasizes that these classes contain only public properties and no behavior, which is aligned with the DTO pattern. The goal of this section is to explain the role of each DTO as a contract artifact and how to interpret its purpose based on naming and provided descriptions.
+
+The DTO classes span multiple payload categories: configuration metadata (e.g., `productmasterDTO`, `productmasterversiondto`), dependency definitions (`KeyDependencyDTO`, `KeyValueDependencyDTO`, `RateTableDependencyDTO`), product keyword information (`ProductKeywordDTO`, `ProductKeywordValueDTO`, `productkeyworddatasourcedto`), transaction configuration responses (`transactionconfigresponse`, `transactionmasterdto`), and calculation or formula metadata (`calculationformuladto`, `productridercalculationtypeDTO`). These categories are inferred strictly from the context; no property-level details beyond those explicitly listed are described.
+
+Detailed class members are only mentioned where the context provides explicit descriptions. For example, `transactionconfigresponse` is explicitly documented as having a parameterless constructor that initializes a `transactionaccountinggroupmapping` instance and several `List<T>` collections, which is a notable design decision for defensive initialization. Likewise, `calculationformuladto` is described as carrying IDs, names, expression, flags, timestamps, and related identifiers.
+
+### DTO Reference Table
+
+| DTO/File Name | Type | Purpose/Description | Related Payload Category | Default/Optional Fields | Example Usage |
+| --- | --- | --- | --- | --- | --- |
+| `productkeyworddto.cs` (`ProductKeywordDTO`) | DTO class | Carries product-keyword information across API, services, and persistence. | Configuration metadata | Not specified in evidence. | Used as request/response payload when exchanging product keyword metadata. |
+| `calculationformuladto.cs` (`calculationformuladto`) | DTO class | Carries calculation formula metadata and configuration (IDs, names, expression, flags, timestamps, related identifiers). | Configuration metadata | Not specified in evidence. | Serialized in responses for formula configuration endpoints. |
+| `keyvaluedependencydto.cs` (`KeyValueDependencyDTO`) | DTO class | Represents a driving key and dependent keys/values with related condition/metadata. | Dependency mapping | Not specified in evidence. | Used when returning dependency lists for configuration screens. |
+| `keydependencydto.cs` (`KeyDependencyDTO`) | DTO class | Carries key-dependency configuration and state across layers. | Dependency mapping | Not specified in evidence. | Used as transport container between persistence and API. |
+| `productkeywordvaluedto.cs` (`ProductKeywordValueDTO`) | DTO class | Represents product keyword/value metadata (keyword id, value, product id, related metadata). | Configuration metadata | Not specified in evidence. | Used for payloads containing keyword value entries. |
+| `productkeyworddatasourcedto.cs` (`productkeyworddatasourcedto`) | DTO class | Carries mapping information for a product keyword’s data source, including identifiers, flags, and audit fields. | Configuration metadata | Not specified in evidence. | Used when linking product keywords to datasource records. |
+| `transactionconfigresponse.cs` (`transactionconfigresponse`) | Response DTO | Response wrapper for transaction configuration operations with status, messages, errors, and payload collections. | Response wrapper | Collections initialized in constructor; prevents null lists. | Returned from transaction configuration API endpoints. |
+| `transactionmasterdto.cs` (`transactionmasterdto`) | DTO class | Carries transaction-master data across application boundaries. | Transaction metadata | Not specified in evidence. | Used in transaction configuration retrieval and updates. |
+| `keywordgroupproductmappingdto.cs` (mapping DTO class) | DTO class | Maps a keyword group to a product for transport between layers. | Configuration mapping | Not specified in evidence. | Used when associating keyword groups to products. |
+| `productmasterversiondto.cs` (`productmasterversiondto`) | DTO class | Carries product master version metadata across service boundaries. | Configuration metadata | Not specified in evidence. | Used for versioning and audit responses. |
+| Rate table type DTO | DTO class | Models a rate-table-type record for ProductConfig. | Configuration metadata | Not specified in evidence. | Used for rate table configuration payloads. |
+| `RateTableDependencyDTO` | DTO class | Represents dependency relationships between rate tables. | Dependency mapping | Not specified in evidence. | Used when dependencies are returned or persisted. |
+| `productridercalculationtypeDTO` | DTO class | Carries product rider calculation-type data. | Configuration metadata | Not specified in evidence. | Used in product rider calculation configuration payloads. |
+| `productmasterDTO` | DTO class | Represents product master/configuration data as a serialized contract. | Configuration metadata | Not specified in evidence. | Used for product master create/update/list operations. |
+| `commonproductmasterparamsdto` | DTO class | Carries parameters for product master operations (filtering, paging, identification, audit fields). | Request DTO | Not specified in evidence. | Used as request input for list/filter endpoints. |
+
+### Notes on Code Examples
+
+Detailed code snippets are referenced by file path in the provided evidence, but the actual code bodies are not present in the context. For that reason, this documentation does not include code blocks or line-by-line explanations. When integrating these DTOs, refer to the actual source files such as `common/Nvest.Common.CoreApp/DTOs/ProductConfig_MS_DTOs/productkeyworddto.cs` for the precise property definitions.
+
+## Usage/Integration
+
+The DTOs in this directory are used at API and service boundaries as serialized request and response payloads. The context explicitly notes that the types are intended to be mapped and serialized by infrastructure such as AutoMapper and JSON serializers, which implies a typical workflow where controllers accept JSON payloads, model binding creates DTO instances, services map DTOs to domain or persistence models, and responses are serialized back to clients.
+
+In integration scenarios, DTOs such as `commonproductmasterparamsdto` are likely used as request inputs for filtering and paging operations. Conversely, DTOs such as `productmasterDTO` or `productmasterversiondto` are likely returned as response payloads when product configuration metadata is fetched. Response wrapper DTOs like `transactionconfigresponse` encapsulate operation outcomes, status, and related mapping collections, enabling API endpoints to return structured responses without exposing internal domain entities.
+
+### Typical API Boundary Patterns
+
+- **Request DTOs**: Input DTOs such as `commonproductmasterparamsdto` provide a structured contract for API consumers. These DTOs enable model binding to validate and parse parameters into strongly typed properties before services consume them.
+- **Configuration DTOs**: Classes like `ProductKeywordDTO`, `ProductKeywordValueDTO`, `productkeyworddatasourcedto`, and `calculationformuladto` represent configuration metadata used across APIs and persistence, making data exchange consistent and predictable.
+- **Response Wrapper DTOs**: `transactionconfigresponse` is explicitly described as a response DTO with defensive initialization. This pattern ensures that lists are always available to consumers without null checks, which is important in API responses where clients expect collection fields to be present.
+
+### Mapping and Serialization Considerations
+
+The context explicitly mentions AutoMapper and JSON serializers (System.Text.Json or Newtonsoft.Json). This indicates that DTOs are designed with public get/set properties to support reflection-based mapping and serialization. There is no evidence of custom converters or complex serialization attributes, so the primary expectation is straightforward JSON representation. If attributes such as `System.ComponentModel.DataAnnotations` are present (as noted in several file contexts), they would typically be used to apply validation constraints during model binding, but detailed attribute usage is not visible in the provided evidence.
+
+### Usage Guidance
+
+- Use DTOs as immutable contracts between layers, even if property setters are public, to avoid leaking internal domain objects.
+- Prefer mapping tools (e.g., AutoMapper) to translate between DTOs and domain entities, which aligns with the transport-layer intent described in context.
+- For response DTOs that initialize collections, populate those collections directly rather than replacing them, to preserve defensive initialization behavior described for `transactionconfigresponse`.
+
+Detailed context not available for exact property-level usage patterns or specific controller signatures. Refer to the actual DTO source files and corresponding controller/service documentation when integrating.
+
+## Dependencies/Relationships
+
+The relationships among DTOs are conceptual and based on naming and contextual descriptions, not on explicit code references. Several DTOs represent dependency structures, such as `KeyDependencyDTO`, `KeyValueDependencyDTO`, and `RateTableDependencyDTO`. These suggest that ProductConfig workflows involve dependency graphs or mappings, where certain configuration keys depend on others or rate tables depend on related tables. The context describes these as data carriers for dependencies and conditions, which implies that they are used in flows where configuration must be validated or resolved based on inputs.
+
+Another relationship category is request/response pairing. DTOs like `transactionmasterdto` represent configuration data, while `transactionconfigresponse` encapsulates response data and collection payloads. The response DTO is explicitly described as containing mappings such as `transactionexecutionmapping`, `transactioncommunicationmapping`, and `transactionstatusimpactmapping`, which implies it aggregates multiple related mapping DTOs into a single response payload.
+
+### Conceptual Data Flow
+
+```mermaid
+flowchart TD
+    A[API Request Payloads<br/>e.g., commonproductmasterparamsdto] --> B[Service Mapping Layer<br/>AutoMapper / Serialization]
+    B --> C[Configuration DTOs<br/>ProductKeywordDTO, productmasterDTO, calculationformuladto]
+    C --> D[Dependency DTOs<br/>KeyDependencyDTO, KeyValueDependencyDTO, RateTableDependencyDTO]
+    D --> E[Response DTOs<br/>transactionconfigresponse, transactionmasterdto]
+
+    note right of B "Mapping and serialization are infrastructure concerns. DTOs remain data-only containers."
+    note right of E "Response wrappers may initialize collections to avoid nulls, as described for transactionconfigresponse."
+```
+
+### Relationship Notes
+
+- **Dependency DTOs**: Carry relationships between configuration keys, values, or rate tables. These are likely used in validation and configuration resolution workflows, but specific logic is not in this directory.
+- **Mapping DTOs**: `keywordgroupproductmappingdto` and `productkeyworddatasourcedto` represent mapping relationships, which are used to link products to keyword groups or data sources.
+- **Response Composition**: `transactionconfigresponse` composes multiple mapping collections and initializes them in its constructor, which implies a response payload that aggregates related transactional configuration mappings.
+
+Detailed context not available for exact property-level relationships or the full set of mapping DTOs referenced by `transactionconfigresponse`. The conceptual flow is based solely on naming and explicit context descriptions.
+
+## Error Handling/Edge Cases
+
+The DTOs in this directory do not implement error handling or validation logic because they are plain data carriers with no behavior. The context explicitly states that these DTOs contain only public properties and no methods or business logic. As a result, error handling is expected to be performed by API controllers, model validation, or service layers that consume these DTOs, rather than by the DTOs themselves.
+
+The only explicit design for defensive handling visible in the context is in `transactionconfigresponse`, where the constructor initializes nested mapping objects and `List<T>` collections. This avoids null-reference issues for consumers when a response is created with no explicit payload data. This pattern can be considered a minimal defensive measure in a DTO, but it does not constitute business logic; it ensures that response shapes are consistent for serialization and client consumption.
+
+### Typical Edge Cases
+
+- **Missing required fields**: If a DTO is used for API input and required fields are missing, validation should occur through data annotations or service-side validation. The context mentions `System.ComponentModel.DataAnnotations` as a potential dependency, but it does not list specific attributes or rules.
+- **Invalid configuration combinations**: Dependency DTOs such as `KeyDependencyDTO` or `RateTableDependencyDTO` may represent constraints that must be validated elsewhere. The DTOs themselves do not enforce these constraints.
+- **Serialization mismatches**: DTOs are intended to be serialized by JSON serializers. If property names or nullability expectations are misaligned between clients and services, serialization errors can occur; this must be handled by validation and versioning policies outside this directory.
+
+### Guidance for Documentation Consumers
+
+- Treat DTOs as schemas; validation behavior should be documented in the API or service layer, not within DTO documentation unless explicitly defined by attributes.
+- For `transactionconfigresponse`, expect collection properties to be initialized even when empty, which is important for client-side deserialization and iteration.
+- Detailed context not available for validation attributes or error fields, so any additional error handling behavior should be confirmed in the DTO source files or API controllers.
+
+## Related Components
+
+These DTOs interface with API controllers, service layer mappings, and persistence adapters. The context explicitly identifies model binding, validation input, and response wrapping between controllers, services, and persistence as integration points for these DTOs. Because these are transport-layer contracts, they should be linked to documentation for the ProductConfig microservice controllers and services that consume and produce these DTOs.
+
+In particular, classes like `ProductKeywordDTO` and `productmasterDTO` are likely used by product configuration endpoints, while `transactionconfigresponse` and `transactionmasterdto` relate to transaction configuration endpoints. The directory’s contract role also implies dependencies on mapping configurations (e.g., AutoMapper profiles) and serialization settings (e.g., System.Text.Json or Newtonsoft.Json settings), which may be documented in infrastructure or API setup modules.
+
+### Suggested Related Documentation Links
+
+- ProductConfig API controllers that expose configuration endpoints consuming these DTOs.
+- Service layer modules that map between DTOs and domain models or persistence entities.
+- Repository or data-access layers that persist configuration records corresponding to these DTOs.
+- Serialization configuration and model binding settings for the ProductConfig microservice.
+
+Detailed context not available for the exact controller, service, or repository implementations. These related components should be linked once corresponding documentation is available, but they are outside the scope of this DTO contract directory.

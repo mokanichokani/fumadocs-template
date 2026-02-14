@@ -1,0 +1,559 @@
+---
+title: "AI-Assisted Authoring in Pixel"
+description: "Reference for Pixel's AI-assisted authoring surfaces: the inline AI editing NodeView for TipTap/ProseMirror and the editor sidebar chat. Explains key components, data/control flows, storage, transport/agent wiring, and editor command coordination."
+---
+
+## Purpose & Scope
+
+Pixel provides two coordinated AI-assisted authoring surfaces in the editor:
+
+- An inline AI editing extension for the TipTap/ProseMirror editor.
+- A sidebar chat surface that works alongside the main editor.
+
+This page describes the React components, TipTap extension hooks, storage variables, transport factories, and agent hooks that these surfaces use. It focuses on how the inline AI node and the chat sidebar connect to transports and agents, and how they share message DTOs and storage abstractions.
+
+Out of scope: any behavior or implementation details not present in the provided context or code snippets. Where code or types are mentioned in the plan but not available in the snippets, this page notes the gap without inferring behavior.
+
+```mermaid
+flowchart LR
+  aiInline[AIInline]
+  aiNodeOptions[AIInlineNodeOptions]
+  aiEditorStorage[AIEditorStorage]
+  aiExtensionStorage[AIExtensionStorage]
+  aiStorage[AIStorage]
+  chatView[ChatView]
+  chatViewContent[ChatViewContent]
+  chatContextProvider[ChatContextProvider]
+  useComposeAgent[useComposeAgent]
+  createChatTransport[createChatTransport]
+
+  aiInline --> aiNodeOptions
+  aiInline --> aiEditorStorage
+  aiInline --> aiStorage
+
+  chatViewContent --> chatView
+  chatViewContent --> chatContextProvider
+  chatViewContent --> useComposeAgent
+  useComposeAgent --> createChatTransport
+
+  aiEditorStorage --> aiExtensionStorage
+  aiExtensionStorage --> aiStorage
+```
+
+## Quick Facts
+
+| Surface | Primary components | Key DTOs / Types |
+| --- | --- | --- |
+| Inline AI editing | `AIInline`, `AIInlineProps`, `AIInlineNodeOptions`, `AIEditorStorage`, `AIExtensionStorage`, `AIStorage`, `insertAIInline`, `openAIInline` | `TextPart`, `AINodeAttrs`, `AIExtensionOptions` |
+| Sidebar chat | `ChatView`, `ChatViewContent`, `ChatContextProvider`, `useChatContext`, `useComposeAgent`, `useOutlineAgent` | `MessageMetadata`, `MessageWithTextPart`, `ChatContextData`, `ChatContextValue`, `CreateChatTransportOptions`, `ComposeAgentContext` |
+| Transports & agents | `createChatTransport`, `createOutlineTransport`, `useComposeAgent`, `useOutlineAgent`, `generate` | `MessageWithTextPart`, `MessageMetadata`, `CreateChatTransportOptions`, `ComposeAgentContext` |
+| File mentions in chat | `FileMentionInput`, `FilePill`, `FileMentionInputProps`, `useBookmarkedFiles` | `MessageWithTextPart` |
+| Conversation metadata UI | `ConversationRenameInput`, `ConversationRenameInputProps`, `ConversationDeleteDialog`, `ConversationDeleteDialogProps`, `BaseMeta`, `ExistingMeta`, `NewMeta` | `MessageMetadata` |
+| Text helpers | `extractText`, `stripSpansKeepText`, `renderText` | `TextPart` |
+
+## Inline AI Editing: Components & UI
+
+### Overview
+
+Inline AI editing centers on a TipTap node rendered by the React component `AIInline`. The extension exposes commands such as `insertAIInline` and `openAIInline` and integrates with shared storage via `AIEditorStorage`, `AIExtensionStorage`, and `AIStorage`.
+
+Key related types and helpers:
+
+- `AIInlineProps` (interface)
+- `TextPart` (interface)
+- `stripSpansKeepText` (function)
+- `extractText` (function)
+- `renderText` (function)
+- `generate` / `generate/submit handler` (functions)
+- `Escape key handler` (function)
+- `handleReplace / insert-below-original logic` (function)
+
+#### Sequence: invoking inline AI and submitting a request
+
+Context for the full command and transaction lifecycle is incomplete across snippets. The following diagram reflects only the high-level flow implied by the entity names.
+
+```mermaid
+sequenceDiagram
+  participant CmdInsert as insertAIInline
+  participant CmdOpen as openAIInline
+  participant Inline as AIInline
+  participant Props as AIInlineProps
+  participant GenHandler as generate/submit handler
+  participant EditorStore as AIEditorStorage
+  participant GlobalStore as AIStorage
+
+  CmdInsert->>EditorStore: register inline node in editor state
+  CmdInsert->>CmdOpen: optionally trigger open
+  CmdOpen->>Inline: mount NodeView with AIInlineProps
+  Inline->>GenHandler: user triggers submit
+  GenHandler->>EditorStore: update inline node state
+  GenHandler->>GlobalStore: send generation request context
+```
+
+#### Data flow inside `AIInline`
+
+The exact implementation of `AIInline` in `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` is not fully reproduced here. Based on available entities, the component connects text helpers, transports, and editor storage.
+
+```mermaid
+flowchart TD
+  aiInline[AIInline]
+  stripSpans[stripSpansKeepText]
+  extract[extractText]
+  genHandler[generate/submit handler]
+  composeAgent[useComposeAgent]
+  chatTransport[createChatTransport]
+  replaceLogic[handleReplace / insert-below-original logic]
+  escHandler[Escape key handler]
+
+  aiInline --> stripSpans
+  aiInline --> extract
+  aiInline --> genHandler
+  genHandler --> composeAgent
+  composeAgent --> chatTransport
+  genHandler --> replaceLogic
+  aiInline --> escHandler
+```
+
+### Inline UI components and responsibilities
+
+Context for UI layout and styling is not present. The table lists known entities and where they live.
+
+| Component / Helper | Role | Where to look |
+| --- | --- | --- |
+| `AIInline` | React NodeView that hosts the inline AI experience | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `AIInlineProps` | Props interface for `AIInline` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `TextPart` | Interface for text segments handled by AI helpers and message DTOs | Referenced in manifest; detailed definition not included in snippets |
+| `stripSpansKeepText` | Helper that prepares text for AI by stripping span wrappers while keeping text | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `extractText` | Helper that extracts plain text from message or content structures | `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx` |
+| `renderText` | Helper that renders text parts; also participates in extension hooks | `apps/pixel/src/components/organs/editor/extensions/ai/ai-node.ts:1-61` |
+| `generate/submit handler` | Handler that wraps `generate` and ties `AIInline` interactions to transports | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `Escape key handler` | Keyboard handler that cancels or closes the inline AI node when the user presses Escape | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `handleReplace / insert-below-original logic` | Helper that replaces or inserts generated content relative to original selection | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| `insertAIInline` | TipTap command that inserts the inline AI node into the document | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts:1-246` |
+| `openAIInline` | TipTap command that opens or focuses an existing inline AI node | `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts:1-246` |
+
+## TipTap Extension & Commands
+
+`apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` and `apps/pixel/src/components/organs/editor/extensions/ai/ai-node.ts` define the TipTap extension for the AI inline node. These files declare options, attributes, schema hooks, and commands.
+
+Key entities:
+
+- `AIInlineNodeOptions` (interface)
+- `AIExtensionOptions` (interface)
+- `AINodeAttrs` (interface)
+- `addNodeView` (function)
+- `addCommands` (function)
+- `addAttributes` (function)
+- `renderHTML` (function)
+- `renderText` (function)
+- `parseHTML` (function)
+- `addOptions` (function)
+- `Commands` (interface)
+- `insertAIInline` (function)
+- `openAIInline` (function)
+- `AIEditorStorage` (variable)
+- `AIExtensionStorage` (variable)
+
+### Schema, options, and storage relationships
+
+The extension attaches storage and options to the editor via TipTap’s extension system. The class diagram focuses on type relationships only, without inferring fields.
+
+```mermaid
+classDiagram
+  class AIInlineNodeOptions
+  class AIExtensionOptions
+  class AINodeAttrs
+  class AIEditorStorage
+  class AIExtensionStorage
+
+  AIExtensionOptions <|-- AIInlineNodeOptions
+  AIExtensionStorage <|-- AIEditorStorage
+  AINodeAttrs <.. AIInlineNodeOptions
+```
+
+### Command and lifecycle flow
+
+`addCommands` exports TipTap commands, including `insertAIInline` and `openAIInline`. `addNodeView`, `addAttributes`, `renderHTML`, `renderText`, and `parseHTML` connect the inline node to DOM rendering and persistence.
+
+```mermaid
+sequenceDiagram
+  participant Ext as addOptions
+  participant Cmds as addCommands
+  participant Insert as insertAIInline
+  participant Open as openAIInline
+  participant NodeView as addNodeView
+  participant Attrs as addAttributes
+  participant RenderHTML as renderHTML
+  participant RenderText as renderText
+  participant ParseHTML as parseHTML
+
+  Ext->>Cmds: configure Commands interface
+  Cmds->>Insert: expose insertAIInline
+  Cmds->>Open: expose openAIInline
+  Insert->>NodeView: trigger NodeView mount
+  NodeView->>Attrs: read/write AINodeAttrs
+  RenderHTML-->>ParseHTML: persist/restore node representation
+  RenderText-->>RenderHTML: share text rendering behavior
+```
+
+### TipTap extension hooks and responsibilities
+
+| Hook / Export | Responsible for | Related entities |
+| --- | --- | --- |
+| `addOptions` | Defines `AIExtensionOptions` and `AIInlineNodeOptions` defaults | `AIInlineNodeOptions`, `AIExtensionOptions` |
+| `addAttributes` | Declares `AINodeAttrs` for the AI inline node | `AINodeAttrs` |
+| `addNodeView` | Registers the React NodeView implementation (`AIInline`) for the AI node | `AIInline`, `AIInlineProps` |
+| `addCommands` | Attaches AI commands to the editor command set | `Commands`, `insertAIInline`, `openAIInline` |
+| `insertAIInline` | Inserts an AI inline node via the TipTap command API | `AIEditorStorage`, `AINodeAttrs` |
+| `openAIInline` | Focuses or reopens an existing inline AI node | `AIEditorStorage` |
+| `renderHTML` | Serializes the AI inline node to HTML | `AINodeAttrs` |
+| `renderText` | Serializes the AI inline node to text | `TextPart` |
+| `parseHTML` | Parses HTML back into AI inline node attributes | `AINodeAttrs` |
+| `AIEditorStorage` | Editor-level storage for AI state | `AIStorage`, `AIExtensionStorage` |
+| `AIExtensionStorage` | Extension-level storage shared across the AI extension | `AIStorage`, `AIEditorStorage` |
+
+## Transport, Agent & Generation Abstractions
+
+Transports and agent hooks live in:
+
+- `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts`
+- `apps/pixel/src/components/organs/editor/extensions/ai/outline-api.ts`
+
+Key entities:
+
+- `createChatTransport` (function)
+- `CreateChatTransportOptions` (interface)
+- `createOutlineTransport` (function)
+- `useComposeAgent` (function)
+- `useOutlineAgent` (function)
+- `generate` (function)
+- `ComposeAgentContext` (interface)
+- `MessageWithTextPart` (interface)
+- `MessageMetadata` (interface)
+
+### Request flow through transports and agents
+
+The snippets define transport factories and hooks that wrap them. The exact request shape and streaming details are not fully visible; the diagram reflects high-level relationships only.
+
+```mermaid
+sequenceDiagram
+  participant UI as Inline/Chat UI
+  participant Agent as useComposeAgent / useOutlineAgent
+  participant ChatTransport as createChatTransport
+  participant OutlineTransport as createOutlineTransport
+  participant Gen as generate
+  participant Msg as MessageWithTextPart
+
+  UI->>Agent: request generation with context
+  Agent->>ChatTransport: create transport (when using compose agent)
+  Agent->>OutlineTransport: create transport (when using outline agent)
+  Agent->>Gen: call generate with MessageWithTextPart
+  Gen-->>UI: stream or return updated MessageWithTextPart
+```
+
+### Streaming and UI integration
+
+The precise streaming API and optimistic behavior are not fully accessible in the snippets. The following flowchart focuses on the entities that connect UI, agents, and DTOs.
+
+```mermaid
+flowchart LR
+  ui[Inline/Chat UI]
+  compose[useComposeAgent]
+  outline[useOutlineAgent]
+  chatTransport[createChatTransport]
+  outlineTransport[createOutlineTransport]
+  gen[generate]
+  msg[MessageWithTextPart]
+
+  ui --> compose
+  ui --> outline
+  compose --> chatTransport
+  outline --> outlineTransport
+  compose --> gen
+  outline --> gen
+  gen --> msg
+  msg --> ui
+```
+
+### Transport/Agent exports and responsibilities
+
+| Export | Role | Inputs / Outputs |
+| --- | --- | --- |
+| `createChatTransport` | Factory that creates a transport for chat-style AI requests | Input: `CreateChatTransportOptions`; Output: transport object used by `useComposeAgent` (exact shape not shown) |
+| `CreateChatTransportOptions` | Configuration for `createChatTransport` | Fields not visible in snippets |
+| `createOutlineTransport` | Factory that creates a transport for outline-related AI requests | Inputs and outputs not detailed in snippets |
+| `useComposeAgent` | React hook that connects UI to `createChatTransport` and `generate` | Input: agent options (not visible); Output: API for calling `generate` (inferred from usage) |
+| `useOutlineAgent` | React hook that connects UI to `createOutlineTransport` and `generate` | Input/Output shapes not fully visible |
+| `generate` | Core function that triggers AI generation via the underlying transport | Input: message objects including `MessageWithTextPart` and `MessageMetadata`; Output: generation result (details not shown) |
+| `ComposeAgentContext` | Interface describing context for compose agents | Fields not visible in snippets |
+| `MessageWithTextPart` | DTO representing messages that carry text parts | Fields not visible in snippets; referenced in chat and inline flows |
+| `MessageMetadata` | DTO for message metadata such as IDs or timestamps | Fields not visible in snippets |
+
+## Sidebar Chat Surface: UI & Interaction Model
+
+The sidebar chat UI resides in:
+
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/file-mention-input.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/conversation-rename-input.tsx`
+- `apps/pixel/src/components/organs/editor/sidebars/views/chat/use-bookmarked-files.ts`
+
+Key UI components and types:
+
+- `ChatView` (function)
+- `ChatViewContent` (function)
+- `ChatContextProvider` (function)
+- `ChatContextData` (interface)
+- `ChatContextValue` (interface)
+- `ChatContextProviderProps` (interface)
+- `useChatContext` (function)
+- `setNewConversationHandler` (function)
+- `triggerNewConversation` (function)
+- `clearContext` (function)
+- `BaseMeta`, `ExistingMeta`, `NewMeta` (functions)
+- `MessageContent`, `MessagePart`, `MyMessage`, `MarkdownMessage` (functions)
+- `MessageMetadata` (interface)
+- `MessageWithTextPart` (interface)
+- `extractText` (function)
+- `FileMentionInput`, `FilePill`, `FileMentionInputProps` (function/interface)
+- `useBookmarkedFiles` (function)
+- `ConversationRenameInput`, `ConversationRenameInputProps` (function/interface)
+- `ConversationDeleteDialog`, `ConversationDeleteDialogProps` (function/interface)
+- `ContextAwareInput`, `ContextAwareInputProps` (function/interface)
+
+### Chat submission and streaming sequence
+
+The chat view uses agents and transports from `ai-api.ts` and `outline-api.ts`. The detailed control flow is not fully visible in the snippets, but the main interactions between components and hooks are clear.
+
+```mermaid
+sequenceDiagram
+  participant ChatContent as ChatViewContent
+  participant ChatViewComp as ChatView
+  participant ChatCtx as ChatContextProvider / useChatContext
+  participant OutlineAgent as useOutlineAgent
+  participant ComposeAgent as useComposeAgent
+  participant OutlineTransport as createOutlineTransport
+  participant ChatTransport as createChatTransport
+  participant Gen as generate
+  participant Msg as MessageWithTextPart
+  participant Meta as MessageMetadata
+
+  ChatViewComp->>ChatCtx: render with context
+  ChatCtx->>ChatContent: provide ChatContextValue
+  ChatContent->>ComposeAgent: prepare compose-type request
+  ChatContent->>OutlineAgent: prepare outline-type request
+  ComposeAgent->>ChatTransport: create chat transport
+  OutlineAgent->>OutlineTransport: create outline transport
+  ChatContent->>Gen: call generate with MessageWithTextPart + MessageMetadata
+  Gen-->>ChatContent: stream or return updated MessageWithTextPart
+```
+
+### File mention flow
+
+`file-mention-input.tsx` and `use-bookmarked-files.ts` wire bookmarked files into the chat input.
+
+```mermaid
+flowchart LR
+  hook[useBookmarkedFiles]
+  input[FileMentionInput]
+  pill[FilePill]
+  props[FileMentionInputProps]
+
+  hook --> input
+  input --> pill
+  input --> props
+```
+
+### Chat view components and responsibilities
+
+| Component | Role | Notes |
+| --- | --- | --- |
+| `ChatView` | Top-level chat sidebar component that hosts `ChatViewContent` | `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx` |
+| `ChatViewContent` | Main content component that renders messages and input | Uses `useChatContext`, `useComposeAgent`, `useOutlineAgent`, `generate` |
+| `ChatContextProvider` | React provider that exposes chat context to descendants | `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` |
+| `ChatContextData` | Interface for context data stored in chat context | Fields not visible in snippets |
+| `ChatContextValue` | Interface for context value returned by `useChatContext` | Fields not visible in snippets |
+| `ChatContextProviderProps` | Props interface for `ChatContextProvider` | Fields not visible in snippets |
+| `useChatContext` | Hook that returns `ChatContextValue` for chat components | `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` |
+| `setNewConversationHandler` | Registers a handler for starting a new conversation | `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` |
+| `triggerNewConversation` | Triggers the registered new-conversation handler | `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` |
+| `clearContext` | Clears chat context state | `apps/pixel/src/components/organs/editor/sidebars/views/chat/chat-context.tsx` |
+| `BaseMeta`, `ExistingMeta`, `NewMeta` | Render metadata around messages | Implemented in `index.tsx`; detailed structure not shown |
+| `MessageContent` | Renders the main message body | Uses `MessagePart`, `MarkdownMessage`, `extractText` |
+| `MessagePart` | Renders individual parts of a message | `index.tsx` |
+| `MyMessage` | Renders messages authored by the current user | `index.tsx` |
+| `MarkdownMessage` | Renders message content as markdown | `index.tsx` |
+| `MessageMetadata` | Interface describing message metadata | Declared in `index.tsx` |
+| `MessageWithTextPart` | Interface for messages that include text parts | Declared in `index.tsx` |
+| `extractText` | Function that extracts text from `MessageWithTextPart` or related structures | `index.tsx` |
+| `FileMentionInput` | Chat input that supports file mentions | `file-mention-input.tsx` |
+| `FilePill` | Component that renders a selected file as a pill in the input | `file-mention-input.tsx` |
+| `FileMentionInputProps` | Props for `FileMentionInput` | `file-mention-input.tsx` |
+| `useBookmarkedFiles` | Hook that returns bookmarked files for mention | `use-bookmarked-files.ts` |
+| `ContextAwareInput` | Input that adapts to conversation context | `index.tsx` |
+| `ContextAwareInputProps` | Props for `ContextAwareInput` | `index.tsx` |
+| `ConversationRenameInput` | Component for renaming a conversation | `conversation-rename-input.tsx` |
+| `ConversationRenameInputProps` | Props for `ConversationRenameInput` | `conversation-rename-input.tsx` |
+| `ConversationDeleteDialog` | Dialog for deleting a conversation | `index.tsx` or related chat files (exact file path partially implied) |
+| `ConversationDeleteDialogProps` | Props for `ConversationDeleteDialog` | Same as above |
+
+### Message DTOs used by transports
+
+| DTO | Purpose | Key fields |
+| --- | --- | --- |
+| `MessageMetadata` | Describes metadata for chat messages | Fields not visible in snippets |
+| `MessageWithTextPart` | Wraps a message with associated `TextPart` entries for AI operations | Fields not visible in snippets |
+| `TextPart` | Describes a text segment that participates in AI generation and rendering | Definition not shown in snippets |
+| `extractText` | Utility that turns message structures into plain text | Operates on `MessageWithTextPart` and related data |
+
+## Storage and Persistence Patterns
+
+AI-related storage spans global, editor, and extension scopes.
+
+Entities:
+
+- `AIStorage` (variable)
+- `AIEditorStorage` (variable)
+- `AIExtensionStorage` (variable)
+- `AIInlineNodeOptions` (interface)
+
+### Storage relationships
+
+```mermaid
+classDiagram
+  class AIStorage
+  class AIEditorStorage
+  class AIExtensionStorage
+  class AIInlineNodeOptions
+
+  AIStorage <|-- AIExtensionStorage
+  AIExtensionStorage <|-- AIEditorStorage
+  AIInlineNodeOptions <.. AIExtensionStorage
+```
+
+### Storage facades and responsibilities
+
+| Storage | Scope | Primary responsibilities |
+| --- | --- | --- |
+| `AIStorage` | Shared AI storage across editor features | Implementation details not visible in snippets |
+| `AIEditorStorage` | Editor-level AI storage tied to a specific editor instance | Coordinates inline AI state with commands and NodeViews |
+| `AIExtensionStorage` | TipTap extension storage for AI-related configuration and state | Connects `AIInlineNodeOptions` and `AIStorage` to the extension |
+
+## Commands, Transaction Coordination & Cleanup
+
+Commands and cleanup mechanisms coordinate AI inline node lifecycle. Relevant entities:
+
+- `Commands` (interface)
+- `insertAIInline` (function)
+- `openAIInline` (function)
+- `AIInline` (function)
+- `handleReplace / insert-below-original logic` (function)
+- `Escape key handler` (function)
+- `AIEditorStorage` (variable)
+
+Context for full transaction logic is not present, but relationships between commands, NodeViews, and storage are evident.
+
+```mermaid
+sequenceDiagram
+  participant Cmds as Commands
+  participant Insert as insertAIInline
+  participant Open as openAIInline
+  participant Inline as AIInline
+  participant Replace as handleReplace / insert-below-original logic
+  participant Esc as Escape key handler
+  participant Store as AIEditorStorage
+
+  Cmds->>Insert: caller invokes insert command
+  Insert->>Store: update editor state with AI node
+  Insert->>Inline: mount NodeView
+  Cmds->>Open: caller invokes open command
+  Open->>Inline: focus existing AI node
+  Inline->>Replace: apply AI-generated content
+  Inline->>Esc: register Escape key behavior
+  Esc->>Store: update state on cancel/close
+```
+
+## Utilities, Inputs & Small UI Primitives
+
+Several helpers and small components support both chat and inline AI surfaces.
+
+Known entities and locations:
+
+- Text helpers: `stripSpansKeepText`, `extractText`, `renderText`
+- File mention UI: `FileMentionInput`, `FilePill`, `FileMentionInputProps`
+- Context-aware input: `ContextAwareInput`, `ContextAwareInputProps`
+- Conversation controls: `ConversationRenameInput`, `ConversationRenameInputProps`, `ConversationDeleteDialog`, `ConversationDeleteDialogProps`
+- Handlers: `handleKeyDown`, `handleBlur`, `handleSave`, `handleConfirm`
+
+| Name | Role | Related props/types |
+| --- | --- | --- |
+| `stripSpansKeepText` | Normalizes content by removing span wrappers while preserving text | Used by `AIInline` and generation flows |
+| `extractText` | Converts structured message content into plain text | Works with `MessageWithTextPart`, `TextPart` |
+| `renderText` | Renders text from AI inline nodes or message content | Connects to `AINodeAttrs`, `TextPart` |
+| `FileMentionInput` | Input for chat that supports selecting and mentioning files | `FileMentionInputProps`, `FilePill`, `useBookmarkedFiles` |
+| `FilePill` | Small UI primitive that displays selected files | `FileMentionInputProps` |
+| `FileMentionInputProps` | Props for configuring `FileMentionInput` behavior | `file-mention-input.tsx` |
+| `ContextAwareInput` | Input control that reacts to conversation context | `ContextAwareInputProps`, `ChatContextValue` |
+| `ContextAwareInputProps` | Props for `ContextAwareInput` | Declared in `index.tsx` |
+| `ConversationRenameInput` | Input control for renaming conversations | `ConversationRenameInputProps` |
+| `ConversationRenameInputProps` | Props for `ConversationRenameInput` | `conversation-rename-input.tsx` |
+| `ConversationDeleteDialog` | Dialog to confirm conversation deletion | `ConversationDeleteDialogProps`, `handleConfirm` |
+| `ConversationDeleteDialogProps` | Props for `ConversationDeleteDialog` | Declared in chat files |
+| `handleKeyDown` | Keyboard event handler used with inputs | `conversation-rename-input.tsx` or related files |
+| `handleBlur` | Blur event handler used with rename inputs | Same as above |
+| `handleSave` | Saves rename changes | Same as above |
+| `handleConfirm` | Confirms destructive actions such as delete | Used by `ConversationDeleteDialog` |
+
+## Optimistic Update, Streaming & Regeneration Patterns
+
+The exact implementation of optimistic updates and regeneration is not fully visible, but participating entities are clear:
+
+- `ChatViewContent` (function)
+- `useComposeAgent` (function)
+- `useOutlineAgent` (function)
+- `generate` (function)
+- `MessageWithTextPart` (interface)
+- `MessageMetadata` (interface)
+
+The flowchart summarizes their collaboration without assuming internal logic.
+
+```mermaid
+flowchart TD
+  chatContent[ChatViewContent]
+  compose[useComposeAgent]
+  outline[useOutlineAgent]
+  gen[generate]
+  msg[MessageWithTextPart]
+  meta[MessageMetadata]
+
+  chatContent --> compose
+  chatContent --> outline
+  chatContent --> gen
+  gen --> msg
+  gen --> meta
+  msg --> chatContent
+  meta --> chatContent
+```
+
+## Examples, Recipes & Debugging Hints
+
+The plan requests concrete recipes and debugging hints, but the provided snippets do not expose enough behavior to describe steps or symptoms accurately. This section therefore focuses on file and export pointers only.
+
+### Key components to inspect
+
+| Symptom | Likely component to inspect | Files / exports to open |
+| --- | --- | --- |
+| Inline AI node does not appear or does not respond to commands | `AIInline`, `insertAIInline`, `openAIInline` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx`, `apps/pixel/src/components/organs/editor/extensions/ai/ai-extension.ts` |
+| Inline AI generation runs but content does not replace or insert correctly | `handleReplace / insert-below-original logic`, `generate/submit handler` | `apps/pixel/src/components/organs/editor/extensions/ai/ai-inline.tsx` |
+| Chat messages do not show AI responses or streaming content | `ChatViewContent`, `useComposeAgent`, `createChatTransport` | `apps/pixel/src/components/organs/editor/sidebars/views/chat/index.tsx`, `apps/pixel/src/components/organs/editor/extensions/ai/ai-api.ts` |
+
+## Repository Gaps / Missing Files
+
+The manifest lists repository-level documentation files that are not present in the provided file list.
+
+| Filename | Status | Notes |
+| --- | --- | --- |
+| `CONTRIBUTING.md` | Context missing for this section | Manifest indicates the file name, but contents are not available |
+| `README.md` | Context missing for this section | Manifest indicates the file name, but contents are not available |
+| `LICENSE` | Context missing for this section | Manifest indicates the file name, but contents are not available |

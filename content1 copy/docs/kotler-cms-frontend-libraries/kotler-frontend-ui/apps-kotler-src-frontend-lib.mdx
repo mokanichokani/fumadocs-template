@@ -1,0 +1,314 @@
+---
+title: "Frontend Utility Library"
+description: "Catalog of small, focused frontend helpers for className composition, image URL generation, text utilities, a submit-email API wrapper, and metadata/JSON-LD builders used across the Kotler frontend."
+---
+
+## Purpose & Scope
+
+This directory provides small, focused frontend helpers for the Kotler application. It centralizes utilities for styling, asset and metadata handling, text processing, and a thin HTTP adapter.
+
+The library covers Tailwind-aware className composition, CDN image URL generation, text helpers, a submit-email API wrapper, and metadata/JSON-LD builders. UI components, React hooks, providers, and backend logic stay outside this directory.
+
+Most modules expose pure functions or small DTOs. They normalize inputs and produce deterministic outputs for higher-level UI, metadata, and API orchestration code.
+
+## Quick Facts
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Directory role | Shared frontend utilities / service layer | unnamed (Directory) |
+| Dominant domains | Styling, asset/metadata handling, text processing, thin HTTP adapter | unnamed (Directory) |
+| Styling helper | `cn` facade over `clsx` and `tailwind-merge` | `apps/kotler/src/frontend/lib/utils.ts` |
+| Image helper | `generateImageUrl` for CDN/proxy URL composition | `apps/kotler/src/frontend/lib/generate-image-url.ts` |
+| Text helpers | Word count and `slugify` pure functions | `apps/kotler/src/frontend/lib/word-count.ts`, `apps/kotler/src/frontend/lib/slugify.ts` |
+| API helper | `submitEmail` adapter over `fetch` with `SubmitEmailResponse` DTO | `apps/kotler/src/frontend/lib/api.ts` |
+| Metadata/SEO utilities | Async metadata and JSON-LD builders (e.g., `generatePostMetadata`, `generatePageMetadata`) | `apps/kotler/src/frontend/lib/generate-metadata.ts` |
+| Architectural layer | Bridge between presentation components and content/data services | unnamed (Directory) |
+| Design patterns | Simple adapters/facades, DTO/value objects, factory/builder-style functions | unnamed (Directory), `apps/kotler/src/frontend/lib/generate-metadata.ts`, `apps/kotler/src/frontend/lib/generate-image-url.ts`, `apps/kotler/src/frontend/lib/api.ts` |
+
+## Styling utilities (cn)
+
+File: `apps/kotler/src/frontend/lib/utils.ts`
+
+### Overview
+
+- Exports a single helper: `cn`.
+- `cn` composes `clsx` and `tailwind-merge`.
+- The function belongs to the frontend utility layer.
+
+### Behavior
+
+- `cn` accepts class-like inputs compatible with `clsx`.
+- It stringifies and normalizes conditional classes via `clsx`.
+- It merges and resolves Tailwind CSS conflicts via `tailwind-merge`.
+- It returns a final Tailwind-aware `className` string.
+
+### Typical usage
+
+- Compose dynamic `className` props in UI components.
+- Centralize Tailwind conflict resolution logic.
+
+```mermaid
+flowchart LR
+  inputClasses["Input class values\n(strings, arrays, objects)"] --> cnFunc["cn()\n(utils.ts)"]
+  cnFunc --> clsxStep["clsx normalization"]
+  clsxStep --> twMergeStep["tailwind-merge conflict resolution"]
+  twMergeStep --> outputClassName["Final className string"]
+```
+
+## Image URL generation
+
+File: `apps/kotler/src/frontend/lib/generate-image-url.ts`
+
+### Overview
+
+- Centralizes frontend image URL generation.
+- Models image metadata and supported sizes.
+- Constructs CDN/proxy URLs for requested image sizes.
+
+### Types and structures
+
+- `Image`: value/DTO type that represents image source and transform options.
+- `ImageSizes`: value object for canonical size definitions and helpers.
+- Both types normalize inputs before URL generation.
+
+### `generateImageUrl`
+
+- Signature: `generateImageUrl(image, sizeName): string`.
+- Reads `process.env.CDN_URL` as a CDN base URL.
+- Validates the image filename.
+- Concatenates the CDN base, size-related prefix, and filename.
+- Returns a full URL string.
+- Returns an empty string on error.
+- Logs failures with `console.error`.
+
+### Usage domains
+
+- Metadata/JSON-LD generation code uses `generateImageUrl` for image URLs.
+- Responsive `<img>` and `srcset` logic use generated URLs.
+
+```mermaid
+classDiagram
+  class Image {
+    <<value object>>
+    +source
+    +transformOptions
+  }
+
+  class ImageSizes {
+    <<value object>>
+    +sizeName
+    +width
+    +helpers
+  }
+
+  class GenerateImageUrl {
+    +generateImageUrl(image, sizeName) string
+  }
+
+  Image --> GenerateImageUrl
+  ImageSizes --> GenerateImageUrl
+```
+
+```mermaid
+flowchart TD
+  metaInput["Image metadata\n(Image)"] --> chooseSize["Select sizeName\n(ImageSizes)"]
+  chooseSize --> urlBuilder["generateImageUrl(image, sizeName)"]
+  envCdn["process.env.CDN_URL"] --> urlBuilder
+  urlBuilder --> successUrl["CDN URL string"]
+  urlBuilder --> emptyUrl["Empty string on error"]
+```
+
+## Metadata & JSON-LD builders
+
+File: `apps/kotler/src/frontend/lib/generate-metadata.ts`
+
+### Overview
+
+- Implements metadata/SEO utilities for the frontend.
+- Assembles page- and post-level `Metadata` and JSON-LD payloads.
+- Adapts repository data into framework metadata structures.
+
+### Main exported functions
+
+- `generatePostMetadata`
+- `generatePageMetadata`
+- `generatePostJsonLd`
+- `generateWebsiteJsonLd`
+- `getOrgJsonLd`
+
+All exports are async factory-style functions.
+
+### Responsibilities
+
+- Fetch content and site settings from internal content services:
+  - `getPostBySlug`
+  - `findPageBySlug`
+  - `getWebMeta`
+- Normalize metadata fields:
+  - Titles
+  - Descriptions
+  - Dates
+  - Authors
+  - Keywords
+- Generate image URLs via `generateImageUrl`.
+- Return structured `Metadata` objects and Schema.org JSON-LD objects.
+
+### Dependencies
+
+- Types from `schema-dts`.
+- Next.js `Metadata` type.
+- Constants:
+  - `BASE_URL`
+  - `metaRobot`
+- Global `URL` constructor.
+- Internal `generateImageUrl` helper from `apps/kotler/src/frontend/lib/generate-image-url.ts`.
+
+```mermaid
+flowchart TD
+  pageProps["Content identifiers\n(slug, type, settings)"] --> metaBuilder["generatePostMetadata / generatePageMetadata"]
+  pageProps --> jsonLdBuilder["generatePostJsonLd / generateWebsiteJsonLd / getOrgJsonLd"]
+
+  contentServices["getPostBySlug / findPageBySlug / getWebMeta"] --> metaBuilder
+  contentServices --> jsonLdBuilder
+
+  imageHelper["generateImageUrl"] --> metaBuilder
+  imageHelper --> jsonLdBuilder
+
+  constants["BASE_URL, metaRobot"] --> metaBuilder
+  constants --> jsonLdBuilder
+
+  metaBuilder --> metadataOut["Next Metadata"]
+  jsonLdBuilder --> jsonLdOut["Schema.org JSON-LD"]
+```
+
+## Text utilities (word count, slugify)
+
+Files:
+- `apps/kotler/src/frontend/lib/word-count.ts`
+- `apps/kotler/src/frontend/lib/slugify.ts`
+
+### `word-count.ts`
+
+- Exports a single pure function.
+- Trims surrounding whitespace from an input string.
+- Splits the string on runs of whitespace using `/\s+/`.
+- Filters out empty tokens.
+- Returns the number of remaining tokens as the word count.
+- Uses only built-in `String` and `Array` operations.
+
+### `slugify.ts`
+
+- Exports one pure function: `slugify`.
+- Replaces spaces with hyphens.
+- Strips non-word and non-hyphen characters using a regular expression.
+- Lowercases the result.
+- Uses only built-in `String` methods and `RegExp`.
+
+### Reference table
+
+| Function | Purpose | Inputs | Output |
+| --- | --- | --- | --- |
+| `wordCount` (name inferred from file; signature not explicitly given) | Count words in a string by splitting on whitespace and filtering empty tokens | Single `string` input | `number` representing word count |
+| `slugify` | Convert a string to a URL- and filename-safe slug | Single `string` input | `string` slug with hyphens, stripped special characters, and lowercase |
+
+## Submit-email API helper
+
+File: `apps/kotler/src/frontend/lib/api.ts`
+
+### Overview
+
+- Implements a small frontend API helper for submitting an email address.
+- Defines a typed shape for the server response.
+- Acts as a thin HTTP adapter between UI and backend.
+
+### Types and functions
+
+- `SubmitEmailResponse`:
+  - DTO that models the parsed JSON from the submit-email endpoint.
+- `submitEmail(email: string, endpoint: string)`:
+  - Async HTTP helper.
+  - JSON-encodes the request body.
+  - Calls `fetch(BACKEND_URL + endpoint)`.
+  - Parses `response.json()`.
+  - Detects and normalizes errors.
+  - Logs failures with `console.error`.
+  - Returns a normalized object with `success` and optional `error`.
+
+### Dependencies
+
+- Global `fetch` API.
+- `JSON.stringify` and `response.json`.
+- `Array.isArray`.
+- Internal `BACKEND_URL` constant.
+
+```mermaid
+sequenceDiagram
+  participant UI as UI component
+  participant Helper as submitEmail()
+  participant Network as fetch / HTTP
+  participant Backend as submit-email endpoint
+
+  UI->>Helper: call submitEmail(email, endpoint)
+  Helper->>Network: fetch(BACKEND_URL + endpoint, body: JSON)
+  Network->>Backend: HTTP POST email JSON
+  Backend-->>Network: HTTP response (JSON)
+  Network-->>Helper: response
+  Helper->>Helper: response.json(), normalize errors
+  Helper-->>UI: { success, error? }
+```
+
+## Integration points: UI, hooks, provider, constants
+
+Directories:
+- UI components: unnamed (Directory)
+- Hooks: unnamed (Directory)
+- Provider: unnamed (Directory)
+- Constants: unnamed (Directory)
+
+### Relationships
+
+- UI components in the client-side directory use:
+  - `cn` for styling helpers.
+  - `submitEmail` for backend interaction.
+  - Metadata/JSON-LD builders indirectly through page-level logic.
+- React hooks directory provides responsive utilities that run in UI components and may depend on constants.
+- Provider directory wraps the app with cross-cutting concerns (NuqsAdapter, Google Tag Manager) and sits near UI.
+- Constants directory exposes shared values and simple types that utilities and UI consume.
+
+```mermaid
+flowchart LR
+  uiDir["UI components\n(client-side directory)"] --> utilsLib["Frontend lib\n(cn, generateImageUrl, metadata, text, api)"]
+  hooksDir["Hooks directory\n(responsive hooks)"] --> uiDir
+  providerDir["Provider directory\n(app wrapper)"] --> uiDir
+  constantsDir["Constants directory\n(constants, enums, types)"] --> utilsLib
+  constantsDir --> hooksDir
+  constantsDir --> uiDir
+```
+
+## Testing, limitations, and brief notes
+
+Directory: unnamed (Directory)
+
+### Testing considerations
+
+- Most utilities expose pure functions with deterministic outputs:
+  - `cn` behaves deterministically given inputs and its dependencies.
+  - `generateImageUrl` deterministically maps image metadata and `sizeName` to URLs when `process.env.CDN_URL` stays stable.
+  - Text utilities (`word-count`, `slugify`) are pure and deterministic.
+  - Metadata/JSON-LD builders behave deterministically relative to content services and configuration.
+  - `submitEmail` behavior depends on HTTP responses but normalizes outputs.
+
+### Scope limitations
+
+- Library focuses on:
+  - Styling composition.
+  - Asset/metadata URL mapping.
+  - Text processing helpers.
+  - A single submit-email HTTP operation.
+- It does not handle complex business logic or generalized API clients.
+- It does not implement heavy patterns like Repository or Singleton.
+
+### Notes and gaps
+
+- Some context references for detailed types and implementations are summarized only in descriptions.
+- Tests should verify normalization behavior, error paths, and URL construction according to documented responsibilities, using the actual code as the primary source where this summary is brief.

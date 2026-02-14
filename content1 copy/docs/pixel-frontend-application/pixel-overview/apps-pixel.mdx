@@ -1,0 +1,317 @@
+---
+title: "Pixel Application EntryPoint"
+description: "Overview of the apps/pixel entry points, configuration, and high-level UI structure for the Pixel Next.js application, based strictly on the repository manifest."
+---
+
+## Purpose & Scope
+
+The `apps` directory contains application-level modules and entry points that wire together domain logic, infrastructure, and external interfaces. The `apps/pixel` application entrypoint belongs to this layer and focuses on orchestration and presentation of capabilities for the Pixel UI.
+
+This page covers repository-level structure for the Pixel Next.js app: where `apps/pixel` lives in the repo, where project-level configuration and build tooling sit, and how `apps/pixel/src` hosts the frontend implementation, routes, layouts, and UI components.
+
+The page does not describe internal function or component implementations. It stays within directory- and file-level responsibilities from the manifest and the available `next.config.ts` summary.
+
+## Quick Facts
+
+| Item | Location / Identifier | Role |
+| --- | --- | --- |
+| Pixel application root | `apps/pixel` (under `apps`) | Application-level entrypoint in the presentation layer wiring UI, routing, and external interfaces |
+| Applications container | `apps` | Hosts application modules and entrypoints for multiple products; composes domain, infrastructure, and external interfaces |
+| Frontend implementation | `apps/pixel/src` | Presentation layer for Pixel: UI components, routes/pages, styles, and client-side wiring for user interaction |
+| Project config & tooling | Pixel project-level config directory (manifest: "This directory centralizes project-level configuration and build tooling for the Pixel Next.js app") | Centralizes TypeScript ambient types, Next.js configuration sourced from `@vyaasa/env-config`, and GraphQL Code Generator utility |
+| Next.js config file | `apps/pixel/next.config.ts` | Defines and exports the Next.js application configuration for Pixel using runtime env from `@vyaasa/env-config` |
+| GraphQL codegen utility | Pixel GraphQL Code Generator TypeScript module (manifest: "This TypeScript module provides a small utility to run GraphQL Code Generator for the Pixel app") | Orchestrates GraphQL schema/documents code generation via `@graphql-codegen/cli` |
+| Ambient Next.js types | Auto-generated TypeScript ambient declaration file for Next.js (Pixel project) | Provides global Next.js type definitions at build time, with triple-slash references only |
+| Shared/common utilities | `apps/pixel/src/common` | Cross-cutting utilities, hooks, UI primitives, types, constants, and lightweight infrastructure such as API clients and logging |
+
+## Configuration & Build-time Tooling
+
+### Overview
+
+The Pixel Next.js app uses a dedicated project-level configuration directory and a `next.config.ts` file to define build-time behavior. It also provides a GraphQL Code Generator utility and TypeScript ambient declarations.
+
+Key artifacts:
+
+- Project-level configuration directory for Pixel
+- `apps/pixel/next.config.ts`
+- GraphQL Code Generator utility module
+- Auto-generated TypeScript ambient declaration file for Next.js types
+
+### Responsibilities
+
+Project-level configuration directory (Pixel):
+
+- Centralizes build tooling for the Pixel Next.js app
+- Provides TypeScript ambient type declarations
+- Hosts Next.js configuration sourced from `@vyaasa/env-config`
+- Exposes a GraphQL Code Generator utility
+- Focuses on build-time/type definitions and application configuration
+- Uses:
+  - Module pattern for exported constants and functions
+  - Simple factory-like or conditional initialization to build Next config
+  - Command/utility-function pattern for GraphQL codegen
+
+`apps/pixel/next.config.ts`:
+
+- Defines and exports the Next.js application configuration for the `apps/pixel` project
+- Uses runtime environment values from `@vyaasa/env-config`
+- Provides a module-level configuration object typed with `NextConfig`
+- May construct configuration conditionally from environment variables (per manifest)
+- Exports a default configuration object for Next.js
+
+GraphQL Code Generator utility module (Pixel):
+
+- Composes and invokes GraphQL Code Generator via `@graphql-codegen/cli`
+- Exports a code generation entrypoint and configuration components (paths/options constants and an async function that calls the CLI)
+- Orchestrates code generation tasks for schema and documents
+- Acts as build/tooling utility, not runtime logic
+
+Auto-generated TypeScript ambient declaration file:
+
+- Pulls in Next.js-specific type definitions for the Pixel project
+- Contains only triple-slash reference directives and a warning comment
+- Exposes no functions, classes, or interfaces
+- Supports type checking and compilation by providing global Next.js types
+
+### Build-time Flow (Mermaid)
+
+```mermaid
+flowchart TD
+  projectConfigDir["Pixel project config directory\n(centralizes config & tooling)"]
+  nextConfigFile["apps/pixel/next.config.ts\n(Next.js configuration using @vyaasa/env-config)"]
+  graphqlCodegen["GraphQL codegen utility\n(@graphql-codegen/cli entrypoint)"]
+  ambientTypes["Auto-generated Next.js ambient types\n(TypeScript declarations)"]
+  nextBuild["Next.js build/runtime setup"]
+
+  projectConfigDir --> nextConfigFile
+  projectConfigDir --> graphqlCodegen
+  projectConfigDir --> ambientTypes
+
+  nextConfigFile --> nextBuild
+  ambientTypes --> nextBuild
+  graphqlCodegen --> nextBuild
+```
+
+### Configuration Artifacts Table
+
+| Artifact | What to inspect | Manifest hint |
+| --- | --- | --- |
+| Pixel project configuration directory | Structure of TypeScript ambient type declarations, Next.js config sourcing from `@vyaasa/env-config`, GraphQL codegen scripts | "This directory centralizes project-level configuration and build tooling for the Pixel Next.js app, containing TypeScript ambient type declarations, the Next.js configuration (sourced from @vyaasa/env-config), and a GraphQL Code Generator utility." |
+| `apps/pixel/next.config.ts` | Exported `NextConfig`-typed configuration object and any conditional env-driven logic | "This TypeScript file defines and exports the Next.js application configuration for the apps/pixel project, using runtime environment values provided by @vyaasa/env-config." |
+| GraphQL Code Generator utility module | Codegen configuration constants, async function that calls `@graphql-codegen/cli`, and orchestration of schema/document generation | "This TypeScript module provides a small utility to run GraphQL Code Generator for the Pixel app by composing and invoking a codegen configuration via @graphql-codegen/cli." |
+| Auto-generated ambient declaration file | Triple-slash reference directives that pull in Next.js types, and the warning comment noting generated nature | "This file is an auto-generated TypeScript ambient declaration file for a Next.js application that pulls in Next.js-specific type definitions for the project." |
+
+## App Entrypoints, Routes and Layouts
+
+### apps/pixel/src as UI Entrypoint
+
+`apps/pixel/src`:
+
+- Contains the frontend implementation for the Pixel application
+- Houses:
+  - UI components
+  - Pages/routes
+  - Styles
+  - Client-side wiring for rendering and user interaction
+- Dominant domains:
+  - Presentation
+  - Client orchestration
+  - View composition
+  - Local state handling
+  - Routing
+  - Integration points for backend APIs or shared libraries
+- Architectural role: presentation layer and UI boundary that composes domain or service functionality into screens
+
+### Route and Layout Code
+
+Dedicated route/layout directory (Pixel):
+
+- Houses:
+  - Static `robots` metadata provider
+  - Minimal route loading component
+  - Home page that redirects to `/join`
+  - `RootLayout` that applies global fonts/styles, providers, and a small `markdown-it` monkey-patch
+- Focuses on framework integration and UI scaffolding rather than domain logic
+- Provides:
+  - App-router hooks
+  - Global layout composition
+  - Static metadata artifact
+- Architectural role: presentation/layout and framework integration (routing/controller layer, global layout/providers, metadata utility)
+- Design patterns:
+  - Composition/provider pattern for global context in `RootLayout`
+  - Simple factory/provider pattern for static `robots` configuration
+  - Wrapper/facade pattern for the loading component
+  - Imperative redirect and small global mutation (monkey-patch)
+
+### Request-to-Render Sequence (Conceptual)
+
+```mermaid
+sequenceDiagram
+  participant Browser
+  participant NextRouter as Next.js router
+  participant PixelRoutes as Pixel route/layout directory
+  participant RootLayout as RootLayout
+  participant UIComponents as UI components in apps/pixel/src
+
+  Browser->>NextRouter: Request Pixel route
+  NextRouter->>PixelRoutes: Resolve page, robots, loading
+  PixelRoutes->>RootLayout: Wrap page in global layout/providers
+  RootLayout->>UIComponents: Render composed UI components
+  UIComponents-->>Browser: Send rendered UI to user
+```
+
+## UI Components and Hooks
+
+### Components Directory
+
+React UI components directory (Pixel):
+
+- Contains React UI components for the Pixel app
+- Renders the visual interface
+- Encapsulates interactive building blocks:
+  - Controls
+  - Layout elements
+  - Feature-specific widgets
+- Dominant domains:
+  - Presentation
+  - User interaction for pixel editing/visualization features
+- Architectural role: presentation/view layer
+- Design approaches:
+  - Presentational vs. container (smart/dumb) separation
+  - Component composition (compound/child patterns)
+  - Reuse-oriented atomic/feature component structuring
+
+### Hooks and Client Utilities Directory
+
+React hooks and UI utilities directory (Pixel):
+
+- Contains React hooks and small client-side utilities for the Pixel UI
+- Responsibilities:
+  - Convert and group conversation records for display
+  - Provide debounce and intersection observers
+  - Report mobile viewport status
+  - Orchestrate a PDF export flow via a Web Worker
+- Focuses on presentation-ready data transformations and UI behavior primitives
+- Includes a client-side export service that bridges the editor to browser/worker APIs
+- Architectural role:
+  - Presentation / UI utilities
+  - One application/service component for PDF exporting
+- Design patterns:
+  - React custom Hook pattern
+  - DTO-like aggregation types
+  - Memoization via `useMemo` and `useCallback`
+  - Debounce for rate limiting
+  - Singleton worker initialization for PDF export
+  - Observer patterns with `IntersectionObserver` and media-query/resize listeners
+  - Functional data transformations via `map`/`reduce`
+
+### Shared Common Layer
+
+`apps/pixel/src/common`:
+
+- Hosts cross-cutting, reusable code shared across the Pixel app
+- Typical contents:
+  - UI primitives
+  - React hooks
+  - Shared types and constants
+  - Styling tokens
+  - Lightweight infrastructure such as API clients and error/logging helpers
+- Architectural role: shared utilities/infrastructure layer between presentation and domain code
+- Patterns:
+  - Hook/Provider abstractions for state and context
+  - Service/facade-style API clients for external/data access
+  - Utility modules with clear separation of concerns
+
+### UI Artifacts Diagram
+
+```mermaid
+classDiagram
+  class ComponentsDir {
+    React UI components
+    Presentation & interaction
+    Atomic/feature structuring
+  }
+
+  class HooksDir {
+    React hooks & utilities
+    Data transformation
+    UI behavior primitives
+    PDF export via Worker
+  }
+
+  class CommonDir {
+    Shared UI primitives
+    Hooks & types
+    API clients & logging
+  }
+
+  ComponentsDir --> HooksDir : consume hooks
+  ComponentsDir --> CommonDir : use shared primitives
+  HooksDir --> CommonDir : reuse shared utilities
+```
+
+### Where to Find UI Primitives and Hooks
+
+| Artifact type | Directory hint | What to look for |
+| --- | --- | --- |
+| React UI components | React components directory under `apps/pixel/src` (manifest: "This directory contains the React UI components for the Pixel app") | Visual interface elements, interactive controls, layout building blocks, feature widgets |
+| React hooks & UI utilities | Hooks/utilities directory for Pixel UI (manifest: "This directory contains React hooks and small client-side utilities used by the Pixel UI") | Hooks for conversation grouping, debounce helpers, intersection observers, mobile viewport reporting, PDF export orchestration |
+| Shared UI primitives and infrastructure | `apps/pixel/src/common` | Reusable primitives, shared hooks, types, constants, styling tokens, API clients, error/logging helpers |
+
+## Developer Tooling & HMR
+
+Context for HMR relates to a separate application (`gilfoyle`). The manifest does not describe HMR configuration inside `apps/pixel`.
+
+Context missing for this section.
+
+For reference only (kept factual):
+
+- The HMR directory in the manifest belongs to the `gilfoyle` application
+- That directory:
+  - Contains Webpack Hot Module Replacement configuration and utilities
+  - Composes HMR entries and middleware into a Webpack/Express setup
+  - Focuses on middleware integration and entrypoint wiring
+  - Uses module/factory and composition patterns
+
+Because the manifest does not state an equivalent directory under `apps/pixel`, no Pixel-specific HMR configuration details are documented here.
+
+```mermaid
+flowchart LR
+  gilfoyleHmrDir["Gilfoyle HMR directory\n(Webpack HMR config & utilities)"]
+  webpackConfig["Webpack configuration (gilfoyle)"]
+  hmrMiddleware["HMR middleware"]
+  gilfoyleApp["Gilfoyle app runtime"]
+
+  gilfoyleHmrDir --> webpackConfig
+  webpackConfig --> hmrMiddleware
+  hmrMiddleware --> gilfoyleApp
+```
+
+## Tracing Startup & Runtime Flow (brief)
+
+This section provides a checklist for tracing application startup using only manifest-backed files and directories.
+
+### Checklist
+
+- Open `apps/pixel/next.config.ts`:
+  - Inspect the exported `NextConfig` object
+  - Review how it uses `@vyaasa/env-config` runtime environment values
+  - Note any conditional configuration logic tied to environment variables
+- Inspect the Pixel project configuration directory:
+  - Locate TypeScript ambient type declarations for Next.js
+  - Locate the GraphQL Code Generator utility module
+- Navigate to `apps/pixel/src`:
+  - Identify entry-level route and layout directory that contains:
+    - Static `robots` metadata provider
+    - Route loading component
+    - Home page redirect to `/join`
+    - `RootLayout` with global fonts/styles, providers, and `markdown-it` monkey-patch
+  - Locate React UI components directory
+  - Locate hooks/utilities directory for presentation logic and PDF export flow
+  - Locate `apps/pixel/src/common` for shared primitives, hooks, and API clients
+
+From these locations, a developer can follow:
+
+- Build-time path: configuration directory → `apps/pixel/next.config.ts` → Next.js build
+- Type system path: ambient Next.js declarations → TypeScript compilation
+- Frontend path: `apps/pixel/src` entry routes/layouts → components and hooks directories.

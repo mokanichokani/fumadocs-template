@@ -1,0 +1,243 @@
+---
+title: "Waitlist Signup Page"
+description: "Page-level React component for the Pixel app waitlist, documenting UI composition, local state and validation, loading behavior, and submitEmail integration."
+---
+
+## Purpose & Scope
+
+This document describes the waitlist signup page implemented in `apps/pixel/src/app/waitlist/page.tsx`. The page renders a waitlist form, manages user interaction, and delegates network I/O to a service.
+
+The page handles a controlled email input, simple client-side validation, and a local loading flag during submission. It also triggers toast notifications for success and error outcomes.
+
+The backend logic and network implementation live outside this file. The document does not describe internal details of `submitEmail`, the backend endpoint, or global layout and routing beyond what the context states.
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| File path | `apps/pixel/src/app/waitlist/page.tsx` |
+| Default export | `JoinWaitlistPage` React functional component |
+| Architectural layer | Presentation / UI (page-level React view/controller) |
+| Primary domain | Waitlist signup and user onboarding |
+| Key responsibilities | Render waitlist UI, manage email and loading state, validate email, submit to backend, show toast feedback |
+| Input pattern | Controlled component pattern for email input |
+| Submit pattern | Asynchronous event-handler pattern for form submission |
+| Feedback mechanism | `toast` notifications from `sonner` |
+| Service dependency | `submitEmail` service targeting `"/waitlist/join"` |
+| UI primitives | `AnimatedIcons.logo`, `Input`, `Button` |
+| Local state | `email`, `setEmail`, `isLoading`, `setIsLoading`, input ref |
+| Related directory (layouts/routes) | `apps/pixel/src/app` (unnamed directory for route/layout code) |
+
+## Component Breakdown
+
+### Overview
+
+The page coordinates several UI primitives and local behavior:
+
+- Displays an animated logo.
+- Renders a controlled email input.
+- Renders a submit button.
+- Handles submission via `handleSubmit` and `submitEmail`.
+- Shows toast notifications for success and error.
+
+### UI primitives and roles
+
+| Component | Role on Page | Notes |
+| --- | --- | --- |
+| `JoinWaitlistPage` | Page-level React component that renders the waitlist signup UI and manages interaction | Default export from `apps/pixel/src/app/waitlist/page.tsx` |
+| `AnimatedIcons.logo` | Visual branding element at the top of the page | Context describes it as an animated logo primitive coordinated by the page |
+| `Input` | Controlled email input field | Bound to local `email` state; uses a ref for the input element |
+| `Button` | Submit control for the waitlist form | Triggers `handleSubmit` when the user submits the form; reflects loading state via `isLoading` (exact prop behavior not described) |
+| `toast` (from `sonner`) | Feedback surface for success and error notifications | `handleSubmit` calls `toast` to display success/error messages |
+| `submitEmail` | Service that sends the email to `"/waitlist/join"` | `handleSubmit` uses it for async submission to the backend endpoint |
+
+## State & Validation
+
+### Local state model
+
+The page defines and manages local state and refs:
+
+- `email`: string value for the controlled input.
+- `setEmail`: state updater for `email`.
+- `isLoading`: boolean flag indicating an in-flight submission.
+- `setIsLoading`: state updater for `isLoading`.
+- Input ref: ref pointing to the email `Input` element.
+
+`JoinWaitlistPage` treats the email field as a controlled input. User changes update `email` via `setEmail`, and the `Input` receives the current `email` value.
+
+### Validation behavior
+
+The page includes simple client-side validation in `handleSubmit`:
+
+- `handleSubmit` validates the email before calling `submitEmail`.
+- The context only states "simple validation" and does not describe exact rules or patterns.
+- If validation fails, `handleSubmit` does not proceed to submit and instead uses toast feedback.
+
+### Class diagram: local state and input
+
+```mermaid
+classDiagram
+    class JoinWaitlistPage {
+      +email: string
+      +isLoading: boolean
+      +handleSubmit(event)
+    }
+
+    class EmailInput {
+      +value: string
+      +ref
+    }
+
+    JoinWaitlistPage --> EmailInput : controls value and ref
+```
+
+### State transitions for submit lifecycle
+
+The submit lifecycle uses `isLoading` and validation around `handleSubmit` and `submitEmail`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+
+    idle --> validating: form submit
+    validating --> idle: validation failed
+    validating --> submitting: validation passed
+
+    submitting --> success: submitEmail resolved (success)
+    submitting --> error: submitEmail rejected or error
+
+    success --> idle: toast shown, loading cleared
+    error --> idle: toast shown, loading cleared
+```
+
+## Submission Flow
+
+### Narrative
+
+`JoinWaitlistPage` wires user input to an async submission pipeline:
+
+- The user enters an email in the controlled `Input`.
+- The user submits the form (for example by clicking `Button`).
+- `handleSubmit` runs, validates the email, and toggles `isLoading`.
+- `handleSubmit` calls `submitEmail` with the `"/waitlist/join"` endpoint and the email.
+- The backend responds through `submitEmail`.
+- `handleSubmit` shows a `toast` for success or error and clears `isLoading`.
+
+### Sequence diagram: end-to-end interaction
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant JoinWaitlistPage
+    participant submitEmail
+    participant Backend as BackendEndpoint
+    participant Toast as toast
+
+    User->>JoinWaitlistPage: Type email in Input
+    User->>JoinWaitlistPage: Submit form
+    JoinWaitlistPage->>JoinWaitlistPage: handleSubmit() validate email
+    alt validation fails
+        JoinWaitlistPage->>Toast: show validation error toast
+    else validation passes
+        JoinWaitlistPage->>JoinWaitlistPage: set isLoading = true
+        JoinWaitlistPage->>submitEmail: submitEmail("/waitlist/join", email)
+        submitEmail->>Backend: HTTP request with email
+        Backend-->>submitEmail: Response (success or error)
+        submitEmail-->>JoinWaitlistPage: Result
+        alt success
+            JoinWaitlistPage->>Toast: show success toast
+        else error
+            JoinWaitlistPage->>Toast: show error toast
+        end
+        JoinWaitlistPage->>JoinWaitlistPage: set isLoading = false
+    end
+```
+
+### Flowchart: decision points and loading
+
+```mermaid
+flowchart TD
+    start[User submits form] --> validate[Validate email]
+
+    validate -->|invalid| showValidationToast[Show validation error toast]
+    showValidationToast --> endInvalid[Return to idle]
+
+    validate -->|valid| setLoading[Set isLoading = true]
+    setLoading --> callSubmitEmail[Call submitEmail("/waitlist/join", email)]
+
+    callSubmitEmail -->|success| successToast[Show success toast]
+    callSubmitEmail -->|error| errorToast[Show error toast]
+
+    successToast --> clearLoadingSuccess[Set isLoading = false]
+    errorToast --> clearLoadingError[Set isLoading = false]
+
+    clearLoadingSuccess --> endSuccess[Idle]
+    clearLoadingError --> endError[Idle]
+```
+
+## Error Handling & Feedback
+
+The page surfaces outcomes to the user through toast notifications and loading state changes.
+
+### Behavior
+
+- On validation failure, `handleSubmit` uses `toast` to show a validation error message. Context does not specify the exact message format.
+- On successful `submitEmail` completion, `handleSubmit` shows a success toast.
+- On `submitEmail` failure, `handleSubmit` shows an error toast.
+- In both success and error cases, `handleSubmit` clears `isLoading`.
+
+### Flowchart: feedback paths
+
+```mermaid
+flowchart TD
+    start[handleSubmit invoked] --> validate[Validate email]
+
+    validate -->|invalid| toastValidation[toast: validation error]
+    toastValidation --> idle1[Return to idle]
+
+    validate -->|valid| loadingOn[Set isLoading = true]
+    loadingOn --> callSubmitEmail[Call submitEmail]
+
+    callSubmitEmail -->|success| toastSuccess[toast: success]
+    callSubmitEmail -->|error| toastError[toast: error]
+
+    toastSuccess --> loadingOffSuccess[Set isLoading = false]
+    toastError --> loadingOffError[Set isLoading = false]
+
+    loadingOffSuccess --> idle2[Idle]
+    loadingOffError --> idle3[Idle]
+```
+
+## File & Directory Map
+
+### Files and directories
+
+| Path (manifest label) | Role / What it contains |
+| --- | --- |
+| `apps/pixel/src/app/waitlist/page.tsx` (unnamed file) | Defines `JoinWaitlistPage`, which renders the waitlist signup UI, manages `email` and `isLoading` state, validates the email, calls `submitEmail("/waitlist/join")`, and triggers toast notifications |
+| `apps/pixel/src/app` (unnamed directory) | Contains route- and layout-level code for the Pixel Next.js app, including a static robots metadata provider, a minimal route loading component, a home page that redirects to `"/join"`, and `RootLayout` with global fonts, styles, providers, and a markdown-it monkey-patch |
+
+The waitlist page sits within the `apps/pixel/src/app/waitlist` route segment and participates in the app-router structure defined in `apps/pixel/src/app`.
+
+## Testing & Observability (Brief)
+
+Context does not include test files or observability hooks. The following items derive directly from the described behaviors and should guide test coverage:
+
+- Controlled input behavior
+  - `Input` reflects `email` state.
+  - `setEmail` updates state on user input.
+- Validation behavior
+  - `handleSubmit` rejects invalid emails and shows a validation error toast.
+  - `handleSubmit` accepts valid emails and proceeds to `submitEmail`.
+- Loading state
+  - `isLoading` turns on before calling `submitEmail`.
+  - `isLoading` returns to `false` after success or error.
+- `submitEmail` interaction
+  - `handleSubmit` calls `submitEmail("/waitlist/join")` with the email.
+  - Tests should mock `submitEmail` and assert success and error paths.
+- Toast notifications
+  - Validation failure triggers a validation error toast.
+  - Successful submission triggers a success toast.
+  - Failed submission triggers an error toast.
+
+If additional observability (logging, metrics) exists, it does not appear in the provided context. The document therefore limits testing guidance to the functional behaviors described above.

@@ -1,0 +1,312 @@
+---
+title: "Gilfoyle Document Module"
+description: "Documentation for the Gilfoyle Document Module: a NestJS feature module that implements document lifecycle, persistence, editor adaptation (Tiptap), storage handling, permission checks and event/subscription publishing."
+---
+
+## Purpose & Scope
+
+The `Document` module in `apps/gilfoyle/src/modules/document` implements the document domain end-to-end. It wires a NestJS `DocumentModule`, a `DocumentService` with a `TiptapDocument` helper, a `DocumentResolver` (GraphQL resolver), TypeORM repositories, and the `Document` entity to manage document lifecycle, persistence, editor JSON adaptation, storage handling, permission enforcement, and event/subscription publishing.
+
+The module sits at the boundary between presentation (GraphQL resolver/controllers) and application/service layers, and it connects to persistence (TypeORM repositories and `Document` entity), storage adapters, and indexing/event infrastructure. It follows NestJS module and dependency injection patterns, with clear separation between controller/resolver, service, repository, DTO, adapter, and entity layers.
+
+This page covers module wiring, core components, high-level data and control flows, the persistence model and DTO role, the `TiptapDocument` adapter responsibilities, permission enforcement touchpoints, event publishing, and known extension points. Detailed operation names, full method signatures, and policy-level authorization details are out of scope where context is not available.
+
+## Quick Facts
+
+| Item | Value |
+| --- | --- |
+| Module | `apps/gilfoyle/src/modules/document/document.module.ts` (`DocumentModule`) |
+| Primary service | `apps/gilfoyle/src/modules/document/document.service.ts` (`DocumentService`) |
+| GraphQL layer | `apps/gilfoyle/src/modules/document/document.resolver.ts` (`DocumentResolver`) |
+| Persistence model | `Document` TypeORM entity (in the document entity directory) |
+| Data access | Document TypeORM repositories in the document repository directory |
+| Editor adapter | `TiptapDocument` helper/type inside `document.service.ts` and related adapter/mapper utilities |
+| Transport layer | Document DTOs in the document DTO directory |
+| Transaction management | `@nestjs-cls/transactional` decorators over repository/service operations |
+| Storage handling | Internal storage adapters and file/upload providers wired through `DocumentService` and `DocumentModule` |
+| Events & subscriptions | Observer/EventEmitter pattern and GraphQL subscriptions in `DocumentResolver` |
+
+## Module Architecture (Wiring)
+
+The module wiring centers around `DocumentModule` and its NestJS dependency injection configuration.
+
+Key relationships:
+
+- `DocumentModule` imports `TypeOrmModule.forFeature([...])` for the `Document` entity and related repositories.
+- `DocumentModule` declares the `DocumentResolver` (GraphQL resolver) and `DocumentService` as providers and controllers.
+- `DocumentModule` exports providers so other modules can inject `DocumentService` and related components.
+- `DocumentService` depends on TypeORM repositories, storage adapters, auth/user services, logger, and event/search index components.
+- `DocumentResolver` depends on `DocumentService` and DTO/input types and uses GraphQL decorators for queries, mutations, and subscriptions.
+- `TiptapDocument` acts as an adapter/mapper within `DocumentService` to bridge editor JSON with persistent DTOs/HTML.
+
+```mermaid
+flowchart TD
+  docModule[DocumentModule\napps/gilfoyle/src/modules/document/document.module.ts]
+  docResolver[DocumentResolver\nGraphQL resolver]
+  docService[DocumentService\ndocument.service.ts]
+  tiptapAdapter[TiptapDocument\neditor adapter]
+  docRepo[Document TypeORM repositories]
+  docEntity[Document entity]
+  eventEmitter[Observer/EventEmitter]
+
+  docModule --> docResolver
+  docModule --> docService
+  docModule --> docRepo
+  docModule --> docEntity
+
+  docResolver --> docService
+  docService --> tiptapAdapter
+  docService --> docRepo
+  docService --> eventEmitter
+  docRepo --> docEntity
+```
+
+## Core Components
+
+### Component inventory
+
+| Name | Responsibility | File/Location hint |
+| --- | --- | --- |
+| `DocumentModule` | Wires the document feature module: registers `DocumentResolver`, `DocumentService`, `Document` entity, repositories, and optional file/upload providers. Exposes providers via dependency injection. | `apps/gilfoyle/src/modules/document/document.module.ts` |
+| `DocumentService` | Implements document lifecycle logic (create/read/update/delete), metadata persistence, content storage, permission enforcement, and event emission. Coordinates repositories, storage adapters, auth, and indexing components. | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `DocumentResolver` | Implements the GraphQL resolver/controller for document queries, mutations, and subscriptions. Maps GraphQL inputs to `DocumentService` calls and publishes subscription events. | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| `TiptapDocument` | Helper/type that validates and transforms Tiptap editor JSON, performs serialization and HTML rendering, and supports patching for updates. Feeds DTOs/HTML back to `DocumentService`. | Inside `document.service.ts` and related adapter mapping utilities |
+| Document DTOs | Define create/update/expose shapes for document data, with validation and mapping helpers between entities and transport types. | Document DTO directory under `apps/gilfoyle/src/modules/document` |
+| Document TypeORM repositories | Implement CRUD, filtering, pagination, and transactional persistence for `Document` entities, using TypeORM and transactional decorators. | Document repository directory under `apps/gilfoyle/src/modules/document` |
+| `Document` TypeORM entity | Models persisted document records, including columns and relations (for example to User and Project). Serves as the canonical persistence model. | Document entity directory under `apps/gilfoyle/src/modules/document` |
+
+## Data & Control Flow (Request → Persist → Publish)
+
+The primary flow starts at the GraphQL resolver and ends with events and/or subscriptions.
+
+High-level steps:
+
+- `DocumentResolver` receives GraphQL queries, mutations, or subscriptions with DTO-based inputs.
+- `DocumentResolver` applies authorization/validation via guards and decorators, then calls `DocumentService` methods.
+- `DocumentService` uses `TiptapDocument` and other adapters/mappers to transform editor JSON into DTOs and HTML.
+- `DocumentService` uses transactional decorators and TypeORM repositories to persist the `Document` entity and related data.
+- `DocumentService` interacts with storage adapters for file/content storage and uses event/search index components to publish events.
+- `DocumentResolver` returns DTOs or scalar results and participates in emitting subscription events through Observer/EventEmitter utilities.
+
+```mermaid
+flowchart TD
+  gql[DocumentResolver\n(GraphQL request)]
+  svc[DocumentService]
+  adapter[Adapter/Mapper\nincluding TiptapDocument]
+  repo[Document TypeORM repositories]
+  entity[Document entity]
+  eventEmitter[Observer/EventEmitter]
+  indexInfra[indexing/event infra]
+
+  gql --> svc
+  svc --> adapter
+  adapter --> svc
+  svc --> repo
+  repo --> entity
+  svc --> eventEmitter
+  eventEmitter --> indexInfra
+```
+
+## Lifecycle & Transactions
+
+`DocumentService` uses transactional/unit-of-work decorators to group document lifecycle operations and their side effects.
+
+Lifecycle characteristics:
+
+- `DocumentService` methods wrap persistence logic in `@nestjs-cls/transactional` decorators.
+- Within a transaction, `DocumentService` coordinates TypeORM repositories to persist `Document` entities and related data.
+- After successful persistence, `DocumentService` uses Observer/EventEmitter components to emit document-related events for subscriptions and indexing.
+
+If any step in the transaction fails, the underlying transactional/unit-of-work mechanism handles rollback semantics. The context does not provide fine-grained transaction configuration, so further details are not available.
+
+```mermaid
+sequenceDiagram
+  participant GQL as DocumentResolver
+  participant SVC as DocumentService
+  participant TX as transactional decorator
+  participant REPO as TypeORM repositories
+  participant OBS as Observer/EventEmitter
+
+  GQL->>SVC: invoke document lifecycle method
+  SVC->>TX: enter transactional context
+  TX->>REPO: persist Document entity and related data
+  REPO-->>TX: persistence result
+  TX-->>SVC: commit transaction
+  SVC->>OBS: emit document-related events
+  OBS-->>GQL: trigger subscriptions/side-effects
+```
+
+## Persistence Model & Types
+
+The persistence model uses a `Document` TypeORM entity, DTOs, and the `TiptapDocument` adapter.
+
+Key points:
+
+- The `Document` entity defines database columns and relations and acts as the canonical persistence model for document records.
+- TypeORM repositories manipulate `Document` entities and manage CRUD, filtering, pagination, and transactional boundaries.
+- DTOs define transport shapes (for example create/update inputs and exposed document outputs) and centralize validation and mapping decorator metadata.
+- `DocumentService` and mapping utilities convert between entities and DTOs, using `class-transformer` and custom helpers.
+- `TiptapDocument` and related adapter/mappers convert editor JSON into DTOs and HTML before persistence.
+
+### DTO inventory
+
+Context does not list all DTO names and signatures. Only high-level roles are known.
+
+| DTO Name | Purpose | Persisted / Transport |
+| --- | --- | --- |
+| `CreateDocumentInputDto` | Defines validated payload for creating a document, including metadata and editor content fields. | Transport |
+| `UpdateDocument` DTO | Defines validated payload for updating existing document records. | Transport |
+| `DocumentDto` | Represents document data exposed to clients; maps from `Document` entity using mapping helpers. | Transport |
+
+The `Document` entity provides the persisted model. Repositories persist the entity, and DTOs mediate between the entity and API layers.
+
+```mermaid
+classDiagram
+  class DocumentEntity {
+    <<Entity>>
+  }
+  class DocumentDto {
+    <<DTO>>
+  }
+  class CreateDocumentInputDto {
+    <<DTO>>
+  }
+  class UpdateDocumentDto {
+    <<DTO>>
+  }
+  class TiptapDocument {
+    editorJson
+    html
+  }
+  class AdapterMapper {
+    transformEditorJson()
+    toEntityDto()
+  }
+
+  CreateDocumentInputDto --> AdapterMapper
+  UpdateDocumentDto --> AdapterMapper
+  TiptapDocument --> AdapterMapper
+  AdapterMapper --> DocumentEntity
+  DocumentEntity --> DocumentDto
+```
+
+## Adapter: TiptapDocument (Editor → DTO/HTML)
+
+`TiptapDocument` functions as an editor adapter inside `DocumentService`.
+
+Responsibilities:
+
+- Accepts Tiptap editor JSON content as input to `DocumentService`.
+- Validates editor JSON structure before further processing.
+- Performs serialization and uses `@tiptap/starter-kit` and `@tiptap/static-renderer` to render HTML.
+- Supports patching operations for updates at the editor JSON level.
+- Returns DTO-ready structures and HTML for persistence and for use in responses.
+
+`DocumentService` delegates editor-specific concerns to `TiptapDocument` and associated adapter/mapping utilities, keeping service methods focused on lifecycle and integration logic.
+
+```mermaid
+sequenceDiagram
+  participant SVC as DocumentService
+  participant TIP as TiptapDocument
+  participant MAP as Adapter/Mapper
+  participant REPO as TypeORM repositories
+
+  SVC->>TIP: pass editor JSON for validation/rendering
+  TIP-->>SVC: normalized editor JSON and HTML
+  SVC->>MAP: build persistence DTO/entity from content
+  MAP-->>SVC: DTO/entity payload
+  SVC->>REPO: persist Document entity
+  REPO-->>SVC: persistence result
+```
+
+## Permission Enforcement & Event Publishing
+
+Permission enforcement and event publishing sit primarily in `DocumentService` and the GraphQL resolver.
+
+Permission enforcement:
+
+- `DocumentResolver` applies auth guards and decorators from the GraphQL/NestJS stack to protect document operations.
+- `DocumentService` enforces permissions by consulting auth/user services and applying document-specific permission checks during lifecycle methods.
+
+Event publishing:
+
+- `DocumentService` emits document-related events via Observer/EventEmitter components after successful persistence.
+- `DocumentResolver` uses GraphQL subscription support and PubSub-like utilities to map events into subscription payloads.
+- Indexing/event infrastructure consumes published events for search indexing and other side effects.
+
+```mermaid
+sequenceDiagram
+  participant SVC as DocumentService
+  participant PERM as permission enforcement
+  participant REPO as TypeORM repositories
+  participant OBS as Observer/EventEmitter
+  participant SUB as subscriptions
+  participant IDX as indexing/event infra
+
+  SVC->>PERM: check permissions for operation
+  PERM-->>SVC: allow/deny
+  SVC->>REPO: persist Document entity when allowed
+  REPO-->>SVC: persistence result
+  SVC->>OBS: emit document event
+  OBS->>SUB: push subscription payloads
+  OBS->>IDX: forward events for indexing/processing
+```
+
+## GraphQL & Controller Layer (brief)
+
+The available context focuses on the GraphQL resolver and does not detail a separate HTTP controller.
+
+Roles and responsibilities:
+
+- `DocumentResolver` implements GraphQL queries, mutations, and subscriptions for document operations.
+- `DocumentResolver` uses GraphQL/NestJS decorators to wire method signatures to the GraphQL schema.
+- `DocumentResolver` accepts inputs defined by Document DTOs and leverages auth guards/decorators for authorization.
+- `DocumentResolver` calls `DocumentService` methods to perform actual document lifecycle operations.
+- `DocumentResolver` returns DTOs or scalar values and participates in event-based subscriptions via PubSub utilities.
+
+| Layer | Responsibility | Notes |
+| --- | --- | --- |
+| `DocumentResolver` (GraphQL) | Map GraphQL operations (queries, mutations, subscriptions) to `DocumentService` methods. Handle request context, auth guards, and DTO input/output mapping. | Implemented in `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| Service layer (`DocumentService`) | Execute document lifecycle logic, call repositories, run permission checks, and emit events. | Implemented in `apps/gilfoyle/src/modules/document/document.service.ts` |
+
+If an HTTP `DocumentController` exists, context for its signatures is missing. The available information only states that controllers at the module level map HTTP inputs to services in a similar fashion.
+
+## Repositories, Indexing & Storage
+
+The repository, indexing, and storage responsibilities sit in dedicated directories and adapters.
+
+Repositories:
+
+- Document repositories live in the document repository directory and use TypeORM.
+- Repositories handle CRUD, filtering, pagination, and transactional persistence for `Document` entities.
+- They delegate database access to a BaseRepository/ORM client with transactional support.
+
+Indexing and event infrastructure:
+
+- `DocumentService` and repositories interact with event/search index components to update search indexes and other read models.
+- Observer/EventEmitter components route document events toward indexing/event infrastructure.
+
+Storage handling:
+
+- `DocumentService` interacts with internal storage adapters for file/content storage.
+- `DocumentModule` may register optional file/upload providers (for example using Multer-like providers) so the service can store and retrieve document content.
+
+| Repository | Persistence role | Infra touched (storage/indexing/event) |
+| --- | --- | --- |
+| Document TypeORM repositories | Perform CRUD, filtering, pagination, and transactional operations on `Document` entities. | Database via TypeORM; participate in transactional decorators; integrate indirectly with indexing/event infra through `DocumentService`. |
+
+## Extension Points & Testing (brief)
+
+Extension points:
+
+- `TiptapDocument` and the Adapter/Mapper layer provide a clear extension point for supporting additional editor formats, validation rules, or HTML rendering strategies.
+- `DocumentService` exposes a central place to extend business rules, permission checks, event emission, and integration with storage/indexing infrastructure.
+- Observer/EventEmitter components enable registering additional handlers for document lifecycle events (for example additional indexing or notification handlers).
+- `DocumentModule` allows adding or replacing providers such as repositories, storage adapters, or event handlers via NestJS dependency injection.
+
+Testing focus:
+
+- Unit tests for `DocumentService` to cover CRUD, permission enforcement, transactional behavior, and event emission paths.
+- Tests for `TiptapDocument` and adapter/mappers to validate editor JSON handling, sanitization, patching, and HTML rendering.
+- Integration tests around repositories and `Document` entity mappings to verify persistence and transactional boundaries.
+- GraphQL resolver tests to validate input/output DTO mappings, auth guard behavior, and subscription event flows.

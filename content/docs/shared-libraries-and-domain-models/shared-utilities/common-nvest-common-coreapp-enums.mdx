@@ -1,0 +1,223 @@
+---
+title: "CoreApp Enums, Keywords and Result Codes"
+description: "This page documents the shared enums, keyword constants, and enum utility helpers that serve as the application's single source of truth for identifiers and typed constant domains. It explains how the directory and files organize compile-time constants and reflection-based enum formatting for UI, DTOs, serialization, and logging. The scope is limited to the shared/common cross-cutting utility layer described in the provided sources."
+---
+
+## Purpose & Scope
+The `common/Nvest.Common.CoreApp/Enums` directory exists to provide a single, centralized source of truth for application-wide enums, keyword constants, and an `Enums` helper used across the CoreApp. The context describes this area as a compile-time constants and helper module that avoids magic strings and scattered identifiers by consolidating canonical values for message/result codes, master keyword identifiers, and typed value domains such as statuses, roles, and configuration enums. This solves the coordination problem of keeping identifiers consistent across services, repositories, controllers, DTOs, and UI/translation layers.
+
+This directory plays a cross-cutting architectural role. The context labels it as part of a shared/common utility layer that is consumed broadly by controllers, services, repositories, UI/translation, and telemetry. By using compile-time constants and enums, consumers reference stable identifiers that are easy to compare, serialize, or map to human-readable labels. The `Enums` utility class adds a reflection- and attribute-based adapter layer to format and parse enum values for UI and DTOs without introducing runtime state or business logic.
+
+This documentation covers the directory-level purpose, the responsibilities of the enum and constant holder files, and the `Enums` helper’s role in formatting and projection. It also captures how these components are organized and how they are intended to be consumed by other layers. The scope is strictly limited to what is described in the provided context and the referenced code snippet files, and the documentation avoids inventing class or method signatures that are not shown.
+
+Explicitly out of scope are the concrete implementations of consuming layers, business workflows, persistence logic, and any runtime behavior beyond the described reflection-based enum formatting. The shared infrastructure composition root is noted only to describe how this enums area fits into the broader cross-cutting utilities, but the details of DI registrations, external client wiring, and service configuration are documented elsewhere. Any detailed API behavior of the helper methods or enumerations is not asserted beyond what is in the context.
+
+Architecturally, the enums/keywords/results area is part of the shared infrastructure and domain-support layer described as a cross-cutting utility component. It uses design patterns such as constant holder/single-source-of-truth and a static utility/facade for formatting enum data. There is no runtime state or business logic, and it is designed to be referenced by multiple layers without coupling to implementation details.
+
+### Directory Role and Design Principles
+The directory is explicitly described as a centralized location for application-wide enums, keyword constants, and a static `Enums` helper. It acts as a stable registry of typed constant domains and master identifiers that are referenced across the system. This is a classic approach to removing duplication and ensuring consistent identifiers across modules.
+
+The design is intentionally minimal and compile-time in nature. The context repeatedly states that these files contain no runtime state and no business logic, which means changes are low risk and controlled through compile-time checks. The `Enums` utility uses reflection and attributes to adapt enum values for UI and DTOs, which allows display labels and serialization projections to be consistent without storing additional runtime configuration.
+
+### What Is Explicitly Out of Scope
+There is no runtime behavior, no persistence logic, and no service or repository implementations here. The directory does not define controller endpoints, request/response handlers, or domain workflows. It also does not contain external client or database registrations. All such concerns live in other layers, including the shared infrastructure composition root described in the context.
+
+### Architectural Context
+The directory sits in a shared/common utility layer, supporting controllers, services, repositories, UI/translation, and telemetry. It is part of a broader shared infrastructure composition root, but it does not register services or implement DI; it only provides static compile-time constants and a helper class for enum projection and formatting.
+
+## Quick Facts
+The following table summarizes the metadata for the `common/Nvest.Common.CoreApp/Enums` area, strictly derived from the context. Each entry focuses on compile-time constants, enums, and the static helper utility role.
+
+| Item | Type | Description | Primary Purpose | Layer/Scope | Example Usage | Notes |
+|---|---|---|---|---|---|---|
+| `common/Nvest.Common.CoreApp/Enums` | Directory | Centralized location for application-wide enums, keyword constants, and a static enum helper. | Single source of truth for identifiers and typed constant domains. | Shared/common cross-cutting utility layer. | Controllers and services read canonical message codes and enums. | No runtime state or business logic; compile-time constants only. |
+| `MasterKeywordEnum` file | File | Centralizes canonical master keyword identifiers as a static constant holder and a simple enum. | Avoids magic strings and scattered IDs. | Shared/common configuration in domain/core layer. | APIs and repositories reference `Keyword` enum values. | No dependencies beyond .NET BCL. |
+| `messagecode` file | File | Centralized container of compile-time message/result identifiers, with a public enum of canonical message and status codes. | Tags responses, logs, and user-facing messages. | Shared/common utility layer. | Services map `messagecode` values to HTTP status or localized text. | Contains no methods or state. |
+| `MasterKeywordValuesEnum` file | File | Centralized constants holder with `MasterKeywordValues` and many public enums (e.g., `KEYWORDTYPE`, `MESSAGETYPE`, `REPLENISHMENTSTATUS`, `POLICYSTATUS`, etc.). | Provides stable identifiers and typed value domains. | Shared/core/domain-support, cross-cutting infrastructure. | DTOs and persistence layers use enums for serialization and lookups. | Many enums; no behavioral code. |
+| `Enums` utility file | File | Defines a static `Enums` helper for reflection-based formatting/parsing/projection and a large set of public enum declarations. | Adapts enums to UI/DTO/serialization/logging projections. | Shared utility/common library. | UI layer renders friendly names via `Enums` helper. | Uses `System.Reflection`, `System.ComponentModel`, `System.Runtime.Serialization`. |
+| Shared infrastructure composition root | Directory | Composition root for shared infrastructure and cross-cutting services, registering logging, options, clients, and utilities. | Startup wiring and DI bootstrap. | Shared infrastructure layer. | Uses static helper injection into DI. | Mentioned for architectural context, not for enum logic. |
+
+The metadata above reflects only the context provided. No additional details about class members or method signatures are asserted, and the table avoids naming concrete APIs that are not shown.
+
+## Architecture/Structure
+The enums/keywords/results area is organized as a folder within the shared common library. It includes several constant holders and enum files, each with a specific responsibility, and a static `Enums` utility for reflection-based formatting and projection. The directory itself is described as the authoritative source of application-wide identifiers and typed constant domains, used across services, repositories, controllers, DTOs, UI/translation, and telemetry.
+
+The directory’s contents are structured around two complementary responsibilities: defining constants/enums and providing utility functions for enum formatting and parsing. The constant holders include master keyword identifiers, message/result codes, and large enumerated domains that model statuses, configuration values, and categorical identifiers. The `Enums` helper provides reflection and attribute-based projection so these enums can be displayed or serialized consistently.
+
+The folder sits under a shared infrastructure composition root that configures broader cross-cutting services. While the composition root is not a direct dependency of the enums directory, it provides architectural context for how this shared utility layer is discovered and consumed. The enums directory itself has no runtime state or DI registration logic and exists purely to be referenced by other layers.
+
+### Structural Overview Diagram
+```mermaid
+classDiagram
+    class EnumsDirectory {
+      +Role: Centralized enums/keywords/utility
+      +Scope: Shared/common cross-cutting layer
+    }
+    class MasterKeywordEnumFile {
+      +Exports: static constants
+      +Exports: Keyword enum
+      +Purpose: canonical master keyword identifiers
+    }
+    class MessageCodeFile {
+      +Exports: static Enums holder
+      +Exports: messagecode enum
+      +Purpose: message/result identifiers
+    }
+    class MasterKeywordValuesEnumFile {
+      +Exports: MasterKeywordValues
+      +Exports: multiple enums (KEYWORDTYPE, etc.)
+      +Purpose: typed value domains
+    }
+    class EnumsUtilityFile {
+      +Exports: Enums static utility
+      +Exports: many enum types
+      +Purpose: formatting/parsing/projection
+    }
+    class SharedInfrastructureRoot {
+      +Role: Composition root for cross-cutting services
+    }
+
+    SharedInfrastructureRoot --> EnumsDirectory : "Shared infrastructure context"
+    EnumsDirectory --> MasterKeywordEnumFile : "Constants + enum"
+    EnumsDirectory --> MessageCodeFile : "Message/result identifiers"
+    EnumsDirectory --> MasterKeywordValuesEnumFile : "Master keyword values + many enums"
+    EnumsDirectory --> EnumsUtilityFile : "Enum formatting helper + enums"
+```
+
+### File Responsibilities Table
+The following table lists the structure and responsibilities of each file as described in the context.
+
+| Path/Identifier | Type | Responsibilities | Key Exports/Constants | Consumers | Notes |
+|---|---|---|---|---|---|
+| `common/Nvest.Common.CoreApp/Enums` | Directory | Central location for enums, keyword constants, and a static enum helper. | N/A | Controllers, services, repositories, UI/translation, telemetry. | Compile-time constants only. |
+| `MasterKeywordEnum.cs` | File | Holds canonical master keyword identifiers and a simple keyword enum. | `MasterKeywordEnum`, `Keyword` | APIs, services, repositories, serialization. | No external dependencies beyond .NET BCL. |
+| `messagecode.cs` | File | Defines message/result code identifiers as an enum and holder. | `messagecode`, static `Enums` holder | Services, controllers, logging, translation. | No runtime logic. |
+| `MasterKeywordValuesEnum.cs` | File | Provides `MasterKeywordValues` plus many enums representing statuses, types, and configuration domains. | `MasterKeywordValues`, `KEYWORDTYPE`, `MESSAGETYPE`, `REPLENISHMENTSTATUS`, `POLICYSTATUS`, and many more | Services, repositories, DTOs, UI. | Large enum collection; compile-time only. |
+| `Enums.cs` | File | Offers static `Enums` helper for formatting/parsing/projection and defines many enums. | `Enums` utility class, multiple enum types | Domain, services, UI, persistence. | Uses reflection and attributes for display/serialization. |
+| Shared infrastructure root | Directory | DI bootstrap and service registration for cross-cutting concerns. | Service registration helpers | Application startup and infrastructure. | Context only; not part of enums logic. |
+
+### Navigation Guidance
+When looking for a master keyword identifier or a canonical keyword enum, the `MasterKeywordEnum.cs` file is the primary source. For message/result codes used across response tagging or logging, the `messagecode.cs` file provides the core enumeration. If a wide set of typed domains is needed, including status codes or configuration categories, `MasterKeywordValuesEnum.cs` provides a large catalog of enums and constants.
+
+The `Enums.cs` file serves two roles: it is a large repository of enum declarations and the location of the `Enums` static helper. The helper is described as using reflection and attribute metadata to format and parse values for UI, DTOs, serialization, and logging. This combination makes `Enums.cs` the primary source for projection utilities and also a major source of shared enum definitions.
+
+## Key Components
+The key components in this directory fall into four categories: master keyword identifiers, message/result codes, domain/configuration enums, and a static `Enums` utility. These components are all compile-time constructs and are designed to be referenced by other layers without adding runtime dependencies or state. They are implemented as public enums and public static constant holders, following a single-source-of-truth pattern.
+
+The master keyword identifiers are described as a static constant holder and a simple enum intended to eliminate magic strings. The message/result codes are provided as a canonical enumeration used to tag responses and logs, acting as stable identifiers for user-facing messages and telemetry. The large enum collections in `MasterKeywordValuesEnum.cs` and `Enums.cs` model domain and configuration categories that the rest of the system uses to interpret or serialize values consistently.
+
+The `Enums` utility class introduces an adapter-like layer for enum projection. It relies on reflection and attributes such as `Description` and `EnumMember` to produce friendly labels, parse values, and build lists or dictionaries for UI or DTO use. This functionality is intentionally static and is described as a helper/facade rather than a stateful service.
+
+### Component Reference Table
+| Component | Type | Purpose | Key Responsibilities | Typical Usage | Notes |
+|---|---|---|---|---|---|
+| `MasterKeywordEnum` | File | Centralize canonical master keyword identifiers. | Provides static keyword constants and a `Keyword` enum. | Use in repositories or APIs to avoid magic strings. | No methods or state. |
+| `messagecode` | File | Provide canonical message/result identifiers. | Enumerate message/result codes for response tagging and logging. | Services map codes to HTTP statuses or localized messages. | Public enum and static holder only. |
+| `MasterKeywordValues` | Static class | Provide constants for master keyword values. | Centralize string/numeric identifiers. | Services and DTOs use constants for persistence and comparisons. | Defined in `MasterKeywordValuesEnum.cs`. |
+| Domain/configuration enums | Enum set | Provide typed domains such as statuses and types. | Represent stable categorical values across system layers. | Serialization, DTOs, UI display lists, persistence. | Many enums (e.g., `KEYWORDTYPE`, `POLICYSTATUS`). |
+| `Enums` utility | Static class | Format, parse, and project enum values via reflection and attributes. | Read attribute metadata and build display/selection data. | UI and DTO layers obtain friendly labels and values. | Uses `System.Reflection`, `System.ComponentModel`, `System.Runtime.Serialization`. |
+
+### Code Snippets and Evidence Notes
+Code snippet files are referenced for `MasterKeywordEnum.cs`, `messagecode.cs`, `MasterKeywordValuesEnum.cs`, and `Enums.cs`. The context does not provide snippet contents in-line, so this documentation does not reproduce their code to avoid inventing implementation details. Detailed line-by-line analysis should be added once the actual snippet contents are available in the documentation source.
+
+### Expected Usage Patterns
+The expected pattern across all components is a strict read-only usage of constants and enums. Consumers should reference enums directly to ensure type safety and use the `Enums` utility when a friendly label, serialized representation, or selection list is required. Because the enums and constants are compile-time only, they are safe to use across layers without introducing mutable state or dependency cycles.
+
+## Usage/Integration
+The enums and constants in this directory are intended to be used by controllers, services, repositories, UI/translation, and telemetry layers as a shared vocabulary. The key integration pattern is direct reference to the public enums and constants rather than embedding raw string or numeric values in application logic. This ensures that changes to identifiers are centralized and compile-time errors surface when changes are incompatible.
+
+Usage patterns described in the context include tagging responses with message/result codes and mapping those codes to user-facing messages or HTTP statuses. This implies a workflow where services or controllers set a `messagecode` value and the translation or logging layers interpret it. Similarly, master keyword identifiers are consumed in services and repositories to persist or compare canonical IDs, which reduces inconsistency in storage and serialization formats.
+
+The `Enums` utility class is used to format and project enum data for DTOs and UI. By relying on reflection and attribute metadata, it can produce friendly labels and value lists that reflect the actual enum definitions. This prevents manual duplication of display labels and ensures that UI components and API responses stay consistent with enum definitions used by backend logic.
+
+### Conceptual Sequence Diagram
+```mermaid
+sequenceDiagram
+    participant ServiceLayer as Service Layer
+    participant MessageCode as messagecode enum
+    participant EnumsUtil as Enums utility
+    participant UI as UI/DTO Consumer
+
+    ServiceLayer->>MessageCode: Select canonical message/result code
+    ServiceLayer->>EnumsUtil: Format enum value for DTO/UI display
+    EnumsUtil-->>ServiceLayer: Return formatted label/value projection
+    ServiceLayer-->>UI: Return DTO with result code and formatted label
+    note over EnumsUtil: Uses reflection and attributes (Description, EnumMember)
+```
+
+### Integration Guidance
+- **Controllers and services** should use `messagecode` values to tag responses and logs. This aligns API outputs and telemetry with the same identifier set.
+- **Repositories and persistence** should use enums and master keyword constants to store typed values instead of arbitrary strings or numbers, enabling consistent comparisons and queries.
+- **UI/translation layers** should use the `Enums` utility to obtain display labels and value lists so that friendly text aligns with enum metadata.
+
+### Example Narratives
+A typical flow begins in a service that completes an operation and tags the outcome using a `messagecode` enum value. The service also formats an enum value via the `Enums` helper when preparing a DTO for API output. The DTO contains both the canonical code and a friendly label derived from the enum’s metadata. This ensures downstream UI or logging processes can map the result to localized text or display it consistently.
+
+Detailed API signatures for these steps are not provided in the context. Therefore, this documentation does not invent method names or parameters and instead focuses on the conceptual usage patterns explicitly described.
+
+## Dependencies/Relationships
+The enums and constants directory is logically dependent on the base .NET runtime for enum types, reflection, and attributes, and it is not described as having dependencies on external NuGet packages. The `Enums` helper specifically uses `System.Reflection`, `System.ComponentModel`, and `System.Runtime.Serialization` as mentioned in the context. These dependencies are used to read attribute metadata and project enum values for display or serialization.
+
+Relationships to other layers are usage-based rather than runtime coupling. Controllers, services, repositories, UI/translation, and telemetry layers consume these enums and constants as shared identifiers. This promotes consistent vocabulary across modules and reduces duplication. The directory itself does not call into those layers; it serves as a passive provider of values and formatting utilities.
+
+The broader shared infrastructure composition root is related in architectural context. It provides DI registration and startup configuration for cross-cutting services. The enums directory resides in the same shared/common library, but it is not part of DI configuration. Its relationship is that of a shared library component that must be available to the composition root’s consumers.
+
+### Dependency Flowchart
+```mermaid
+flowchart TD
+    EnumsDir[Enums/Keywords Directory\nShared constants + Enums helper]
+    MasterKeywordEnum[MasterKeywordEnum.cs\nKeyword constants + Keyword enum]
+    MessageCodeFile[messagecode.cs\nmessage/result codes]
+    MasterKeywordValuesEnum[MasterKeywordValuesEnum.cs\nMasterKeywordValues + many enums]
+    EnumsUtilityFile[Enums.cs\nEnums helper + many enums]
+    SharedInfra[Shared Infrastructure Composition Root]
+    Controllers[Controllers]
+    Services[Services]
+    Repositories[Repositories]
+    UITranslation[UI/Translation]
+    Telemetry[Telemetry]
+
+    SharedInfra --> EnumsDir
+    EnumsDir --> MasterKeywordEnum
+    EnumsDir --> MessageCodeFile
+    EnumsDir --> MasterKeywordValuesEnum
+    EnumsDir --> EnumsUtilityFile
+    Controllers --> EnumsDir
+    Services --> EnumsDir
+    Repositories --> EnumsDir
+    UITranslation --> EnumsDir
+    Telemetry --> EnumsDir
+```
+
+### Notes on Dependencies
+- The enums directory does not define runtime flows or service dependencies; its role is to provide types and constants.
+- The `Enums` helper depends on reflection and attribute metadata from the .NET BCL. No external libraries are required according to the context.
+- Usage dependencies are one-way: other layers depend on these enums and constants for identifier consistency.
+
+## Error Handling/Edge Cases
+The context indicates that the enums and constants area contains no runtime logic, which means error handling is not performed inside these files. However, the `Enums` utility uses reflection and attribute metadata to format and parse enum values, which implies potential edge cases related to missing attributes or unknown values when projecting to UI or DTOs. The documentation does not provide method signatures or explicit behavior, so only general guidance is stated.
+
+A key edge case in enum formatting is when an enum member lacks the expected `Description` or `EnumMember` attribute. In such cases, the `Enums` helper must decide how to produce a friendly label. The exact default behavior is not provided in the context and should be confirmed from code. Consumers should be aware that missing metadata can impact display consistency.
+
+Another edge case is unknown or invalid enum values received from external inputs or persistence. Since the enums are compile-time constructs, they do not inherently validate values from outside sources. Services or DTO mapping layers should validate input against known enum values before using them, especially when parsing values or mapping serialized content.
+
+### Safe Consumption Guidance
+- Validate inputs when parsing enum values from external sources, ensuring they map to defined enum members.
+- Use the `Enums` helper for display and serialization projections to centralize formatting logic.
+- Avoid direct string comparisons with enum names; use typed enums or master keyword constants to prevent mismatch.
+
+Detailed behavior of parsing and default handling is not available in the provided context. Additional documentation should be added once method signatures and logic are available in the source text.
+
+## Related Components
+The enums/keywords directory is part of a shared common library and is referenced by a broader shared infrastructure composition root. That composition root is responsible for registering cross-cutting services such as logging, options, mapping, authentication, caching, and repository/adapters. The enums area complements this by offering a shared vocabulary for identifiers used across those services and layers.
+
+Related components include the controllers, services, repositories, UI/translation layer, and telemetry components described in the context. These components consume the enums and constants to ensure consistent identifiers, status labels, and result codes. The relationships are usage-based: the enums directory provides types and constants, and the consuming layers reference them.
+
+Detailed names of consuming components are not provided in the context, so this section does not list specific classes or services. Links to those components should be added once their documentation pages exist and include explicit references to these enums and constants.
+
+### Relationship Summary
+- **Shared infrastructure composition root** provides startup configuration and is architecturally adjacent to the enums directory.
+- **Controllers/services/repositories** use enums and constants to tag responses, persist values, and interpret domain states.
+- **UI/translation and telemetry** use message/result codes and formatted enum labels for display and logging consistency.
+
+Detailed context not available for specific component names or usage examples beyond those described at a high level in the provided sources.

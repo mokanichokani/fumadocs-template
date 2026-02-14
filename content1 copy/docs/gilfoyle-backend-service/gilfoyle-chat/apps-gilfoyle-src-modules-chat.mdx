@@ -1,0 +1,376 @@
+---
+title: "Chat Module Overview"
+description: "Overview of the NestJS-based chat feature in `apps/gilfoyle/src/modules/chat`: how `ChatModule` composes GraphQL/HTTP/WebSocket transport, application services and repositories to provide conversation and message functionality with real-time updates."
+---
+
+## Purpose & Scope
+
+The chat module in `apps/gilfoyle/src/modules/chat` implements the chat feature for the application. It composes transport-level components (GraphQL resolver, controllers, WebSocket gateway), application services, repositories, entities, DTOs and real-time plumbing. It focuses on conversation and message workflows, including CRUD, validation and DTO mapping.
+
+The module accepts GraphQL, HTTP and WebSocket requests, delegates business logic to service-layer classes such as `ChatService` and conversation/message services, and coordinates persistence through TypeORM/Prisma-style repositories. It also orchestrates authentication/authorization, notifications, attachments, PubSub- and WebSocket-based real-time events, and optional AI/storage integrations.
+
+The directory does not implement low-level ORM internals or cross-cutting subsystems themselves. Instead it integrates with external notification/socket modules, auth, shared modules, TypeORM/transactional adapters and optional AI/storage providers that live outside this feature module.
+
+## Quick Facts
+
+| Artifact                               | Location (manifest)                                                                 | Notes / Role |
+|----------------------------------------|--------------------------------------------------------------------------------------|--------------|
+| `ChatModule`                           | `apps/gilfoyle/src/modules/chat/chat.module.ts`                                      | NestJS module that wires controllers, WebSocket gateway, `ChatService`, repositories and providers; exposes chat over HTTP and sockets and imports TypeORM features plus cross-cutting modules. |
+| `ChatService`                          | `apps/gilfoyle/src/modules/chat/chat.service.ts`                                     | Application service that handles chat business logic: message/room CRUD, validation/formatting, notifications, attachments and optional AI/storage orchestration. |
+| `ChatResolver` (GraphQL)               | `apps/gilfoyle/src/modules/chat/chat.resolver.ts`                                    | GraphQL resolver that exposes chat queries, mutations and subscriptions, enforces auth and uses PubSub for real-time updates. |
+| Chat DTOs                              | `apps/gilfoyle/src/modules/chat/<dtos-directory>`                                    | DTOs that describe conversations, messages, update inputs and pagination connection shapes with decorator-based validation and transformation. |
+| Conversation services                  | `apps/gilfoyle/src/modules/chat/<services-directory>`                                | Services for conversation lifecycle, participants, metadata, access control, transactions and side-effects. |
+| Conversation message services          | `apps/gilfoyle/src/modules/chat/<services-directory>`                                | Services for message lifecycle, persistence, attachments, mentions, notifications and websocket events. |
+| Conversation repositories              | `apps/gilfoyle/src/modules/chat/<repositories-directory>`                            | Repository classes for conversation persistence, relational loading, filtered/paginated queries and transactions. |
+| Conversation message repositories      | `apps/gilfoyle/src/modules/chat/<repositories-directory>`                            | Repository classes for conversation message persistence and query logic, using TypeORM and transactional adapters. |
+| Conversation entities                  | `apps/gilfoyle/src/modules/chat/<entities-directory>`                                | TypeORM entity classes that map conversations to database tables, including relations and timestamps. |
+| Conversation message entities          | `apps/gilfoyle/src/modules/chat/<entities-directory>`                                | TypeORM entity classes that map conversation messages to database tables, including relations and timestamps. |
+| `ConversationMessageRole` enum         | `apps/gilfoyle/src/modules/chat/<conversation-message-role-enum-directory>`          | Canonical enum for message roles (system, user, assistant, function) registered with GraphQL and shared across DTOs and entities. |
+
+## Architecture Overview
+
+### Module composition
+
+- `ChatModule` assembles the chat feature at the NestJS module level.
+- It imports TypeORM-related modules and other cross-cutting modules.
+- It registers `ChatController`, `ChatGateway`, `ChatService` and repository/provider bindings.
+- It exposes chat functionality over HTTP and WebSocket transports.
+
+### Layered responsibilities
+
+- Presentation/transport:
+  - `ChatResolver` handles GraphQL queries, mutations and subscriptions.
+  - Controllers and the WebSocket gateway (referenced by `ChatModule`) handle HTTP and socket-level interactions.
+- Application/service layer:
+  - `ChatService` centralizes chat business logic and orchestration.
+  - Conversation and message services handle more specific lifecycle and transaction workflows.
+- Persistence layer:
+  - Repositories in the chat repositories directory encapsulate TypeORM query logic, pagination and transactional operations.
+- Domain/model layer:
+  - Entities and the `ConversationMessageRole` enum define the conversation and message data model.
+
+### High-level flow
+
+```mermaid
+flowchart TD
+  transport_graphql[GraphQL resolver `ChatResolver`]
+  transport_http[HTTP controllers (via `ChatModule`)]
+  transport_ws[WebSocket gateway (via `ChatModule`)]
+  service_chat[`ChatService`]
+  repo_conversation[Conversation repositories]
+  repo_message[ConversationMessage repositories]
+  entities[Conversation & ConversationMessage entities]
+
+  transport_graphql --> service_chat
+  transport_http --> service_chat
+  transport_ws --> service_chat
+
+  service_chat --> repo_conversation
+  service_chat --> repo_message
+
+  repo_conversation --> entities
+  repo_message --> entities
+
+  service_chat --> transport_ws
+  service_chat --> transport_graphql
+```
+
+## Data Model
+
+### Entities
+
+- Conversation entities
+  - Live in the chat entities directory.
+  - Map conversation properties and relations to database columns.
+  - Use TypeORM decorators and an Active Record-style pattern.
+- ConversationMessage entities
+  - Live in the same entities directory.
+  - Represent individual messages, including relations to conversations, users and attachments.
+  - Use TypeORM entity mappings and timestamps.
+
+### `ConversationMessageRole` enum
+
+- Lives in the conversation message role enum directory.
+- Defines canonical message roles such as system, user, assistant and function.
+- Registers with GraphQL so schemas, DTOs and entities share the same value set.
+- Acts as a single source of truth for validation, serialization and integration with external APIs.
+
+### Class diagram
+
+```mermaid
+classDiagram
+  class Conversation {
+    <<entity>>
+    +id
+    +metadata
+    +relations
+    +timestamps
+  }
+
+  class ConversationMessage {
+    <<entity>>
+    +id
+    +content
+    +role : ConversationMessageRole
+    +timestamps
+    +relations
+  }
+
+  class ConversationMessageRole {
+    <<enum>>
+    +system
+    +user
+    +assistant
+    +function
+  }
+
+  Conversation "1" --> "*" ConversationMessage : has messages
+  ConversationMessage --> ConversationMessageRole : uses role
+```
+
+## Service Responsibilities & Common Flows
+
+### `ChatService` responsibilities
+
+From the `chat.service.ts` context:
+
+- Acts as a NestJS provider in the application/service layer.
+- Handles chat business logic for messages and rooms.
+- Performs create, read, update and delete operations for messages and rooms.
+- Applies validation and formatting rules on inputs.
+- Maps DTOs and identifiers to persistence models through repositories or a Prisma client.
+- Orchestrates notifications, attachments and optional AI/storage operations.
+- Emits events for sockets or notifications after updates.
+
+Conversation-level and message-level services in the chat services directory:
+
+- `ConversationService` (description from context):
+  - Manages conversation lifecycle, participants and metadata.
+  - Enforces access control.
+  - Coordinates transactions and side-effects.
+- `ConversationMessageService` (description from context):
+  - Manages message lifecycle, including persistence.
+  - Handles attachments, mentions and notifications.
+  - Emits websocket-related events.
+
+### Common request lifecycle
+
+A typical client request uses GraphQL transport via `ChatResolver`:
+
+- `ChatResolver` receives GraphQL queries or mutations.
+- It applies authentication/authorization with NestJS guards.
+- It validates and maps GraphQL arguments into DTOs.
+- It calls `ChatService` methods for business logic.
+- `ChatService` interacts with conversation and message repositories.
+- Repositories execute TypeORM queries and transactions against entities.
+- After persistence, `ChatService` triggers notifications and socket events.
+- `ChatResolver` returns DTOs to GraphQL clients and uses PubSub for subscription events.
+
+### Sequence diagram
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant GraphQLResolver as ChatResolver
+  participant ChatSvc as ChatService
+  participant RepoConv as Conversation repositories
+  participant RepoMsg as ConversationMessage repositories
+
+  Client->>GraphQLResolver: send GraphQL mutation/query
+  GraphQLResolver->>GraphQLResolver: auth + DTO validation
+  GraphQLResolver->>ChatSvc: call service method with DTO
+  ChatSvc->>RepoConv: conversation-related persistence
+  ChatSvc->>RepoMsg: message-related persistence
+  RepoConv-->>ChatSvc: conversation entities/metadata
+  RepoMsg-->>ChatSvc: message entities/metadata
+  ChatSvc->>GraphQLResolver: return DTO/result
+  GraphQLResolver-->>Client: GraphQL response
+  ChatSvc->>GraphQLResolver: publish subscription event via PubSub
+```
+
+## Persistence & Repository Patterns
+
+### Repository responsibilities
+
+Repositories in the chat repositories directory:
+
+- Implement repository classes for `Conversation` and `ConversationMessage`.
+- Centralize persistence, CRUD and relation loading for chat domain objects.
+- Implement filtered and paginated queries.
+- Coordinate transactional operations using `@nestjs-cls/transactional` TypeORM adapters.
+- Use DTOs for query and pagination parameters.
+- Hide ORM-specific query builder details from services.
+
+### Relationship to entities
+
+- Conversation repositories operate on Conversation entities from the entities directory.
+- ConversationMessage repositories operate on ConversationMessage entities.
+- Both repositories return hydrated entities or metadata to service-layer callers.
+
+### Class diagram
+
+```mermaid
+classDiagram
+  class ConversationRepository {
+    <<repository>>
+    +create/update/delete
+    +findWithRelations()
+    +paginatedQuery()
+  }
+
+  class ConversationMessageRepository {
+    <<repository>>
+    +create/update/delete
+    +findByConversation()
+    +paginatedQuery()
+  }
+
+  class Conversation {
+    <<entity>>
+  }
+
+  class ConversationMessage {
+    <<entity>>
+  }
+
+  ConversationRepository --> Conversation : manages
+  ConversationMessageRepository --> ConversationMessage : manages
+```
+
+### Repository index
+
+| Repository                          | Primary Responsibility |
+|-------------------------------------|------------------------|
+| Conversation repositories           | Manage conversation persistence, CRUD, relation loading, filtered/paginated queries and transactional operations using TypeORM and transactional adapters. |
+| ConversationMessage repositories    | Manage conversation message persistence, CRUD, filtered/paginated queries and transactional operations using TypeORM and transactional adapters. |
+
+## Real-time Events & Pub/Sub
+
+### Real-time responsibilities
+
+- `ChatResolver`:
+  - Defines GraphQL subscriptions.
+  - Uses a `PubSubEngine` to publish and consume subscription events.
+  - Enforces authentication/authorization for subscription operations.
+- `ChatService`:
+  - Emits events after transactional updates for notifications and sockets.
+  - Coordinates with notification/socket subsystems to broadcast changes.
+- WebSocket gateway (referenced in `ChatModule`):
+  - Sends real-time updates over WebSockets.
+  - Participates in the Observer/Publish–Subscribe pattern.
+
+### Module wiring
+
+- `ChatModule` wires the WebSocket gateway as a provider.
+- It ties together `ChatService`, repositories and the gateway so service methods can trigger real-time events.
+- `ChatResolver` uses PubSub and Injected `ChatService` to expose subscription streams to GraphQL clients.
+
+### Sequence diagram
+
+```mermaid
+sequenceDiagram
+  participant Client as Client (GraphQL/WebSocket)
+  participant ChatResolver as ChatResolver
+  participant ChatSvc as ChatService
+  participant Repo as Chat repositories
+  participant Gateway as WebSocket gateway
+
+  Client->>ChatResolver: send mutation
+  ChatResolver->>ChatSvc: call service method
+  ChatSvc->>Repo: persist conversation/message
+  Repo-->>ChatSvc: persistence result
+  ChatSvc->>Gateway: emit websocket event
+  ChatSvc->>ChatResolver: publish PubSub event
+  ChatResolver-->>Client: subscription payload
+```
+
+## DTOs, Validation and Mapping
+
+### DTO directory
+
+The DTOs directory for the chat module:
+
+- Contains DTOs for:
+  - Conversations.
+  - Conversation messages.
+  - Update inputs.
+  - Paginated connection wrappers and parameters.
+- Uses decorator-based validation and transformation:
+  - Validation with class-validator-style decorators.
+  - Transformation and serialization with class-transformer-style decorators.
+- Contains passive data contracts only and no business logic.
+
+### Role in the architecture
+
+- Acts as the transport boundary between controllers/resolvers and services.
+- Standardizes cursor/limit pagination and conversation filtering.
+- Maps incoming GraphQL/HTTP payloads to service-layer expectations.
+- Shapes responses returned to clients.
+
+### DTOs and service interaction
+
+- `ChatResolver` accepts GraphQL arguments and transforms them into DTO instances.
+- `ChatService` receives these DTOs and maps them to entities or repository query structures.
+- Conversation and message services use DTOs for transaction parameters and pagination.
+
+### Class diagram
+
+```mermaid
+classDiagram
+  class ConversationDTO {
+    <<DTO>>
+    +validationDecorators
+    +paginationFields
+  }
+
+  class ConversationMessageDTO {
+    <<DTO>>
+    +validationDecorators
+    +role : ConversationMessageRole
+  }
+
+  class ConversationEntity {
+    <<entity>>
+  }
+
+  class ConversationMessageEntity {
+    <<entity>>
+  }
+
+  class ChatService {
+    <<service>>
+  }
+
+  ConversationDTO <--> ConversationEntity : maps to/from
+  ConversationMessageDTO <--> ConversationMessageEntity : maps to/from
+  ChatService --> ConversationDTO : consumes
+  ChatService --> ConversationMessageDTO : consumes
+```
+
+## Integration Points & Extension Areas
+
+### ChatModule as integration hub
+
+From `chat.module.ts` context:
+
+- `ChatModule`:
+  - Imports `@nestjs/common` and `@nestjs/typeorm`.
+  - Imports and registers `ChatController`, `ChatGateway`, `ChatService` and repository/provider bindings.
+  - Imports cross-cutting modules such as auth, notifications and shared modules.
+  - Uses DTO/validation libraries.
+
+### External integrations
+
+Within the chat module directory:
+
+- `ChatService` integrates downstream services:
+  - Notifications and socket gateways for event dispatch.
+  - User/profile service interactions.
+  - Logger and configuration providers.
+  - Optional AI and storage/attachment clients.
+- Conversation and message services:
+  - Integrate with user/participant services.
+  - Integrate with attachment/file and notification/socket services.
+  - Use transactional/unit-of-work decorators for cross-cutting transaction management.
+
+These integrations enter the module through providers defined and wired in `ChatModule`, keeping the feature cohesive while depending on external infrastructure.

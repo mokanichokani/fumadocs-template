@@ -1,0 +1,225 @@
+---
+title: "CoreApp HTTP Service Adapters"
+description: "This page documents the CoreApp HTTP Service Adapters in common/Nvest.Common.CoreApp/Adapters, a set of asynchronous adapter classes that map domain DTOs to external microservices. It explains the scope, structure, usage patterns, and integration concerns such as standardized API calling, JSON (de)serialization, and error/logging plumbing. The page is important for understanding how the infrastructure/integration layer mediates between application logic and remote HTTP services."
+---
+
+## Purpose & Scope
+
+The `common/Nvest.Common.CoreApp/Adapters` folder contains asynchronous adapter classes that act as thin HTTP clients mapping domain DTOs to multiple external microservices. These adapters address a recurring integration problem: application/business logic needs consistent, reliable access to external services without repeating transport-layer concerns such as URL composition, JSON serialization, HTTP invocation, and response normalization. By centralizing those responsibilities, the folder provides a uniform gateway to remote services while keeping calling code focused on domain tasks.
+
+Architecturally, this directory sits in the infrastructure/integration layer. It mediates between application logic and remote HTTP APIs by translating domain DTOs into API request shapes and normalizing external responses back into `GenericAPIResponse<T>` or domain DTOs. This layer also centralizes standardized error and logging plumbing so that failures are handled consistently across all outbound integrations. The pattern expressed across the folder is a consistent Adapter/Facade approach that hides HTTP concerns from the application layer.
+
+This documentation covers the adapters that are explicitly described in the provided context and code snippet availability list, with emphasis on how they perform API calls, use centralized helpers (`APICalling`, `MessageWrapperStatic`, `CommonUtils.GetJsonSerializerOptions`), and return standardized response wrappers. It documents the shared patterns, dependencies, and integration boundaries without assuming implementation details that are not present in the context.
+
+Out of scope are undocumented behaviors, internal business rules beyond the light validation/enrichment noted in the context, and per-endpoint details that are not visible in the provided summaries. Detailed signatures for specific methods are not included unless they are explicitly listed in the context. This page focuses on the adapter responsibilities and integration contracts rather than on business logic, UI interactions, or database persistence.
+
+## Quick Facts
+
+The following table summarizes the key metadata and architectural characteristics of the adapter directory for quick reference.
+
+| attribute | value | description | example |
+| --- | --- | --- | --- |
+| pageId | `common/Nvest.Common.CoreApp/Adapters` | Documentation page identifier aligned to repository path | `common/Nvest.Common.CoreApp/Adapters` |
+| category | Infrastructure / Integration | The folder acts as a gateway to external HTTP services | Adapter classes for external microservices |
+| layer designation | Infrastructure/Integration layer | Mediates between application logic and remote HTTP APIs | Thin HTTP client facades |
+| primary concerns | Service-to-service integration, transport mapping, error/logging plumbing | Centralized API calling and response normalization | `GenericAPIResponse<T>` wrapper usage |
+| async usage | Extensive `async/await` patterns | All adapters are asynchronous HTTP callers | `SaveQuotationAsync`, `GetWFStateMasterAsync` (context examples) |
+| serialization | JSON (de)serialization via System.Text.Json and Newtonsoft.Json | Mixed JSON libraries used across adapters | `JsonSerializer` and `JsonConvert` |
+| response standardization | `GenericAPIResponse<T>` and DTO returns | Normalizes success/error responses from remote services | `GenericAPIResponse<List<...>>` |
+| composition integration | Registered via shared infrastructure composition root | Adapters are wired into DI through shared bootstrap | Composition root registers adapters |
+| flow evidence | Limited to context summaries | Detailed interaction flows require source inspection | Mentioned in notes |
+
+## Architecture/Structure
+
+The adapters in `common/Nvest.Common.CoreApp/Adapters` are organized as a set of service-specific façade classes. Each adapter encapsulates outbound HTTP calls for a particular external microservice domain, such as configuration, customer management, transactions, or user management. This organization reduces coupling between application code and transport concerns by providing a single, stable integration surface per external service domain.
+
+Across the directory, adapters share a consistent structure: a constructor that accepts injected dependencies (such as `IConfiguration`, `ILogger`, `APICalling`, and optionally `IMessageWrapper` or `IHttpContextAccessor`), a collection of asynchronous methods that map DTOs to HTTP requests, and response normalization logic that returns `GenericAPIResponse<T>` or domain DTOs. The context indicates widespread use of centralized utilities for URL resolution (`MessageWrapperStatic.GetResourceKey`), serialization configuration (`CommonUtils.GetJsonSerializerOptions`), and fire-and-forget logging (`_logger.LogAsyncFireAndForget`).
+
+The architecture prioritizes decoupling and integration consistency. Each adapter acts as a boundary object, translating application DTOs into the shape expected by a given microservice and translating JSON responses into strongly typed DTOs or standardized response wrappers. This avoids duplicating HTTP and serialization code in application services, and it also centralizes error handling and logging across external integrations.
+
+### Directory Overview
+
+Key adapters called out in the context include:
+
+- `CommonConfigAdapter`: remote configuration access with a `Condition` DTO for filter clauses.
+- `CustomerAdapter`: customer service integration with mapping and DTO orchestration.
+- `ProductConfigAdapter`: product configuration service gateway with numerous lookup methods.
+- `BuySellTransactionAdapter`: buy/sell transaction API facade for quotations and journey details.
+- `CommonTransactionAdapter`: common transactional utilities (document paths, notifications, etc.).
+- `ApiConfigAdapter`: API configuration management and master data access.
+- `BuySellConfigAdapter`: configuration and template APIs for buy/sell features.
+- `PASTransactionAdapter`: PAS integration for policy and receipt operations.
+- `UserManagementAdapter`: user identity, session, and document operations.
+
+### Structural Class Diagram
+
+```mermaid
+classDiagram
+    direction LR
+    class AdaptersDirectory {
+      <<directory>>
+      Asynchronous HTTP client adapters
+    }
+    class CommonConfigAdapter
+    class CustomerAdapter
+    class ProductConfigAdapter
+    class BuySellTransactionAdapter
+    class CommonTransactionAdapter
+    class ApiConfigAdapter
+    class BuySellConfigAdapter
+    class PASTransactionAdapter
+    class UserManagementAdapter
+
+    AdaptersDirectory --> CommonConfigAdapter : contains
+    AdaptersDirectory --> CustomerAdapter : contains
+    AdaptersDirectory --> ProductConfigAdapter : contains
+    AdaptersDirectory --> BuySellTransactionAdapter : contains
+    AdaptersDirectory --> CommonTransactionAdapter : contains
+    AdaptersDirectory --> ApiConfigAdapter : contains
+    AdaptersDirectory --> BuySellConfigAdapter : contains
+    AdaptersDirectory --> PASTransactionAdapter : contains
+    AdaptersDirectory --> UserManagementAdapter : contains
+
+    note for CommonConfigAdapter "Adapts CommonConfig service calls; uses Condition DTO"
+    note for CustomerAdapter "CustomerService integration; DTO mapping and HTTP calls"
+    note for ProductConfigAdapter "ProductConfig service gateway with many lookup methods"
+```
+
+## Key Components
+
+Each adapter class in this folder represents a service-specific integration point. The adapters perform similar responsibilities: composing URLs based on configuration and message keys, serializing request DTOs into JSON, invoking an `APICalling` wrapper, and deserializing results into `GenericAPIResponse<T>` or domain DTOs. Logging and error-handling are standardized through `_logger.LogAsyncFireAndForget` and response wrapping logic. Because these adapters are thin and service-specific, they limit business logic to light validation/enrichment as stated in the context.
+
+The most consistently documented pattern is the use of `GenericAPIResponse<T>` as a transport envelope for responses. This suggests that calling services are expected to examine status indicators and message data from the wrapper, rather than relying solely on HTTP status codes. The context also highlights the use of both `System.Text.Json` and `Newtonsoft.Json`, indicating mixed serialization practices that must be handled carefully in integration scenarios.
+
+### Component Reference Table
+
+| componentName | type | targetServiceDomain | responsibilities | inputs | outputs | usageNotes | example |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `CommonConfigAdapter` | Adapter class | CommonConfig service | Build URLs, serialize request DTOs, call `aPICalling.CallAPI`, deserialize `GenericAPIResponse<T>`, provide configuration DTOs, define `Condition` DTO | Configuration request DTOs and `Condition` filters | `GenericAPIResponse<T>` or DTO lists | Uses `MessageWrapperStatic.GetResourceKey` and `CommonUtils.GetJsonSerializerOptions`; logs via `_logger.LogAsyncFireAndForget` | Methods for configuration lookups returning strongly typed DTOs (e.g., activity master and document master DTOs) |
+| `CustomerAdapter` | Adapter class | CustomerService | Translate and map customer-related DTOs, call remote endpoints, handle localized error messages | Customer request DTOs and query parameters | `GenericAPIResponse<T>` or primitive results | Encapsulates mapping between domain models and API shapes; uses JSON via `JsonConvert` and `JsonSerializer` | Fetching customer by PAN or updating recommendation dates (context examples) |
+| `ProductConfigAdapter` | Adapter class | ProductConfig service | Centralize product configuration calls, rule evaluations, and lookups | Product configuration DTOs | `GenericAPIResponse<T>` of product DTOs | Uses injected `IConfiguration`, `ILogger`, `APICalling`, `IMessageWrapper` | Retrieval of product masters, keywords, settings, and rate table dependencies |
+| `BuySellTransactionAdapter` | Adapter class | BuySellTransaction service | Map buy/sell DTOs to remote calls, save quotations, retrieve journey and quotation details | Quotation and journey request DTOs | `GenericAPIResponse<T>` or DTOs | Thin wrapper around external buy/sell transaction APIs | `SaveQuotationAsync`, `GetJourneyDetailAsync` (context examples) |
+| `CommonTransactionAdapter` | Adapter class | CommonTransaction service | Centralize shared transactional APIs (documents, notifications, KYC, URLs) | Transactional DTOs | `GenericAPIResponse<T>` | Standardizes remote-call plumbing and logging | `SaveDocumentPathsAsync`, `SendNotificationAsync` (context examples) |
+| `ApiConfigAdapter` | Adapter class | ApiConfig service | Manage API configuration endpoints, save/retrieve master records | API configuration DTOs | `GenericAPIResponse<T>` or DTOs | Uses `MessageWrapperStatic` keys for URL resolution | `SaveAPIRequestMasterAsync`, `GetApiServiceMasterAsync` |
+| `BuySellConfigAdapter` | Adapter class | BuySellConfig service | Translate and forward buy/sell template and configuration requests | Template and configuration DTOs | `GenericAPIResponse<T>` | Reads `RegCode` from `IHttpContextAccessor` with default | `GetTemplateListIdAsync`, `ValidateTemplateAsync` |
+| `PASTransactionAdapter` | Adapter class | PAS transaction service | Map domain DTOs to PAS API calls and normalize responses | Policy, receipt, and proposal DTOs | `GenericAPIResponse<T>` | Logs and rethrows exceptions; uses `MessageWrapperStatic` | `GetPolicyInfoAsync`, `SaveReceiptAsync` |
+| `UserManagementAdapter` | Adapter class | User Management service | Map user-related DTOs to external calls, normalize responses | User and session DTOs | `GenericAPIResponse<T>` or DTOs | Uses query-building helpers and mixed JSON libraries | `GetUserDetailsByFieldAsync`, `SaveSessionAsync` |
+
+### Code Examples
+
+Detailed code examples are not available in the provided context. The code snippets are listed as available, but their contents are not included in this documentation input, so exact line-by-line examples cannot be reproduced without source inspection. When authoring or reviewing adapter implementations, consult the following files directly:
+
+- `common/Nvest.Common.CoreApp/Adapters/CommonConfigAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/CustomerAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/ProductConfigAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/BuySellTransactionAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/CommonTransactionAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/ApiConfigAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/BuySellConfigAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/PASTransactionAdapter.cs`
+- `common/Nvest.Common.CoreApp/Adapters/UserManagementAdapter.cs`
+
+## Usage/Integration
+
+These adapters are intended to be called asynchronously from application or service-layer code. Typical usage follows a consistent pattern: the caller prepares a request DTO, invokes an adapter method (which internally serializes the DTO and calls the external service), and then handles the returned `GenericAPIResponse<T>` or domain DTO result. This approach standardizes outbound integration and minimizes transport-specific logic in higher layers.
+
+In this directory, all adapters use `async/await` and remote calls are performed through an `APICalling` abstraction. This indicates a deliberate design choice to centralize HTTP handling, which simplifies testing and keeps retry/error-handling decisions consistent across services. The adapters return standardized responses, so callers are expected to check response status and error metadata rather than relying on raw HTTP responses.
+
+### Typical Invocation Pattern
+
+- Prepare a strongly typed request DTO appropriate for the target adapter method.
+- Call the adapter’s async method (e.g., `GetPolicyInfoAsync`, `SaveQuotationAsync`, `GetUserDetailsByFieldAsync`).
+- Receive `GenericAPIResponse<T>` or a domain DTO depending on the method design.
+- Inspect response status and message data; log or propagate errors as needed.
+
+### Response Handling Considerations
+
+The context indicates that adapters often inspect `HttpStatusCode`, deserialize JSON responses into `GenericAPIResponse<T>`, and then return that wrapper regardless of HTTP status when possible. This allows the caller to handle failures in a uniform manner and maintain consistent error processing across service boundaries. Some adapters also rethrow exceptions after logging, which means callers should be prepared to catch exceptions even when using standardized response wrappers.
+
+### Sequence Diagram: Typical Flow
+
+```mermaid
+sequenceDiagram
+    participant App as Application Layer
+    participant Adapter as Service Adapter
+    participant API as External Microservice
+    participant Wrapper as APICalling Wrapper
+
+    App->>Adapter: Invoke async adapter method with DTO
+    Adapter->>Wrapper: CallAPI(HttpMethod, URL, JSON payload)
+    Wrapper->>API: HTTP request
+    API-->>Wrapper: HTTP response (JSON)
+    Wrapper-->>Adapter: Raw response content + status
+    Adapter->>Adapter: Deserialize JSON into GenericAPIResponse<T>
+    Adapter-->>App: Return GenericAPIResponse<T> or DTO
+
+    Note over Adapter: Logging via _logger.LogAsyncFireAndForget
+    Note over Adapter: Serialization uses JsonSerializer or JsonConvert
+```
+
+## Dependencies/Relationships
+
+The adapters depend on a set of shared infrastructure components that support consistent integration behavior. The most central dependency is the `APICalling` wrapper, which abstracts the HTTP transport details. This wrapper is used by each adapter’s async methods to perform HTTP GET/POST/PUT requests and to normalize raw responses. Adapters also rely on `MessageWrapperStatic.GetResourceKey` (and related message wrapper utilities) to resolve endpoint URLs from configuration or resource keys, which keeps URL composition centralized and configurable.
+
+Serialization and deserialization are handled using a combination of `System.Text.Json.JsonSerializer` with `CommonUtils.GetJsonSerializerOptions` and `Newtonsoft.Json` (`JsonConvert`, `JObject`). This mixed-library approach is consistent across multiple adapters and is highlighted as a design concern. Logging is performed via a standard `_logger.LogAsyncFireAndForget` mechanism, indicating an asynchronous logging strategy in the integration layer.
+
+The directory is tied into the broader system via a composition root directory that registers adapters and shared utilities in the dependency injection container. This means the adapters are intended to be injected into application services rather than instantiated manually, improving testability and centralizing configuration.
+
+### Dependency Flow Diagram
+
+```mermaid
+flowchart TD
+    App[Application/Business Logic] --> AdapterDir[Adapters Directory]
+    AdapterDir --> CommonConfigAdapter
+    AdapterDir --> CustomerAdapter
+    AdapterDir --> ProductConfigAdapter
+    AdapterDir --> BuySellTransactionAdapter
+    AdapterDir --> CommonTransactionAdapter
+    AdapterDir --> ApiConfigAdapter
+    AdapterDir --> BuySellConfigAdapter
+    AdapterDir --> PASTransactionAdapter
+    AdapterDir --> UserManagementAdapter
+
+    CommonConfigAdapter --> APICalling[APICalling Wrapper]
+    CustomerAdapter --> APICalling
+    ProductConfigAdapter --> APICalling
+    BuySellTransactionAdapter --> APICalling
+    CommonTransactionAdapter --> APICalling
+    ApiConfigAdapter --> APICalling
+    BuySellConfigAdapter --> APICalling
+    PASTransactionAdapter --> APICalling
+    UserManagementAdapter --> APICalling
+
+    APICalling --> External[External Microservices]
+    AdapterDir --> CompositionRoot[Shared Infrastructure Composition Root]
+
+    note right of CompositionRoot: Registers adapters, logging, configuration, and shared utilities
+```
+
+## Error Handling/Edge Cases
+
+Error handling across adapters is standardized but not entirely uniform. The context indicates that adapters commonly inspect HTTP status codes, deserialize response payloads into `GenericAPIResponse<T>`, and use `_logger.LogAsyncFireAndForget` for exception logging. In many cases, errors are wrapped into standardized response objects rather than thrown, allowing callers to handle failures consistently.
+
+However, the context also notes inconsistent exception rethrowing practices such as `throw ex;`, which can reset the original stack trace. This is a potential integration risk and can make debugging more difficult. Callers should therefore be prepared to handle both error responses and thrown exceptions depending on the adapter method and failure mode.
+
+### Expected Edge Cases
+
+- Remote API failures leading to non-`HttpStatusCode.OK` responses; adapters typically translate these into error `GenericAPIResponse<T>` instances.
+- Serialization or deserialization errors, especially given mixed use of `System.Text.Json` and `Newtonsoft.Json` across different methods.
+- Null or unexpected response bodies, which adapters may handle by returning empty or error wrappers.
+- Light validation/enrichment performed before remote calls, which may affect request payload shape and error handling.
+
+### Mixed JSON Libraries
+
+Adapters frequently use both `System.Text.Json` and `Newtonsoft.Json` (`JsonConvert`, `JObject`) within the same class or across different methods. This can introduce subtle differences in serialization behavior, such as property naming policies or handling of null values. When extending or debugging adapter behavior, ensure that the serializer choice matches the expected remote service contract and consider the potential for inconsistencies across adapters.
+
+## Related Components
+
+The adapters are closely associated with shared infrastructure and composition logic that wires them into the application. The following table lists related components that influence adapter behavior or are commonly referenced during integration work. The list is limited to the components explicitly described in the provided context.
+
+| relatedComponent | type | relationship | usageNotes | example |
+| --- | --- | --- | --- | --- |
+| Shared infrastructure composition root directory | Directory | Registers adapters and cross-cutting services into dependency injection | Provides DI registrations for logging, options, adapters, and HTTP clients | ServiceCollection helper that wires adapters into the container |
+| `common/Nvest.Common.CoreApp/Adapters` | Directory | Integration layer of asynchronous HTTP client adapters | Contains the adapter classes documented in this page | `CommonConfigAdapter`, `CustomerAdapter`, `ProductConfigAdapter` |
+
+When extending adapter behavior or troubleshooting integration issues, consult the composition root to verify DI registrations, configuration loading, and shared infrastructure utilities. For service-specific behavior, refer to the adapter file in this directory and cross-reference the corresponding external microservice contract.

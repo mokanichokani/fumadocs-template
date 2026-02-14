@@ -1,0 +1,12 @@
+{
+  "root": true,
+  "title": "Vyaasa",
+  "pages": [
+    "repository-overview-infrastructure",
+    "gilfoyle-backend-service",
+    "gilfoyle-ai-knowledge-features",
+    "pixel-frontend-application",
+    "kotler-cms-frontend-libraries",
+    "cross-cutting-modules-shared-concepts"
+  ]
+}

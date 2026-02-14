@@ -1,0 +1,222 @@
+---
+title: "Auth Services & Token Management"
+description: "TokenService documentation for JWT access and refresh token creation, signing, verification, refresh, invalidation, and coordination with token persistence, rotation, and blacklist logic in the gilfoyle auth module."
+---
+
+## Purpose & Scope
+
+`TokenService` in `apps/gilfoyle/src/modules/auth/services/token.service.ts` belongs to the authentication subsystem of the gilfoyle app. It operates in the application/service layer and acts as a NestJS provider. It coordinates authentication tokens and their interaction with crypto, configuration, and token persistence.
+
+`TokenService` handles creation, signing, verification, refreshing, and invalidation of authentication tokens, typically JWT access and refresh tokens. It delegates cryptographic work to `JwtService` and related crypto helpers and collaborates with a token store that uses a repository/DB/Redis. This page focuses on these responsibilities and their relationships.
+
+This documentation only covers behavior visible in the provided context and summary. It does not describe method-level signatures, detailed payload formats, or internal algorithms beyond what the context states.
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| File path | `apps/gilfoyle/src/modules/auth/services/token.service.ts` |
+| Main class | `TokenService` |
+| Layer | Application/service layer in the authentication module |
+| Framework role | NestJS provider (singleton via Dependency Injection) |
+| Primary responsibility | Create, sign, verify, refresh, and invalidate authentication tokens |
+| Token types | JWT access tokens and refresh tokens (authentication tokens) |
+| Crypto dependency | `@nestjs/jwt` `JwtService`, Node `crypto` module |
+| Configuration dependency | `ConfigService` (application configuration for tokens) |
+| Persistence dependency | Token repository / DB / Redis-backed token store (repository-style) |
+| Blacklist support | Coordinates token blacklist logic via the token store |
+| Rotation support | Coordinates refresh-token persistence and rotation |
+| Transactional support | Uses `@nestjs-cls/transactional` for transactional behavior |
+| Architectural patterns | Service layer, Dependency Injection, Repository collaboration, Factory-like token string creation |
+
+## Architecture Overview
+
+`TokenService` sits inside the authentication module under `apps/gilfoyle/src/modules/auth`. The broader auth module also includes a GraphQL resolver, an `AuthService`, and a module that wires Passport/JWT strategies, token handling, and user persistence.
+
+Within this module:
+
+- `TokenService` acts as an application/service-layer component.
+- The auth module wires `JwtModule`, Passport strategies, and user repositories.
+- The GraphQL resolver maps login, signup, refresh, logout, and current-user flows to service calls, which in turn use `TokenService` for token handling.
+
+`TokenService` dependencies (per context):
+
+- `JwtService` from `@nestjs/jwt` for JWT operations.
+- `ConfigService` for token-related configuration.
+- Node `crypto` module for cryptographic helpers.
+- A token store (repository-style) backed by DB/Redis for persistence and blacklisting.
+- `@nestjs/common` decorators/providers to register as a NestJS service.
+- `@nestjs-cls/transactional` for transactional support during token persistence or rotation.
+
+### Architecture Flow (Mermaid)
+
+```mermaid
+flowchart LR
+  graphqlResolver[GraphQL Resolver (auth module)] --> authService[AuthService]
+  authService --> tokenService[TokenService]
+  tokenService --> jwtService[JwtService (@nestjs/jwt)]
+  tokenService --> configService[ConfigService]
+  tokenService --> cryptoModule[Node crypto]
+  tokenService --> tokenStore[Token Store (DB/Redis, repository-style)]
+```
+
+## Token Lifecycle
+
+`TokenService` manages the lifecycle of authentication tokens. The context describes these main operations:
+
+- Creation and signing of JWT access tokens.
+- Creation and signing of JWT refresh tokens.
+- Verification of tokens (delegated to `JwtService`/crypto).
+- Refreshing tokens, including rotation and persistence logic for refresh tokens.
+- Invalidation of tokens, including blacklist interaction via the token store.
+
+`TokenService` behavior (per summary):
+
+- Methods accept user identities or credential/refresh-token inputs.
+- Methods delegate cryptographic operations to NestJS `JwtService`, Node `crypto`, and configuration.
+- Methods optionally persist or revoke refresh tokens via a repository/DB/cache.
+- Methods return token strings or decoded payloads.
+
+Signature-level details and concrete method names are not available. The following sequence reflects only the responsibilities from the context.
+
+### Token Lifecycle Sequence (Mermaid)
+
+```mermaid
+sequenceDiagram
+  participant Client as Client / Resolver
+  participant AuthService as AuthService
+  participant TokenService as TokenService
+  participant JwtService as JwtService
+  participant TokenStore as Token Store (DB/Redis)
+
+  Client->>AuthService: login / refresh / logout request
+  AuthService->>TokenService: identity or refresh-token input
+  TokenService->>JwtService: create/sign access & refresh tokens
+  TokenService->>TokenStore: persist/update/blacklist refresh token
+  JwtService-->>TokenService: signed token strings / decoded payload
+  TokenService-->>AuthService: tokens or payloads
+  AuthService-->>Client: GraphQL response with auth tokens
+```
+
+## Persistence, Rotation & Blacklist Strategy
+
+`TokenService` coordinates persistence, rotation, and blacklist handling for refresh tokens. The context states:
+
+- `TokenService` collaborates with a token repository/DB/Redis.
+- It manages refresh-token persistence.
+- It handles refresh-token rotation.
+- It enforces blacklist logic for invalidation.
+- It has transactional support via `@nestjs-cls/transactional`.
+
+Observed roles:
+
+- On issuance or refresh, `TokenService` persists or updates refresh tokens in the token store.
+- On invalidation (e.g., logout), `TokenService` uses the token store to revoke or blacklist tokens.
+- Transactional behavior wraps persistence/rotation operations to keep consistency.
+
+Exact repository interface, transaction boundaries, and specific blacklist structures are not available in the context.
+
+### Persistence & Rotation Flow (Mermaid)
+
+```mermaid
+flowchart TD
+  start[Start refresh / issue flow] --> issueCall[AuthService calls TokenService]
+  issueCall --> createTokens[Create & sign access/refresh tokens]
+  createTokens --> decidePersist[Handle refresh-token persistence/rotation]
+  decidePersist --> tokenStore[Token Store (DB/Redis)]
+  tokenStore --> maybeBlacklist[Apply blacklist logic for old/invalid refresh tokens]
+  maybeBlacklist --> commitTx[Transactional commit (@nestjs-cls/transactional)]
+  commitTx --> end[Return tokens / payloads]
+```
+
+### Token Store Roles Table
+
+| Store | Role | Notes |
+| --- | --- | --- |
+| DB-backed token store | Persist refresh tokens | Repository-style collaborator; `TokenService` coordinates refresh-token persistence and rotation. |
+| Redis-backed token store | Cache or store tokens/blacklist | Context states DB/Redis backing; `TokenService` coordinates blacklist logic using this store. |
+
+## Public Provider Surface & Integration Points
+
+The context describes `TokenService` as follows:
+
+- Primary exported service class in `token.service.ts`.
+- Registered as a NestJS provider via `@nestjs/common` decorators.
+- Available as a singleton in the application context.
+- Exposes methods that:
+  - Accept user identities or credential/refresh-token inputs.
+  - Delegate crypto to `JwtService` and Node `crypto`.
+  - Use `ConfigService` for token configuration.
+  - Interact with an application-side token repository/DB/Redis.
+  - Return token strings or decoded payloads.
+
+Integration points:
+
+- `AuthService` calls `TokenService` to issue, refresh, verify, and invalidate tokens.
+- GraphQL resolver calls `AuthService`, which relies on `TokenService` for token handling.
+- The auth module wires `JwtModule`, Passport strategies, and user persistence; `TokenService` joins this module as a provider.
+
+Exact method names, DTOs, or argument shapes are not available.
+
+### Provider & Dependency Diagram (Mermaid)
+
+```mermaid
+classDiagram
+  class TokenService {
+    <<Nest Provider>>
+    // Methods: creation, signing, verification, refresh, invalidation
+  }
+
+  class JwtService {
+    <<Nest Provider>>
+  }
+
+  class ConfigService {
+    <<Nest Provider>>
+  }
+
+  class TokenStore {
+    <<Repository-style>>
+  }
+
+  TokenService --> JwtService : delegates JWT operations
+  TokenService --> ConfigService : reads token config
+  TokenService --> TokenStore : persists/blacklists refresh tokens
+```
+
+## Security & Operational Considerations
+
+Security-relevant responsibilities from the context:
+
+- `TokenService` creates and signs JWT access and refresh tokens.
+- It verifies tokens via `JwtService` and crypto.
+- It refreshes tokens and coordinates rotation.
+- It invalidates tokens and coordinates blacklist logic with the token store.
+
+Operational concerns based on described behavior:
+
+- Token persistence and blacklist logic depend on DB/Redis-backed stores.
+- Transactional support (`@nestjs-cls/transactional`) affects refresh-token persistence and rotation.
+- `TokenService` acts as a central place to coordinate token operations for login, signup, refresh, logout, and current-user flows through the auth module.
+
+The context does not expose configuration values, expiration times, or specific security policies.
+
+## Troubleshooting & Evidence Gaps
+
+Practical checks based on available context:
+
+- Verify `TokenService` registration in the auth module as a NestJS provider.
+- Confirm that `AuthService` uses `TokenService` for login, refresh, logout, and current-user flows.
+- Confirm `JwtService`, `ConfigService`, and token store instances are injected into `TokenService`.
+- Validate that refresh-token persistence and blacklist logic interact with DB/Redis as expected.
+- Check that transactional decorators from `@nestjs-cls/transactional` surround refresh/rotation logic where needed.
+
+Evidence gaps due to missing detailed code:
+
+- Method names, signatures, and return types in `TokenService` (context only states generic behavior).
+- Exact shape of access and refresh token payloads.
+- Specific configuration keys read from `ConfigService`.
+- Exact repository interface for the token store and its transaction boundaries.
+- Detailed behavior of GraphQL resolver and `AuthService` beyond their high-level descriptions.
+
+Where these details are required, further code inspection of `apps/gilfoyle/src/modules/auth/services/token.service.ts` and related auth module files is necessary. The current documentation reflects only the high-level behavior provided in the context.

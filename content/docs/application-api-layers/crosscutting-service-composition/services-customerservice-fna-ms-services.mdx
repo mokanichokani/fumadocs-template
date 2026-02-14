@@ -1,0 +1,211 @@
+---
+title: "CustomerService_FNA_MS – Service Interfaces & Implementations"
+description: "This page documents the service-layer interfaces and concrete implementations in the CustomerService_FNA_MS microservice, focusing on customer, prospect, goal, and FNA orchestration. It explains how async Task-based services coordinate validation, DTO/entity mapping, repository interactions, localization, and integrations. The scope is limited to the service-layer contracts and implementations provided in the current code context."
+---
+
+## Purpose & Scope
+The CustomerService_FNA_MS service layer exists to coordinate business logic for customer, prospect, goals, and Financial Needs Analysis (FNA) operations in a microservice boundary. The context indicates that controllers hand off DTO-based requests to service interfaces, which then orchestrate validation, mapping, repository access, and external integration. This layer is the primary place where asynchronous Task-based operations are wrapped in a standardized `GenericAPIResponse<T>` envelope so that the rest of the application receives consistent responses.
+
+The service layer is central to mediating between inbound API requests and lower-level persistence or integration components. Customer and prospect operations explicitly involve validation, DTO↔entity transformation, and interaction with repositories or adapters. The context also describes integration with external services such as KYC checks, cloud storage, and audit/logging components, which positions the services as orchestration points rather than simple CRUD facades. This is important because it establishes a clear boundary: controller logic stays thin, and complex workflows are consolidated in the service classes.
+
+This documentation covers the service-layer interfaces and implementations for the customer, prospect, goal, and FNA domains. It focuses on async Task-based service contracts, the use of `GenericAPIResponse<T>`, validation flows, entity mapping helpers, and repository/adapter interactions. It also captures the patterns of soft delete for goal plans, message localization hooks, and metadata augmentation for FNA retrieval when prospects are involved.
+
+Out of scope are controller implementations, repository implementations, entity definitions, and any infrastructure or middleware not shown in the provided context. Standard repository files (such as `README.md`, `CONTRIBUTING.md`, `LICENSE`, `CHANGELOG.md`, and `CODE_OF_CONDUCT.md`) are explicitly missing from the provided evidence, so they are not documented. If methods or classes are referenced but not present in the code snippets, this page notes the limitation rather than attempting to infer missing details.
+
+Architecturally, the service layer operates within an ASP.NET Core composition root that wires dependencies such as DbContexts, repositories, services, and validators. A separate dependency-composition directory for the Customer FNA module suggests a modular assembly approach that keeps service orchestration separate from infrastructure wiring. This aligns with common service-layer patterns where interfaces are declared in a dedicated directory and implementations are in a separate folder for DI registration and testing.
+
+## Quick Facts
+The following table provides a concise reference for the key metadata and patterns of the service layer. It highlights the microservice context, service domains, and architectural patterns that are consistently mentioned in the evidence.
+
+| Name | Type | Description | Default | Example |
+| --- | --- | --- | --- | --- |
+| Page Title | Metadata | Title of this documentation page. | CustomerService_FNA_MS – Service Interfaces & Implementations | CustomerService_FNA_MS – Service Interfaces & Implementations |
+| Page ID | Metadata | Unique identifier for documentation routing. | Services/CustomerService_FNA_MS/Services | Services/CustomerService_FNA_MS/Services |
+| Primary Domains | Scope | Business domains covered by the service layer. | Customer, Prospect, Goals, FNA | Customer onboarding and FNA retrieval |
+| Service Contract Style | Pattern | Async Task-based service methods returning `GenericAPIResponse<T>`. | Task + GenericAPIResponse | `Task<GenericAPIResponse<T>>` in service interfaces |
+| DTO Usage | Pattern | Input/output types are DTOs for transport across layers. | DTO-based inputs/outputs | Customer DTOs and goal plan DTOs |
+| Mapping & Validation | Responsibility | Service implementations map DTOs↔entities and perform validation. | Required | Validation before persistence or external calls |
+| Repository/Adapter Access | Responsibility | Services use repositories/adapters for persistence and integration. | Required | CustomerService and ProspectService orchestration |
+| Localization & Messages | Responsibility | Message wrapper/localization references for responses and updates. | Required | Goal services updating message resources |
+| Dependency Injection | Pattern | Services are wired via composition root and DI. | Required | ASP.NET Core startup configuration |
+| External Integrations | Responsibility | KYC, cloud storage, auditing, and other integrations. | Optional per service | CustomerService KYC checks and cloud storage |
+
+## Architecture/Structure
+The service layer is organized into interface and implementation directories, separating contracts from concrete orchestration logic. The interfaces define async Task-based methods that return `GenericAPIResponse<T>` and accept DTOs, making them stable entry points for controllers and other consumers. Implementations provide the actual orchestration for validation, mapping, persistence, and external integration.
+
+The presence of multiple “service implementation” directories indicates a modular structure. One directory focuses on broader customer service orchestration (onboarding, account management, validation, external integration), while another directory encapsulates customer/prospect/goal/FNA logic with message localization and auditing. Additionally, a dependency-composition directory for the Customer FNA module is responsible for assembling repositories, adapters, logging, configuration, and transaction/message wrappers. This indicates a clean separation between business logic and dependency assembly.
+
+The composition root (startup/configuration) ties these pieces together. It wires services and repositories into the DI container, configures middleware, and sets up cross-cutting concerns like FluentValidation and health checks. Service interfaces are registered to their implementations in this layer, enabling controllers to depend on abstractions rather than concrete classes.
+
+### Structural Diagram
+The following class diagram provides a structural grouping of directories and their responsibilities based on the provided context.
+
+```mermaid
+classDiagram
+class InterfacesDir {
+  <<Directory>>
+  Service interfaces for customer/prospect/goals/FNA
+  Async Task contracts with GenericAPIResponse
+}
+class InterfacesDirAlt {
+  <<Directory>>
+  Additional interfaces for goals/FNA/OTP/bulk
+}
+class ImplementationsDir {
+  <<Directory>>
+  Customer/Prospect/Goals/FNA implementations
+  Validation, mapping, repositories, localization
+}
+class ImplementationsDirAlt {
+  <<Directory>>
+  Additional service implementations
+}
+class CustomerBusinessDir {
+  <<Directory>>
+  Customer-related business services
+  Onboarding, profile/account mgmt, external integration
+}
+class DependencyCompositionDir {
+  <<Directory>>
+  Customer FNA module composition
+  Repositories, adapters, logging, message wrapper
+}
+class CompositionRoot {
+  <<Directory>>
+  ASP.NET Core startup/configuration
+  DI registration and cross-cutting setup
+}
+
+InterfacesDir <.. ImplementationsDir : implemented by
+InterfacesDirAlt <.. ImplementationsDirAlt : implemented by
+CustomerBusinessDir ..> DependencyCompositionDir : depends on
+ImplementationsDir ..> DependencyCompositionDir : depends on
+CompositionRoot ..> InterfacesDir : registers
+CompositionRoot ..> ImplementationsDir : registers
+```
+
+### Architectural Notes
+- The service layer mediates between controllers and repository/adapters, implying controllers are thin and not part of the business workflow. The actual controllers are not present, so only the service contracts are documented.
+- DTO↔entity mapping is consistently highlighted as a service responsibility, suggesting that repositories may operate on entities while controllers consume DTOs.
+- Localization and message handling are present in goal services, indicating that user-facing messages are composed at the service layer rather than at the controller level.
+
+## Key Components
+The key components fall into four domain areas: customer services, prospect services, goal plan services, and FNA services. Each has interface definitions and concrete implementations. The interfaces specify async methods returning `Task<GenericAPIResponse<T>>`, while implementations orchestrate validation, mapping, repository access, and integrations.
+
+The CustomerService and ProspectService implementations are the most comprehensive. Their responsibilities include CRUD operations, search, validation, deduplication/encryption-aware creation, KYC checks, and handling of comments, attachments, and schedules. These services also integrate with external systems such as cloud storage and KYC providers and provide standardized response wrapping. The goal services focus on plan CRUD operations, filtered retrieval, soft delete, and message resource updates. FNA services provide data retrieval, metadata augmentation, and mapping helpers for customer and prospect FNA data.
+
+Where detailed method signatures are not present in the snippets, this section uses only the contract responsibilities described in context. For interfaces listed in the evidence, the documentation summarizes their described operations rather than naming methods that are not explicitly available.
+
+### Service Interface and Implementation Table
+
+| Component Name | Type (Interface/Implementation) | Domain | Responsibilities | Key Methods/Operations | Input DTOs | Output DTOs/Responses | Notable Logic/Patterns |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ICustomerService` | Interface | Customer | Defines async customer operations, including CRUD, search, OTP, file access, bulk/common CRUD, and address/bank/identity details. | Full method list not available; operations include CRUD/search/OTP. | Customer-related DTOs | `GenericAPIResponse<T>` | Async Task-based contract, DI-ready, standardized response wrapper. |
+| `IProspectService` | Interface | Prospect | Defines async prospect operations for CRUD, address/bank/identity management, searches, OTP, row counts, and validation. | Full method list not available; operations include CRUD/search/OTP. | Prospect-related DTOs | `GenericAPIResponse<T>` | Async Task-based contract, cancellable operations. |
+| `IGoalsServices` | Interface | Goals (Customer) | Defines async operations for customer goal create/retrieve/update/delete, filtered plan retrieval, message list updates. | Full method list not available. | Goal DTOs | `GenericAPIResponse<T>` | DTO-based contracts, asynchronous Task pattern. |
+| `IProspectGoalsServices` | Interface | Goals (Prospect) | Defines async operations to retrieve goals/details, create/delete goals, get messages by reg code, and query plans by filters. | Full method list not available. | Prospect goal DTOs | `GenericAPIResponse<T>` | Filtered retrieval and message integration. |
+| `IProspectFNAInfoService` | Interface | FNA (Prospect) | Defines async operations for prospect FNA info retrieval/management using DTOs and cancellation tokens. | Full method list not available. | Prospect FNA DTOs | `GenericAPIResponse<T>` | Cancellable async operations. |
+| `CustomerService` | Implementation | Customer | Orchestrates validation, DTO↔entity mapping, persistence, external services, and standardized responses. | CRUD, search, OTP, dedupe/encryption-aware creation, KYC checks, comments/attachments/schedules. | Customer DTOs and related input DTOs | `GenericAPIResponse<T>` | Validation before persistence, external integration, mapping helpers. |
+| `ProspectService` | Implementation | Prospect | Handles prospect creation/update/lookups, document handling, KYC/status checks, address/bank mappings. | CRUD, search, OTP, validation, document flows. | Prospect DTOs and related input DTOs | `GenericAPIResponse<T>` | Repository/adapter orchestration, mapping helpers. |
+| `GoalServices` | Implementation | Goals (Customer) | Validation, mapping, persistence for customer goal plans, filtered retrieval, soft delete, message resource updates. | CRUD, filtered retrieval, soft delete. | Goal plan DTOs | `GenericAPIResponse<T>` | Static entity-to-DTO mapping, message localization updates. |
+| `ProspectGoalsService` | Implementation | Goals (Prospect) | Retrieval, insert/update, soft delete for prospect goal plans, message resource updates. | CRUD, filtered retrieval, soft delete. | Prospect goal plan DTOs | `GenericAPIResponse<T>` | Transaction adapter usage, message wrapper integration. |
+| `CustomerFNAInfoService` | Implementation | FNA (Customer) | Retrieves customer FNA list and metadata, provides mapping helpers. | Async list retrieval | Customer FNA DTOs | `GenericAPIResponse<T>` | Static mappers, metadata assembly. |
+| `ProspectFNAInfoService` | Implementation | FNA (Prospect) | Async FNA retrieval with validation, repository reads, DTO projection, prospect metadata augmentation via `IProspectService`. | Async list retrieval | Prospect FNA DTOs | `GenericAPIResponse<T>` | Cross-service augmentation, static mapping helpers. |
+
+### Mapping and Validation Patterns
+- Services perform DTO↔entity mapping rather than delegating that to repositories. This is explicit in CustomerService, ProspectService, and the goal services, which expose static mapping helpers.
+- Validation is a first-class responsibility: operations like create/update explicitly mention validation steps prior to persistence or external calls.
+- Soft delete is explicitly described for goal plan services, indicating that logical deletion is used instead of physical removal.
+
+### Code Examples
+Detailed code snippets are not included in the provided context beyond file ranges. Therefore, specific method implementations cannot be reproduced here without risking incorrect detail. The available evidence indicates that the services are large and comprehensive (e.g., `CustomerService.cs` and `ProspectService.cs` span thousands of lines), and contain validation, mapping, and external integration logic. For exact method bodies and line-by-line explanation, refer directly to:
+- `Services/CustomerService_FNA_MS/Services/Implementations/CustomerService.cs`
+- `Services/CustomerService_FNA_MS/Services/Implementations/ProspectService.cs`
+- `Services/CustomerService_FNA_MS/Services/Implementations/GoalServices.cs`
+- `Services/CustomerService_FNA_MS/Services/Implementations/ProspectGoalsService.cs`
+- `Services/CustomerService_FNA_MS/Services/Implementations/CustomerFNAInfoService.cs`
+- `Services/CustomerService_FNA_MS/Services/Implementations/ProspectFNAInfoService.cs`
+
+## Usage/Integration
+Service consumers are expected to depend on interfaces such as `ICustomerService`, `IProspectService`, `IGoalsServices`, `IProspectGoalsServices`, and `IProspectFNAInfoService`. Each interface returns `Task<GenericAPIResponse<T>>`, which means consumers should await the result and inspect the response wrapper for success or error details. This establishes a consistent API shape across customer, prospect, goal, and FNA workflows.
+
+Typical usage involves constructing DTOs that represent the request payloads, then passing them to the relevant service methods. For example, customer-related DTOs are used for CRUD operations, search, and OTP flows, while goal plan DTOs are used for create/update/delete and filtered retrieval. The service implementations then validate these DTOs, map them to entities, interact with repositories and adapters, and return a response wrapper to the caller.
+
+DI wiring is performed in the composition root, which registers the service implementations against their interfaces. This means controllers typically receive an interface instance and do not need to know about specific implementation classes. The dependency-composition directory for the Customer FNA module also indicates that FNA-specific services and adapters may be assembled in a more granular fashion, which keeps related dependencies grouped together.
+
+### Usage Patterns
+- **Async Task-based calls**: Service methods are awaited, and callers should treat them as asynchronous operations that may include I/O or external service calls.
+- **DTO-based requests**: Services accept DTOs rather than entities, reducing coupling to persistence concerns at the controller layer.
+- **Response envelope handling**: `GenericAPIResponse<T>` should be checked for success/failure semantics; the exact structure is not shown, so consumers should follow existing response-handling patterns in the codebase.
+
+### Example Interaction (Conceptual)
+Because code bodies are not included, the following is a conceptual description of usage without method names:
+- Construct a DTO for customer creation or update.
+- Call the corresponding async method on `ICustomerService`.
+- Await a `GenericAPIResponse<T>` result, inspect status and payload, and forward to the caller.
+
+### Integration Notes
+- Services may perform validation internally; callers should not bypass required DTO fields or assume that repository operations occur without checks.
+- If cancellation tokens are part of the method signature (as indicated for `IProspectFNAInfoService`), callers should propagate cancellation tokens from HTTP requests to ensure cooperative cancellation.
+
+## Dependencies/Relationships
+Service implementations are deeply coupled to repositories, adapters, and message wrappers. CustomerService and ProspectService are orchestration-heavy; they validate inputs, map DTOs to entities, invoke repositories for persistence, and integrate with external systems such as KYC and cloud storage. Goal services interact with repositories and message wrappers to update localized message resources while performing CRUD and soft delete operations.
+
+Prospect FNA retrieval specifically depends on `IProspectService` to augment metadata. This indicates a cross-service dependency where FNA services rely on prospect metadata rather than duplicating the logic. Transaction adapters and message wrappers are mentioned in the context for goal services, indicating that these services may encapsulate transactional boundaries and message resource updates as part of their workflows.
+
+The dependency-composition directory and the composition root are responsible for wiring these dependencies. The composition root registers DI mappings for services, repositories, and cross-cutting infrastructure such as FluentValidation, while the Customer FNA module composition directory provides specialized assembly for FNA services.
+
+### Dependency Flow Diagram
+
+```mermaid
+sequenceDiagram
+actor Caller as Controller/Consumer
+participant ProspectFNA as ProspectFNAInfoService
+participant ProspectSvc as ProspectService
+participant Repos as Repositories/Adapters
+participant CustomerFNA as CustomerFNAInfoService
+
+Caller->>ProspectFNA: Call async retrieval
+ProspectFNA->>Repos: Read FNA data
+ProspectFNA->>ProspectSvc: Augment prospect metadata
+ProspectFNA-->>Caller: GenericAPIResponse<T>
+
+Caller->>CustomerFNA: Call async retrieval
+CustomerFNA->>Repos: Read FNA data
+CustomerFNA-->>Caller: GenericAPIResponse<T>
+```
+
+### Dependency Summary Table
+
+| Dependency Category | Used By (Service) | Purpose | Interaction Pattern | Notes/Constraints |
+| --- | --- | --- | --- | --- |
+| Repositories/Adapters | CustomerService, ProspectService, GoalServices, ProspectGoalsService, FNA services | Persist and retrieve entities, integrate with data sources. | Async repository calls wrapped in service methods. | Exact repository types not shown. |
+| Message Wrapper/Localization | GoalServices, ProspectGoalsService | Update message resources for goals. | Service-level message updates during CRUD. | Specific message APIs not shown. |
+| Transaction Adapter | ProspectGoalsService (context) | Coordinate transactional behavior. | Service uses adapter during persistence. | Transaction boundaries not detailed. |
+| External Integrations (KYC, Cloud Storage) | CustomerService, ProspectService | Perform KYC checks and document handling. | Service calls external adapters. | Integration specifics not shown. |
+| Cross-service dependency | ProspectFNAInfoService -> IProspectService | Augment FNA metadata with prospect details. | Service-to-service call. | No circular dependency documented. |
+| DI/Composition Root | All services | Wire interfaces to implementations. | Registration during startup. | Composition root details not shown. |
+
+## Error Handling/Edge Cases
+Service methods consistently return `GenericAPIResponse<T>`, providing a standardized mechanism for success and error reporting. This pattern indicates that services encapsulate error handling and translate validation or repository failures into a consistent response envelope, which simplifies controller logic. The actual structure of `GenericAPIResponse<T>` is not shown, so consumers should rely on existing response-handling conventions used across the service layer.
+
+Validation is a primary edge-case handling mechanism. CustomerService and ProspectService explicitly perform validation before persistence or external calls. This implies that invalid DTOs or incomplete input data are detected early, and the response wrapper likely conveys validation errors. The goal services also validate inputs before mapping and persistence, and they implement soft delete, which ensures that deleted goal plans are marked rather than removed, preserving data integrity.
+
+Special edge cases include dedupe/encryption-aware creation (CustomerService), KYC checks and status validation (CustomerService and ProspectService), and goal plan soft delete. These cases highlight that the service layer contains business rules that go beyond basic CRUD. For example, dedupe/encryption-aware creation indicates that the service checks for duplicates or encrypted identifiers prior to inserting records, preventing conflicts or data anomalies.
+
+### Consumer Guidance
+- Always inspect `GenericAPIResponse<T>` before using the payload. The presence of validation errors or failed integration calls should be treated as non-successful operations.
+- For services that accept cancellation tokens (notably `IProspectFNAInfoService`), ensure cancellation tokens are propagated to allow graceful cancellation.
+- Expect that some operations may involve external integrations; failures in those integrations may surface as error responses rather than exceptions.
+
+## Related Components
+The composition root directory is a critical related component because it registers services, repositories, and cross-cutting infrastructure. It configures ASP.NET Core middleware, Swagger, DbContexts, FluentValidation, and health checks. These aspects directly support the service layer by ensuring that services are instantiated with their required dependencies and that validation and logging infrastructure is available.
+
+The dependency-composition directory for the Customer FNA module is another key related area. It assembles repositories, adapters, logging, configuration, transaction management, and message wrappers. This modular composition indicates that FNA services may have specialized wiring and dependencies distinct from general customer/prospect services.
+
+Because this page only documents the service layer, related controller layers, repository implementations, and integration adapters are not included. Additionally, standard repository-level documentation files are missing from the provided context and therefore are out of scope. For DI registration and infrastructure details, review the composition root and the dependency-composition directory in the codebase.
+
+### Where to Look Next
+- Composition root for DI registration, middleware setup, and cross-cutting infrastructure.
+- Dependency composition for Customer FNA module wiring and adapter registration.
+- Repository and adapter implementations for detailed persistence and integration behavior (not present in the provided evidence).

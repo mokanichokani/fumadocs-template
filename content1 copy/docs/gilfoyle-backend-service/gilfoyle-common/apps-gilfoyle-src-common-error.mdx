@@ -1,0 +1,208 @@
+---
+title: "Error Handling Utilities"
+description: "Shared, framework-agnostic error toolkit centered on GilError, ErrorSeverity, isGilError, and related sanitization/serialization helpers for consistent error handling across services, middleware, and HTTP layers."
+---
+
+## Purpose & Scope
+
+This package provides a small, framework-agnostic error toolkit in `apps/gilfoyle/src/common/error`. It standardizes how the application represents, normalizes, and serializes errors.
+
+Core exports include `GilError`, `ErrorSeverity`, `isGilError`, and sanitization/serialization helpers. Application services, middleware, controllers, and error handlers use these utilities to produce consistent payloads for logging, monitoring, and HTTP or GraphQL responses.
+
+This page covers the type model, runtime guard, and the role of sanitization and serialization in the error pipeline. It does not cover framework-specific filters, GraphQL/REST mappers, or database error processors beyond how they consume `GilError` and related utilities.
+
+## Quick Facts
+
+| Item             | Description                                                                                                   | Primary Consumers                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `GilError`       | `Error` subclass with structured metadata (`code`, `status`, `context`, `cause`) and helpers.                | Services, middleware, controllers, error middleware    |
+| `ErrorSeverity`  | Enum/value-object for canonical severity levels with parsing/formatting/comparison helpers.                  | Logging, monitoring, error processing layers          |
+| `isGilError`     | Runtime type guard that detects `GilError` instances.                                                        | Error handlers, middleware, controllers                |
+| Sanitization     | Helpers that sanitize `GilError` instances into safe, consistent payloads.                                   | Logging, monitoring, HTTP/GraphQL response builders    |
+| Serialization    | Helpers that serialize sanitized error data into transport-friendly DTOs or plain objects.                   | Controllers, global exception filters, error mappers   |
+| Common layer use | Cross-cutting common/domain utility in `apps/gilfoyle/src/common/error` with no third-party dependencies.    | Entire stack via shared utilities                      |
+
+## Type Model and Hierarchy
+
+`apps/gilfoyle/src/common/error/index.ts` defines the core type model for the toolkit.
+
+Key characteristics:
+
+- `GilError` extends `Error` and carries structured metadata:
+  - `code`
+  - `status`
+  - `context`
+  - `cause`
+- `GilError` follows a DTO/wrapper pattern for error payloads.
+- `GilError` exposes instance-level sanitization/serialization helpers.
+- `GilError` also exposes factory-style static constructors/adapters.
+- `ErrorSeverity` acts as a value-object/enum for severity levels.
+- `ErrorSeverity` exposes parsing, formatting, and comparison helpers.
+
+```mermaid
+classDiagram
+  class Error
+  class GilError {
+    +code
+    +status
+    +context
+    +cause
+    +sanitize()
+    +serialize()
+    +static factory/adapter helpers
+  }
+  class ErrorSeverity {
+    +parse()
+    +format()
+    +compare()
+    <<enum/value-object>>
+  }
+
+  Error <|-- GilError
+```
+
+## Runtime Type Guard: isGilError
+
+`isGilError` provides a runtime type guard that narrows unknown error values to `GilError`.
+
+Usage patterns:
+
+- Check `unknown` or `any` error values before accessing `GilError` metadata.
+- Drive conditional handling paths:
+  - `GilError` branch: inspect `code`, `status`, `context`, `cause`.
+  - Non-`GilError` branch: wrap or normalize into a `GilError` instance.
+- Apply sanitization and serialization helpers after successful narrowing.
+
+```mermaid
+flowchart TD
+  errUnknown[unknown error] --> guard{isGilError(err)?}
+  guard -->|yes| gilBranch[Handle as GilError]
+  guard -->|no| wrapBranch[Wrap/normalize into GilError]
+  gilBranch --> sanitizeGil[Sanitize]
+  wrapBranch --> sanitizeWrapped[Sanitize]
+  sanitizeGil --> serializeGil[Serialize]
+  sanitizeWrapped --> serializeWrapped[Serialize]
+```
+
+## Sanitization and Serialization Helpers
+
+The toolkit includes helpers that sanitize and serialize `GilError` instances.
+
+Sanitization:
+
+- Produce safe, consistent error payloads.
+- Remove or transform sensitive or internal-only fields as needed.
+- Prepare structures for logging and external responses.
+
+Serialization:
+
+- Convert sanitized error data into plain objects or DTO-like structures.
+- Feed logging systems, monitoring tools, and HTTP/GraphQL response builders.
+
+Typical application pipeline:
+
+- Runtime exception arises in services, middleware, or controllers.
+- Application normalizes or wraps it into a `GilError` using factory/adapters.
+- Sanitization prepares the error payload.
+- Serialization produces the final representation for sinks.
+
+```mermaid
+flowchart TD
+  runtimeErr[Runtime exception] --> normalize[Normalize/wrap into GilError]
+  normalize --> sanitize[Sanitize GilError]
+  sanitize --> serialize[Serialize error]
+  serialize --> logSink[Logging]
+  serialize --> monitorSink[Monitoring]
+  serialize --> httpSink[HTTP / GraphQL layers]
+```
+
+## Factory-style Constructors and Adapters
+
+`GilError` follows a factory-style construction and adapter pattern.
+
+Key aspects:
+
+- Static constructors or adapters create `GilError` instances from:
+  - Native `Error` instances.
+  - Framework or runtime-specific error types.
+- These helpers centralize normalization of disparate error shapes.
+- Downstream layers receive a consistent `GilError` representation.
+
+Typical sequence:
+
+```mermaid
+sequenceDiagram
+  participant ext as external error
+  participant gil as GilError factory/adapter
+  participant norm as normalized GilError
+  participant sanitize as sanitization
+  participant serialize as serialization
+
+  ext->>gil: pass framework/runtime error
+  gil->>norm: create normalized GilError
+  norm->>sanitize: apply sanitization
+  sanitize->>serialize: serialize payload
+```
+
+Signature details for the static helpers are not available.
+
+## Integration Patterns (Services → Middleware → Controllers → Observability)
+
+The toolkit sits in the common/domain utility layer and supports several higher-level error modules.
+
+Consumers in the stack:
+
+- Services:
+  - Throw or wrap errors as `GilError`.
+  - Attach `code`, `status`, `context`, and `cause`.
+- Middleware and controllers:
+  - Use `isGilError` to branch on error type.
+  - Apply sanitization and serialization to build responses.
+- Logging and monitoring:
+  - Consume serialized payloads with `ErrorSeverity` metadata.
+- HTTP/GraphQL-specific adapters and filters:
+  - Convert `GilError` and related data into transport DTOs in dedicated directories.
+
+```mermaid
+sequenceDiagram
+  participant client as Client
+  participant ctrl as Controller
+  participant svc as Service
+  participant mid as Error middleware/filter
+  participant obs as Logging/Monitoring
+
+  client->>ctrl: HTTP/GraphQL request
+  ctrl->>svc: call service
+  svc-->>ctrl: throw GilError
+  ctrl->>mid: bubble error
+  mid->>mid: isGilError + sanitize + serialize
+  mid->>obs: send serialized payload + ErrorSeverity
+  mid-->>client: send HTTP/GraphQL error response
+```
+
+## Usage Notes & Caveats
+
+- The toolkit is framework-agnostic.
+  - `apps/gilfoyle/src/common/error` does not depend on NestJS, GraphQL, or other frameworks.
+  - Higher layers (e.g., NestJS filters, GraphQL/REST mappers) adapt `GilError` outputs.
+- `GilError` serves as the canonical error representation.
+  - Prefer wrapping non-domain errors into `GilError` via factory/adapter helpers.
+- `ErrorSeverity` centralizes severity handling.
+  - Logging and monitoring layers should rely on it for consistent severity decisions.
+- `isGilError` should guard all accesses to `GilError`-specific metadata when the error type is not known at compile time.
+- This documentation does not include exact method signatures or enum members because the snippet content is not available.
+
+## References and Next Steps
+
+- Source location:
+  - `apps/gilfoyle/src/common/error/index.ts` for `GilError`, `ErrorSeverity`, `isGilError`, sanitization, and serialization helpers.
+  - Other error modules under `apps/gilfoyle/src/common/` consume these utilities (error mappers, processors, exception filters, and response DTOs).
+
+Recommended next steps for consumers:
+
+- Review `apps/gilfoyle/src/common/error/index.ts` to:
+  - Inspect `GilError` constructor, instance helpers, and static factory/adapter methods.
+  - Review `ErrorSeverity` levels and helper utilities.
+  - Confirm the exact shape and fields of sanitization/serialization outputs.
+- Add or extend tests around adapters and sanitization/serialization behavior.
+- Integrate the sanitize/serialize helpers consistently in middleware, controllers, and global exception filters to standardize error responses and observability.

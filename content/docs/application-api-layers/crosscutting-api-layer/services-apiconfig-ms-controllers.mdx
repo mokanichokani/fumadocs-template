@@ -1,0 +1,177 @@
+---
+title: "ApiConfig_MS – API Controllers"
+description: "This page documents the ASP.NET Core MVC controllers in ApiConfig_MS that expose HTTP endpoints for API configuration management, UI-focused API CRUD operations, and cache inspection/management. It explains how the controller layer binds DTOs, delegates to injected services, and maps GenericAPIResponse<T> to IActionResult responses using ApiRoutes and Swagger metadata. The goal is to clarify structure, usage, and integration points for developers extending or consuming these controllers."
+---
+
+## Purpose & Scope
+The controller layer in ApiConfig_MS exists to provide a thin HTTP façade for API configuration management, UI-focused API CRUD operations, and cache inspection and management. These controllers translate inbound HTTP requests into calls to injected service interfaces and return standardized responses. This design ensures that HTTP routing, model binding, and response formatting are centralized in the presentation layer while core business logic remains in the service layer.
+
+Within the broader microservice architecture, these controllers occupy the presentation/API layer for ApiConfig_MS. They are responsible for handling HTTP verbs and routes, binding request DTOs from route, query, and body parameters, delegating to application services, and mapping `GenericAPIResponse<T>` results into IActionResult responses. This allows the service layer to implement business workflows and data access without being coupled to HTTP concerns.
+
+This documentation covers only the ASP.NET Core MVC controllers found in the ApiConfig_MS controllers directory and the relationships described in the provided context. It explains the roles of UiApiConfigController, APIConfigController, and ApiConfigCacheController, their use of dependency injection, DTO model binding, and standardized response mapping. It also documents the patterns used across these controllers, such as ApiRoutes for routing and Swagger metadata for API documentation.
+
+Detailed service implementations, repository behaviors, and database interactions are explicitly out of scope because they are not part of the controller source context. Method-level behavior inside the services, and the precise composition of DTOs or domain models, require separate documentation in the service or contract layers. Additionally, only the files explicitly listed in the context are documented; other components of the microservice are referenced only when explicitly evidenced.
+
+Architecturally, the controllers form a thin adapter layer in a layered system: HTTP request handling in controllers, business logic in services, and data persistence in repositories. This separation supports maintainability, testability, and clear boundaries, and it is reinforced by dependency injection and DTO usage across the controllers.
+
+## Quick Facts
+The following table summarizes the high-level metadata about the controllers directory and its primary responsibilities. The entries are grounded in the provided context descriptions and explicitly identify key files and patterns used across the controller layer.
+
+| Item | Value | Description | Evidence |
+|---|---|---|---|
+| Directory Purpose | ASP.NET Core MVC controllers for API configuration, UI CRUD, and cache management | The controllers expose HTTP endpoints for API configuration management, UI-focused CRUD operations, and cache inspection/management. | Directory context: controllers expose HTTP endpoints for API configuration, UI CRUD, and cache operations. |
+| Architectural Layer | Presentation / API Controller layer | Controllers act as thin HTTP façades and delegate to injected services. | Directory and file contexts emphasize thin façade pattern. |
+| Primary Controllers | UiApiConfigController, APIConfigController, ApiConfigCacheController | These are the three main controllers described in the context and code files. | File contexts for each controller. |
+| Dependency Injection | Service interfaces injected into controllers | IUiApiConfigService, IApiConfigService (implied), IMemoryCacheService are injected and used to delegate work. | Context for each file describes injected services. |
+| Response Contract | `GenericAPIResponse<T>` mapped to IActionResult | Service results use `GenericAPIResponse<T>` and are translated to IActionResult responses. | Directory and file contexts describe this mapping. |
+| Routing & Metadata | ApiRoutes constants and Swagger annotations | Controllers use ApiRoutes for routing and Swagger/ProducesResponseType attributes for documentation. | UiApiConfigController and APIConfigController contexts. |
+| Async Pattern | Task-based async with async/await | Action methods are asynchronous, awaiting service calls. | All controller contexts mention async/await and Task-based methods. |
+
+## Architecture/Structure
+The controller directory is structured around the presentation layer for ApiConfig_MS, with each controller class mapping to a major functional area: UI API configuration, general API configuration, and cache management. Each controller is responsible for translating HTTP requests into service calls and ensuring that responses are standardized for consumers. This separation allows focused responsibilities while keeping controller logic thin and consistent.
+
+A common flow appears in every controller: HTTP requests are routed to controller actions via ApiRoutes constants and ASP.NET Core routing attributes. The controller binds incoming DTOs from route, query, or body, and passes them to an injected service interface. The service returns a `GenericAPIResponse<T>`, and the controller maps that wrapper to an IActionResult response (typically using Ok, BadRequest, or StatusCode based on the response status).
+
+The architectural boundary is explicit: controllers do not implement business logic; they delegate to service interfaces. This is reinforced by dependency injection in constructors and by action methods that forward DTOs and CancellationToken values to service calls. Swagger metadata is used to document API responses and supported endpoints, which supports discoverability and client generation in a microservice environment.
+
+### Controller Layer Composition (Class Diagram)
+```mermaid
+classDiagram
+class UiApiConfigController {
+  +UiApiConfigController(IUiApiConfigService)
+  +async IActionResult SaveNewApi(...)
+  +async IActionResult DeleteAPIMasterNew(...)
+  +async IActionResult SaveServiceMaster(...)
+  +async IActionResult UpdateServiceMaster(...)
+  +async IActionResult GetAllUIJsonUploadMaster(...)
+  +async IActionResult SavePartnervaluemapNew(...)
+  +async IActionResult DownloadProductJsonNew(...)
+  +async IActionResult GetAPIConfigSuggestedKey(...)
+  +async IActionResult SaveEncryptionMaster(...)
+}
+class APIConfigController {
+  +APIConfigController(IApiConfigService)
+  +async IActionResult GetApiProcess(...)
+  +async IActionResult UpdateJSONUploadMaster(...)
+  +async IActionResult UpdateModuleFormApiMaster(...)
+  +async IActionResult UpdateAPIMaster(...)
+  +async IActionResult Updatemessagelistfromdb(...)
+  +async IActionResult CompareAPI(...)
+  +async IActionResult GetDataBaseMasters(...)
+  +async IActionResult SaveModuleFormApiMaster(...)
+  +async IActionResult GetFileData(...)
+  +async IActionResult GetModuleFormApiMaster(...)
+}
+class ApiConfigCacheController {
+  +ApiConfigCacheController(IMemoryCacheService)
+  +async IActionResult GetAllKeys(...)
+  +async IActionResult GetRawValueAsync(...)
+  +async IActionResult GetValueSizeAsync(...)
+  +async IActionResult GetCacheByPatternAsync(...)
+  +async IActionResult GetAllKeysWithSizes(...)
+  +async IActionResult ClearCacheByKeyAsync(...)
+  +async IActionResult ClearCacheByPatternAsync(...)
+  +async IActionResult ClearCacheAllDataAsync(...)
+}
+class GenericAPIResponse~T~
+class IUiApiConfigService
+class IApiConfigService
+class IMemoryCacheService
+UiApiConfigController --> IUiApiConfigService : delegates
+APIConfigController --> IApiConfigService : delegates
+ApiConfigCacheController --> IMemoryCacheService : delegates
+UiApiConfigController ..> GenericAPIResponse~T~ : returns
+APIConfigController ..> GenericAPIResponse~T~ : returns
+ApiConfigCacheController ..> GenericAPIResponse~T~ : returns
+```
+
+The diagram reflects the façade pattern: controller methods are thin, dependency-injected services perform work, and `GenericAPIResponse<T>` is the contract between layers. The method names listed are examples explicitly provided in the context; full method signatures are not available in this documentation.
+
+## Key Components
+The controller layer comprises three primary controller classes. Each controller addresses a distinct domain within ApiConfig_MS, but all follow consistent patterns for model binding, asynchronous service delegation, and response mapping. This consistency reduces friction for maintainers and makes it easier to extend endpoints with predictable behaviors.
+
+All controllers use DTOs for input and output, which aligns with the DTO pattern described in the context. Action methods are asynchronous and await service results, ensuring that I/O-bound operations do not block threads. The `GenericAPIResponse<T>` wrapper is used across controllers to encapsulate status codes, payloads, and potentially error messages; the controllers then translate those into IActionResult responses.
+
+The table below catalogs each controller and summarizes its responsibilities and patterns based on the provided context. Method-level details should be obtained from the controller source files themselves, as only high-level descriptions and example method names are available here.
+
+| Controller | Purpose | Primary Responsibilities | Key Patterns/Behaviors | Notes/Evidence |
+|---|---|---|---|---|
+| UiApiConfigController | UI-focused API configuration CRUD | Exposes endpoints to create, read, update, and delete UI-related API configuration; forwards DTOs to IUiApiConfigService and returns `GenericAPIResponse<T>` results | DTO model binding; async/await; dependency injection; response mapping; ApiRoutes and Swagger annotations | File context lists methods such as SaveNewApi, DeleteAPIMasterNew, SaveServiceMaster, SaveEncryptionMaster, and use of ApiRoutes and Swagger attributes. |
+| APIConfigController | Core API configuration management | Exposes REST endpoints to manage API configuration data; forwards route/query/body DTOs and CancellationToken to _apiconfigService; maps GenericAPIResponse to IActionResult | Async controller actions; dependency injection; standardized response mapping; ApiRoutes and Swagger metadata | File context lists methods such as GetApiProcess, UpdateAPIMaster, CompareAPI, and GetDataBaseMasters. |
+| ApiConfigCacheController | Cache inspection and management | Exposes endpoints to inspect cache keys, read cache values, query by pattern, and clear cache entries; delegates to IMemoryCacheService | Thin façade; async/await; response wrapper mapping; uses ApiRoutes and Swagger annotations | File context lists methods such as GetAllKeys, GetCacheByPatternAsync, and ClearCacheAllDataAsync. |
+
+### Common Controller Patterns
+- **Dependency injection**: Constructors inject services like `IUiApiConfigService` and `IMemoryCacheService`, ensuring a testable and decoupled design.
+- **Async actions**: Methods are asynchronous and return `Task<IActionResult>`, allowing non-blocking service calls.
+- **Response mapping**: Service results are wrapped in `GenericAPIResponse<T>`, which is mapped to `IActionResult` to standardize HTTP output.
+- **Routing and Swagger metadata**: ApiRoutes constants and Swagger/ProducesResponseType attributes are used for route consistency and API documentation.
+
+### Code Examples
+Code snippets are available for the controller files, but the snippet content is not included in the provided context. For precise method signatures and implementation details, refer directly to:
+- `Services/ApiConfig_MS/Controllers/uiapiconfigcontroller.cs`
+- `Services/ApiConfig_MS/Controllers/APIConfigController.cs`
+- `Services/ApiConfig_MS/Controllers/ApiConfigCacheController.cs`
+
+## Usage/Integration
+Consumers interact with these controllers over HTTP via the routes defined by ApiRoutes and standard ASP.NET Core routing attributes. Requests typically include DTO payloads in the body for POST actions or route/query parameters for GET actions. Controllers validate binding and pass the data to services without adding business logic, ensuring that services remain authoritative for validation and processing logic.
+
+Integration follows a consistent contract: the service returns a `GenericAPIResponse<T>` containing a payload and status information, and the controller translates that into `IActionResult` using HTTP response helpers such as `Ok`, `BadRequest`, or `StatusCode`. This provides uniform response behavior to API consumers across different controller types.
+
+Swagger metadata is attached to actions to define response types and enhance discoverability. This is particularly important for clients integrating with the microservice, as it supports automated documentation and tooling to generate client SDKs or test requests.
+
+### Endpoint Usage Characteristics
+The table below outlines expected endpoint patterns. Exact routes, parameters, and DTO types must be verified within each controller source file because only high-level method names are evidenced in the context.
+
+| Controller | HTTP Method | Route/Path | Request DTO | Response Type | Description | Example |
+|---|---|---|---|---|---|---|
+| UiApiConfigController | POST/GET | ApiRoutes-defined | `uiapimasterdto`, `saveapirequest`, `savepartnervaluemap`, `encryptionmastersavedto`, etc. | `IActionResult` with `GenericAPIResponse<T>` | UI configuration CRUD and supporting operations (e.g., SaveNewApi, SaveEncryptionMaster). | Exact examples require controller code. |
+| APIConfigController | POST/GET | ApiRoutes-defined | `apiprocessreq`, `apimasterreq`, `uijsonuploaddto`, etc. | `IActionResult` with `GenericAPIResponse<T>` | Core API configuration management (e.g., UpdateAPIMaster, CompareAPI). | Exact examples require controller code. |
+| ApiConfigCacheController | GET/POST | ApiRoutes-defined | cache query parameters or payloads | `IActionResult` with `GenericAPIResponse<T>` | Cache inspection and management (e.g., GetAllKeys, ClearCacheByPatternAsync). | Exact examples require controller code. |
+
+### Integration Guidance
+- **Asynchronous usage**: Clients should expect asynchronous processing and standard HTTP responses derived from `GenericAPIResponse<T>`.
+- **DTO-driven contracts**: Payloads are DTO-based; ensure that client requests match DTO fields as defined in the contract layer.
+- **Swagger/ApiRoutes alignment**: Use Swagger/OpenAPI metadata to discover available routes and expected request/response formats.
+
+## Dependencies/Relationships
+Controllers depend on injected service interfaces for all business logic. `UiApiConfigController` delegates to `IUiApiConfigService`, `APIConfigController` delegates to a service interface described as `_apiconfigService`, and `ApiConfigCacheController` delegates to `IMemoryCacheService`. This creates a strict layering where the controller is a façade and the service layer owns the application logic.
+
+`GenericAPIResponse<T>` is a central response wrapper used across controllers. Its presence establishes a standardized result contract between controllers and services, enabling consistent response handling. The controllers map these results into `IActionResult` responses with appropriate status codes; the precise mapping logic is described in the context as using Ok, BadRequest, and StatusCode responses but must be confirmed in code for each method.
+
+ApiRoutes constants and Swagger metadata are additional dependencies that influence routing and documentation. ApiRoutes likely centralizes endpoint paths, while Swagger annotations document response types and provide metadata for OpenAPI tooling.
+
+### Typical Request Lifecycle (Sequence Diagram)
+```mermaid
+sequenceDiagram
+participant Client as HTTP Client
+participant Controller as API Controller
+participant Service as Injected Service Interface
+participant Response as GenericAPIResponse<T>
+Client->>Controller: HTTP request (DTO payload or query)
+Note over Controller: Model binding of DTOs and parameters
+Controller->>Service: Call async service method
+Service-->>Response: Build GenericAPIResponse<T>
+Response-->>Controller: Return result wrapper
+Controller-->>Client: IActionResult (Ok/BadRequest/StatusCode)
+Note over Controller: Response mapping based on status code
+```
+
+This sequence applies to all three controllers, emphasizing the uniform façade pattern across different functional areas.
+
+## Error Handling/Edge Cases
+Error handling is standardized through the use of `GenericAPIResponse<T>` and the mapping of status codes to `IActionResult`. While exact status code logic must be verified per method, the context indicates that controllers typically return Ok, BadRequest, or StatusCode results based on the response wrapper. This provides a consistent error surface for clients and decouples HTTP concerns from service implementations.
+
+Potential edge cases include invalid or incomplete DTO payloads, service-level validation failures, and cache misses in cache-related endpoints. For example, cache queries that reference missing keys should return a `GenericAPIResponse<T>` indicating an error or empty result, which the controller translates to an appropriate HTTP response. Similarly, invalid API configuration updates or deletes should produce error responses at the service layer that propagate through the controller.
+
+Detailed error handling, including specific status codes and validation responses, must be confirmed in the controller source files. This documentation avoids inventing those details and focuses on the known, consistent response wrapper pattern.
+
+## Related Components
+The controllers depend on the ApiConfig_MS composition and startup infrastructure, which wires dependency injection, middleware, and Swagger/OpenAPI configuration. This composition root is referenced in the context as the place where service interfaces and infrastructure are registered and where the microservice startup pipeline is configured.
+
+Related documentation should include:
+- Service layer interfaces (`IUiApiConfigService`, `IMemoryCacheService`, and the API configuration service backing `_apiconfigService`).
+- DTO definitions used for request and response payloads (`uiapimasterdto`, `saveapirequest`, `apiprocessreq`, and others).
+- ApiRoutes constants and Swagger/OpenAPI configuration for routing and documentation.
+- `GenericAPIResponse<T>` definition and any shared response-mapping conventions.
+
+Only the composition/startup directory and the controller directory are explicitly evidenced in the provided context. Additional references should be added after verifying the existence and details of those components in the codebase.

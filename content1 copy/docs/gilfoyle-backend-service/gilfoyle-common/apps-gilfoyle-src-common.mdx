@@ -1,0 +1,347 @@
+---
+title: "Common Layer Overview"
+description: "Overview of the shared common utilities and infrastructure layer in the Gilfoyle app, focusing on responsibilities, architectural role, and how other modules depend on it."
+---
+
+## Purpose & Scope
+
+The `common` layer centrally hosts cross-cutting utilities, types, constants, and shared client/adapter code that multiple parts of the Gilfoyle app depend on. It sits beneath presentation and domain layers and supplies reusable infrastructure and helper functions.
+
+This page focuses on the responsibilities of the `common` layer, its primary directory groups, and how other modules compose with it. It highlights networking/API clients, error handling, configuration, validation, small UI hooks/components, and related utilities.
+
+The scope covers the high-level architecture and patterns, key utilities and components, error and validation tooling, integration with NestJS middleware/interceptors/DTOs, and brief guidelines for extension. It does not describe internal function signatures or unlisted modules.
+
+```mermaid
+classDiagram
+  direction TB
+
+  class CommonLayer {
+    <<layer>>
+    - utilities
+    - types
+    - constants
+    - shared clients / adapters
+  }
+
+  class PresentationLayer {
+    <<layer>>
+    Controllers / Resolvers
+    DTOs
+    UI hooks / components
+  }
+
+  class DomainLayer {
+    <<layer>>
+    Services
+    Repositories
+    Entities
+  }
+
+  PresentationLayer --> CommonLayer : depends on
+  DomainLayer --> CommonLayer : depends on
+```
+
+## Quick Facts
+
+| Directory / Area | Short purpose (summary) | Notes / where to look |
+| --- | --- | --- |
+| `common` (root) | Shared utilities and infrastructure beneath presentation/domain layers | Cross-cutting helpers: networking/API clients, error handling, configuration, UI hooks/components |
+| Application-level utilities | Cryptography, password hashing/versioning, DB teardown, SSRF/URL/IP checks, ID/TTL parsing, GraphQL field extraction, AI UI message → SSE/HTTP adapters | Small providers, transformers, guards that support controllers, resolvers, and services |
+| Validation utilities | Reusable `class-validator` constraints, decorator factories, and validation helpers | Central validators for DTOs and domain models, including cross-field and input validators |
+| Error toolkit (`GilError`) | Framework-agnostic structured error type and helpers | Common error wrapping, normalization, severity modeling, and runtime type guard |
+| NestJS middleware & interceptors | Request-level concern handlers (headers, correlation IDs, logging, IP, payload size, streaming) | Infrastructure layer between HTTP/GraphQL transport and controllers |
+| GraphQL/NestJS pagination DTOs | DTOs for pagination/sorting inputs and pagination metadata outputs | Presentation/transport layer mapping request params to repository options |
+| Base classes (entities/repositories) | Abstract `BaseEntity` and `BaseRepository` | Shared domain/infrastructure boundary for TypeORM entities and repositories |
+| Enum primitives | Type-safe enums such as `SortDirection` and `JobStatus` | Shared domain and schema-safe primitives; no runtime logic |
+| Decorator factories (routing/scheduling) | NestJS decorators for payload size and background task registration | Attach metadata for guards/interceptors and job runners |
+| Shared types and wrappers | Utility types like `Nullable`, `Optional`, `CdWrapper`, Vercel AI message part types | Shared type/value-object layer for services and UI code |
+| Relay pagination utilities | Relay-style cursor pagination helpers and GraphQL connection factories | Shared infrastructure between GraphQL resolvers and repositories |
+| GraphQL client/operations | Central GraphQL client config, operations, fragments, and types | Shared integration surface with GraphQL backends |
+| Constants module | Application-wide string/number/enums and small type aliases | Single source of truth for hard-coded values and configuration-like constants |
+
+## Architecture & Patterns
+
+The `common` layer functions as shared utilities and infrastructure that presentation and domain modules depend on.
+
+Key architectural roles:
+
+- Cross-cutting support for networking/API clients, error handling, configuration, and UI hooks/components
+- Shared utilities that support controllers, resolvers, services, and repositories without containing business domain logic
+- Validation and error utilities that plug into NestJS and `class-validator` pipelines
+- Shared entities, repositories, and pagination helpers at the boundary between domain and persistence
+- GraphQL client and operation definitions that insulate domain code from remote schemas
+
+Common design patterns in this layer:
+
+- Service/Adapter facades for external APIs and shared clients
+- Provider/Context patterns for shared runtime configuration
+- Singleton-like shared clients or factories for resource management
+- Decorator and Factory patterns for validation and NestJS metadata
+- Repository and Template Method patterns for TypeORM integration
+- Middleware/Interceptor chains for request processing
+- DTO and Adapter roles for DTOs, pagination, and GraphQL connection types
+
+```mermaid
+flowchart TD
+  featureModule[Feature / Domain Module]
+  presentationModule[Presentation Layer (Controllers / Resolvers / UI)]
+  commonClients[Shared clients / adapters]
+  commonValidation[Validation decorators & constraints]
+  commonErrors[GilError & error helpers]
+  configProviders[Configuration providers & constants]
+
+  featureModule --> commonClients
+  featureModule --> commonValidation
+  featureModule --> commonErrors
+  featureModule --> configProviders
+
+  presentationModule --> commonClients
+  presentationModule --> commonValidation
+  presentationModule --> commonErrors
+  presentationModule --> configProviders
+```
+
+```mermaid
+sequenceDiagram
+  participant Feature as Feature Module
+  participant Adapter as Common API Adapter
+  participant Remote as External API
+
+  Feature->>Adapter: Call shared client / adapter
+  Adapter->>Remote: Perform external request
+  Remote-->>Adapter: Return response / error
+  Adapter-->>Feature: Return normalized result or error wrapper
+```
+
+## Key Utilities & Components
+
+The `common` layer groups utilities into focused responsibility areas.
+
+### Responsibility → Directory Mapping
+
+| Component/Responsibility | Primary directory (Entity Manifest) | Where to inspect / Notes |
+| --- | --- | --- |
+| Cross-cutting shared utilities | `common` (root shared utilities layer) | Look for utilities, types, constants, shared clients, configuration, UI hooks/components |
+| Cryptography and security helpers | Application-level utilities directory | Key derivation, AES encrypt/decrypt, secure zeroization, password hashing/versioning, SSRF/URL/IP safety checks |
+| DB lifecycle helpers | Application-level utilities directory | DB teardown and cleanup helpers around lifecycle management |
+| ID and TTL parsing | Application-level utilities directory | ID and TTL parsing helpers and small cache/memoization with TTL for derived keys |
+| GraphQL field extraction | Application-level utilities directory | Helpers to extract GraphQL fields for resolvers and services |
+| AI UI message adaptation | Application-level utilities directory | Adapters from UI messages to SSE/HTTP transports |
+| Validation decorators and constraints | Validation utilities directory | `class-validator` constraints, decorator factories, helper utilities |
+| Error toolkit | `GilError` error toolkit directory | `GilError`, `ErrorSeverity`, `isGilError`, sanitization/serialization helpers |
+| NestJS middleware | Middleware/interceptor directory | Header/correlation-id normalization, request metadata, logging/tracing, client IP extraction |
+| NestJS interceptors | Middleware/interceptor directory | Payload-size enforcement, GraphQL-aware checks, stream-response plumbing |
+| Pagination DTOs | GraphQL/NestJS pagination DTO directory | Input/output DTOs for pagination, sorting, and pagination metadata |
+| Base entities and repositories | Base entity/repository directory | `BaseEntity` and `BaseRepository` with shared CRUD and transaction helpers |
+| Enum primitives | Enum primitives directory | `SortDirection`, `JobStatus`, and GraphQL-registered enums |
+| Payload and task decorators | Decorator factories directory | `PayloadSize` decorator and `Task` decorator for scheduling metadata |
+| Shared types and wrappers | Shared types/data-model directory | `Nullable`, Optional monad, `CdWrapper`, Vercel AI message part types |
+| Relay-style pagination utilities | Relay pagination utilities directory | Cursor encoding/decoding, sort helpers, `relayPagination`, edge/connection factories |
+| GraphQL client and operations | GraphQL concerns directory | Client configuration, queries, mutations, subscriptions, fragments |
+| Constants | Constants directory | Hard-coded values and small type aliases shared across the app |
+
+## Error Handling & Validation
+
+The `common` layer centralizes error modeling and validation utilities.
+
+### Error Toolkit
+
+The error toolkit centers on `GilError`, an `Error` subclass that carries structured metadata such as:
+
+- `code`
+- `status`
+- `context`
+- `cause`
+
+Supporting components:
+
+- `ErrorSeverity` value object/enum with helpers for parsing, formatting, and comparison
+- `isGilError` runtime type guard
+- Sanitization and serialization helpers that produce consistent error payloads
+
+Architectural role:
+
+- Shared utility that services, middleware, and controllers use to normalize, wrap, and expose errors
+- Common representation for logging, monitoring, and HTTP layers
+
+### Validation Utilities
+
+The validation directory provides reusable validation building blocks:
+
+- `class-validator` constraints for cross-field and input validation
+- Decorator factories that register constraints and centralize options
+- Small validation helpers for conditional rule application
+
+Types of supported validation behavior include:
+
+- Cross-field rules: mutual exclusion, dependency checks, at-least-one-of
+- Input checks: safe public URLs, file size, array uniqueness, blocked email aliases
+
+Design patterns:
+
+- Decorator and Factory for decorator factories
+- Strategy/Validator via `ValidatorConstraint` implementations
+- Dependency Injection for validators that depend on collaborators
+- Barrel/facade module that re-exports validator APIs
+
+```mermaid
+classDiagram
+  direction LR
+
+  class GilError {
+    code
+    status
+    context
+    cause
+    +factory constructors
+  }
+
+  class ErrorSeverity {
+    level
+    +parse()
+    +format()
+    +compare()
+  }
+
+  class ValidationDecoratorFactory {
+    +createDecorator()
+  }
+
+  class ValidatorConstraintImpl {
+    +validate()
+    +defaultMessage()
+  }
+
+  GilError --> ErrorSeverity : uses
+  ValidationDecoratorFactory --> ValidatorConstraintImpl : registers
+```
+
+### Validation Utility Table
+
+| Utility | Directory (Entity Manifest) | Expected usage |
+| --- | --- | --- |
+| Cross-field validators (mutual exclusion, dependency, at-least-one-of) | Validation utilities directory | Decorate DTO/domain model properties to enforce relationships between fields |
+| Input validators (safe public URL, file size, uniqueness in arrays, blocked email aliases) | Validation utilities directory | Attach to DTO inputs to enforce safety and integrity before controllers/services handle requests |
+| Conditional validation helpers | Validation utilities directory | Apply validators only when preconditions hold |
+| Decorator factories | Validation utilities directory | Create reusable decorators that encapsulate `class-validator` constraints |
+| `GilError` | Error toolkit directory | Wrap and normalize errors in services, middleware, and controllers |
+| `ErrorSeverity` | Error toolkit directory | Represent and compare error severity levels |
+| `isGilError` | Error toolkit directory | Narrow unknown errors to `GilError` at runtime |
+| Error sanitization/serialization helpers | Error toolkit directory | Produce log-friendly and client-safe error payloads |
+
+## Integration & Composition (NestJS)
+
+The `common` layer integrates tightly with NestJS application composition.
+
+### Application Bootstrap and Root Module
+
+The NestJS composition directory contains:
+
+- `AppModule` as the root Nest module
+- Bootstrap logic that creates and configures the Nest application
+- Top-level HTTP controller and GraphQL resolver
+- Application service with orchestration endpoints
+
+It wires:
+
+- Middleware
+- Global pipes, interceptors, and filters
+- TypeORM and transactional CLS adapters
+- GraphQL tooling and feature modules
+
+Design patterns:
+
+- NestJS Module pattern with dependency injection
+- Controller/Resolver facade over the application service
+- Middleware/Interceptor chains as Chain of Responsibility
+- Factory usage via `NestFactory`
+
+### Middleware and Interceptors
+
+The middleware/interceptor directory provides concrete Nest classes that:
+
+- Normalize headers and correlation IDs
+- Enrich request metadata and perform per-request logging/tracing
+- Extract client IP
+- Enforce payload size limits, including GraphQL-aware behavior
+- Provide stream-response plumbing
+- Aggregate middleware in a central entry point
+
+They adapt HTTP/GraphQL/stream details into DTOs and internal expectations using:
+
+- Middleware
+- Interceptor
+- Adapter and DTO patterns
+- Dependency Injection
+- RxJS usage in payload validation
+
+### DTOs for Pagination and Sorting
+
+The pagination DTO directory contains GraphQL/NestJS DTOs that:
+
+- Validate and normalize pagination, sorting, and connection query parameters
+- Shape pagination metadata returned to clients
+- Translate transport-level parameters to repository-ready options
+
+Design patterns:
+
+- DTOs with Adapter/Builder responsibilities
+- Factory-style initializer for page info
+- Validation and transformation via decorators
+
+```mermaid
+sequenceDiagram
+  participant Client as HTTP/GraphQL Client
+  participant Middleware as Nest Middleware
+  participant Interceptor as Nest Interceptor
+  participant Controller as Controller / Resolver
+  participant Service as Application Service
+  participant CommonLayer as Common utilities & clients
+
+  Client->>Middleware: Send request
+  Middleware->>Middleware: Normalize headers, correlation-id, metadata
+  Middleware->>Interceptor: Forward request
+  Interceptor->>Interceptor: Enforce payload size / streaming logic
+  Interceptor->>Controller: Call handler with DTOs
+  Controller->>Service: Invoke business workflows
+  Service->>CommonLayer: Use shared clients, validators, errors, pagination utilities
+  CommonLayer-->>Service: Return results or `GilError`
+  Service-->>Controller: Return response DTOs
+  Controller-->>Client: Return HTTP/GraphQL response
+```
+
+## Guidelines & Conventions
+
+Guidelines implied by the `common` layer design:
+
+- Place cross-cutting utilities, types, constants, and adapters under `common`
+- Keep utilities small, focused, and free of business domain logic
+- Use Service/Adapter facades for external API access
+- Use Provider/Context patterns for shared runtime configuration
+- Use singleton-like shared clients/factories to centralize resource management
+- Implement validation behavior as reusable decorators and constraints
+- Represent errors through `GilError`, `ErrorSeverity`, and related helpers
+- Centralize NestJS middleware and interceptors where they serve multiple modules
+- Use DTOs and adapters to translate between transport, domain, and persistence layers
+
+## Migration & Extensibility (brief)
+
+When adding new utilities or adapters to `common`:
+
+- Place cryptography, parsing, and request-support helpers into the application-level utilities directory
+- Place validation logic into the validation utilities directory as `class-validator` constraints and decorator factories
+- Place error modeling or handling logic into the error toolkit directory, extending `GilError` patterns
+- Place request-level cross-cutting behavior into the middleware/interceptor directory
+- Place GraphQL transport DTOs into the pagination DTO directory and reuse existing decorators
+- Place shared domain types, enums, and constants into their respective directories (types, enum primitives, constants)
+- Place shared repository or entity behavior into the base entity/repository directory
+- Place pagination logic around cursor/connection patterns into the Relay pagination utilities directory
+
+When extending existing components:
+
+- Preserve existing DTO shapes and decorator semantics to avoid breaking consumers
+- Preserve `GilError` structure and `ErrorSeverity` semantics when adding new metadata
+- Preserve middleware/interceptor chaining behavior and metadata contracts
+- Reuse existing factories, adapters, and value objects instead of duplicating logic elsewhere
+
+Refer to the directories summarized in **Quick Facts** to locate the correct place for new or extended utilities.

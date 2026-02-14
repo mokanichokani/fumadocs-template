@@ -1,0 +1,165 @@
+---
+title: "DocConfig_MS – Business Services and Implementations"
+description: "This page documents the service-layer business logic for the DocConfig microservice, including document configuration, mapping, and PDF generation orchestration. It explains how service interfaces and implementations coordinate repositories, adapters, and rendering workflows, and why this layer is central to enforcing application rules. The scope covers service components, their structure, integration boundaries, and usage patterns based on the available code context."
+---
+
+## Purpose & Scope
+The service layer in DocConfig_MS exists to centralize the microservice’s business rules and orchestration logic for document configuration and PDF generation. It sits between presentation components (such as controllers) and infrastructure components (repositories, storage, messaging, and external adapters), providing a consistent place to apply validation, selection logic, and workflow coordination. This layer solves the problem of scattered domain logic by consolidating key document configuration and rendering workflows into dedicated services.
+
+The role of this layer in the larger system is explicitly architectural. It functions as the application/service layer, mediating between HTTP endpoints and lower-level persistence or integration services. The context identifies Service layer patterns, Repository/DAO interactions for data access, and Adapter/Facade boundaries for external systems. This ensures that controllers can stay thin while service implementations enforce application rules, invoke repositories, and call specialized rendering or integration components.
+
+This documentation covers the service-layer interfaces and implementations for document configuration and document rendering. It includes the two core service implementations named in the context: `DocConfigService` and `DocPdfService`. It also covers the service-layer interface directory that defines contracts for document configuration management and rendering operations. The documentation emphasizes orchestration responsibilities such as CRUD/upsert logic, best-match scoring, dynamic section building, Razor template rendering, HTML-to-PDF conversion, and optional persistence/preview flow.
+
+Out of scope are details that are not visible in the provided context, such as controller actions, specific API routes, full repository method signatures, and concrete data models beyond the named DTOs and entities. While the composition and DI registration directories are referenced to explain integration boundaries, their internal implementation details are not documented here because the code is not provided in the context. Any missing details are explicitly called out rather than inferred.
+
+Architecturally, this layer is structured around service interfaces and concrete implementations. It is designed for dependency injection and resides between composition roots and infrastructure modules. The relationship between service implementations and external adapters (such as the product adapter and PDF engine wrappers) reflects a deliberate boundary that allows the microservice to integrate external systems through controlled, testable abstractions.
+
+## Quick Facts
+The table below summarizes key metadata and responsibilities for the DocConfig_MS service layer, based strictly on the available context.
+
+| Item | Type | Description | Default/Assumption | Example/Notes |
+|---|---|---|---|---|
+| Service Layer Directory | Directory | Implements service-level business logic for DocConfig microservice, orchestrating use cases and validation | Sits between controllers and infrastructure | Centralizes workflows and application rules via services |
+| Service Interfaces | Directory | Defines service-layer contracts for document configuration management and rendering | Injected into controllers via DI | Includes async CRUD/query operations and PDF/HTML generation contracts |
+| Service Implementations | Directory | Implements document configuration, mapping, and PDF generation logic | Uses repositories, adapters, and rendering utilities | Contains `DocConfigService` and `DocPdfService` |
+| `DocConfigService` | Class | Centralizes configuration CRUD/upsert, best-match selection, dynamic sections, and bulk COPY | Uses repository/DAO and adapter patterns | Includes async methods, DTOs, and PostgreSQL COPY streaming |
+| `DocPdfService` | Class | Orchestrates Razor rendering, HTML manipulation, BI data merging, and HTML-to-PDF conversion | Uses RazorLight and HTML-to-PDF engine wrappers | Supports preview and PDF payload creation |
+| Architectural Role | Pattern/Layer | Application/service layer with orchestration responsibilities | Coordinates validation, persistence, and output generation | Repository pattern and adapter boundaries emphasized |
+
+## Architecture/Structure
+The DocConfig_MS service layer is organized into interface and implementation directories. The interface directory defines contracts for document configuration and rendering, while the implementation directory contains concrete classes that realize those contracts. This separation supports dependency injection and keeps controllers coupled only to interfaces, which is consistent with the Service Layer pattern described in the context.
+
+The service implementations act as orchestration hubs. `DocConfigService` coordinates configuration data operations, mapping logic, and best-match selection routines. `DocPdfService` coordinates rendering workflows, template compilation, and HTML-to-PDF conversion. Both services operate at the application layer and depend on repositories, adapters, and utilities registered in the composition root and dependency-registration directories.
+
+The larger structure includes the composition/integration directory that wires the ASP.NET Core host and DI container. This directory is responsible for registering service implementations and their dependencies, such as repositories, adapters, Razor engine components, and PDF engine wrappers. The architecture thus follows a layered arrangement: controllers → service interfaces → service implementations → repositories/adapters → infrastructure.
+
+### Structural Diagram
+The diagram below shows the placement of service interfaces and implementations relative to composition/integration and infrastructure boundaries.
+
+```mermaid
+classDiagram
+    class ServicesLayerDirectory {
+      <<Directory>>
+      Service-level business logic
+    }
+    class ServiceInterfacesDirectory {
+      <<Directory>>
+      Service contracts for document config and rendering
+    }
+    class ServiceImplementationsDirectory {
+      <<Directory>>
+      DocConfigService, DocPdfService
+    }
+    class DocConfigService {
+      <<Service>>
+      Document configuration orchestration
+    }
+    class DocPdfService {
+      <<Service>>
+      Rendering and PDF orchestration
+    }
+    class DependencyRegistrationDirectory {
+      <<Directory>>
+      DI registration and composition root
+    }
+    class CompositionIntegrationDirectory {
+      <<Directory>>
+      ASP.NET Core host and integration
+    }
+
+    ServicesLayerDirectory --> ServiceInterfacesDirectory
+    ServicesLayerDirectory --> ServiceImplementationsDirectory
+    ServiceImplementationsDirectory --> DocConfigService
+    ServiceImplementationsDirectory --> DocPdfService
+    DependencyRegistrationDirectory --> ServiceImplementationsDirectory
+    CompositionIntegrationDirectory --> DependencyRegistrationDirectory
+
+    note for DocConfigService "Uses repositories, adapters, DTOs, scoring helpers, and bulk COPY routines"
+    note for DocPdfService "Uses RazorLight, HTML parsing, PDF engine wrappers, and BI data merging"
+```
+
+## Key Components
+The service layer centers on two concrete services: `DocConfigService` and `DocPdfService`. Both are explicitly identified as application-level orchestrators, and both operate with asynchronous workflows. `DocConfigService` focuses on configuration data management and selection logic, while `DocPdfService` focuses on rendering and conversion workflows. Together they cover document configuration, template assembly, PDF generation, and related persistence or preview operations.
+
+Each service implements higher-level use cases by delegating lower-level tasks to repositories and adapters. `DocConfigService` uses repository access (`_commonRepository`) and mapping utilities to handle CRUD/upsert operations for document configuration entities such as `configdoctype`, `configdoccss`, `configdocmappingform`, and `configdocvariantmap`. It also includes best-match scoring helpers and dynamic section building utilities, as well as a bulk CSV COPY routine for PostgreSQL that indicates high-throughput persistence needs.
+
+`DocPdfService` is responsible for assembling HTML from Razor templates and merging BI or input data into the template. It then converts HTML to PDF using an HTML-to-PDF engine wrapper, and optionally persists or returns the generated output. The service uses dependencies such as `RazorLight`, `HtmlAgilityPack`, JSON parsers, and PDF engine types. It also includes a method to render a BI table by cloning a prototype `<tr>` element and populating it with data from JSON, indicating a prototype-based rendering strategy.
+
+### Component Catalog
+The table below summarizes the core service components and their behaviors based strictly on the provided context.
+
+| Component | Type | Primary Responsibilities | Key Patterns/Techniques | Notes/Examples |
+|---|---|---|---|---|
+| `DocConfigService` | Service class | CRUD and upsert for document types, CSS, mapping forms, variant mappings; best-match scoring; dynamic section building; bulk COPY streaming | Service Layer, Repository pattern, DTO/response wrapper, adapter usage, async/await | Uses `_commonRepository`, `GenericAPIResponse`, `Npgsql` COPY, scoring/selection helpers |
+| `DocPdfService` | Service class | Razor template rendering; BI data merge; HTML assembly; HTML-to-PDF conversion; preview HTML generation | Template/Renderer pattern, Prototype-like cloning, builder-style PDF settings, async/await | Uses `RazorLight`, `HtmlAgilityPack`, JSON parsing, and PDF engine wrappers |
+| Service Interface Directory | Directory | Defines contracts for document configuration and rendering | Service Layer, DTO/envelope patterns, TAP async | Interfaces used for DI in controllers |
+| Service Implementation Directory | Directory | Houses concrete service implementations and orchestration logic | Service Layer, Repository pattern, Adapter pattern | Contains `DocConfigService` and `DocPdfService` |
+
+### Code Examples
+Detailed code content for `Services/DocConfig_MS/DocConfig_MS/Services/Implementations/DocConfigService.cs` and `Services/DocConfig_MS/DocConfig_MS/Services/Implementations/DocPdfService.cs` is referenced in the available snippets list, but the snippet contents are not provided in the context. As a result, line-by-line code examples cannot be included without introducing unverified details. Once the file contents are available, this section should include annotated examples that show method signatures, parameter usage, and response handling for the async workflows described above.
+
+## Usage/Integration
+The service layer is designed to be consumed by controllers or other application-level components through service interfaces defined in the interface directory. The interfaces describe asynchronous CRUD and query workflows for document configuration, along with rendering and PDF generation workflows. Controllers should depend on these interfaces rather than the implementations, enabling DI to supply `DocConfigService` or `DocPdfService` as concrete implementations at runtime.
+
+Typical document-configuration usage involves invoking `DocConfigService` methods to create or update document types, CSS configurations, mapping forms, and variant mappings. The service encapsulates best-match selection and validation, so callers are expected to pass request DTOs or identifiers and receive response wrappers such as `GenericAPIResponse` and domain DTOs (e.g., `generatedocumentrequestdto`, `pdfresponse`) as indicated by the context summary.
+
+PDF generation workflows are routed through `DocPdfService`. Consumers provide input data and template references, and the service renders Razor templates, merges BI data, manipulates the HTML, and converts it into a PDF byte payload. For preview operations, the service can return assembled HTML. The context specifies optional persistence or preview handling in the rendering flow, which implies that consumers can request either a persisted PDF or a preview response depending on their needs.
+
+### Typical Usage Scenarios
+- **Document configuration management**: A controller calls `DocConfigService` to save or update `configdoctype`, `configdoccss`, or `configdocmappingform` entries. The service applies best-match scoring to select appropriate variants and may build dynamic sections using dedicated helpers.
+- **Document mapping and variant selection**: The service provides helper routines that score and select the best-fit mapping variants, ensuring consistent selection logic across the application.
+- **PDF rendering workflow**: A controller calls `DocPdfService` with a mapping form or template context, and the service returns HTML for preview or PDF bytes for delivery. Internally, the service orchestrates RazorLight, HTML parsing, and PDF engine execution.
+
+### Integration Boundaries
+The service layer depends on repositories for persistence (`_commonRepository`) and uses adapters such as a product adapter for external integration. It also relies on infrastructure modules registered in the DI container, including rendering engines and PDF adapters. These boundaries are explicit in the context and are critical for isolating business logic from infrastructure concerns.
+
+## Dependencies/Relationships
+The service layer has explicit dependencies on repositories/DAO components for data access, on adapters for external integrations, and on rendering or PDF engines for output generation. The context states that `DocConfigService` uses `_commonRepository` for generic read/write operations, DTO/response wrappers for transport, and a product adapter for integration. It also uses Npgsql COPY streaming for high-throughput persistence and relies on logging and configuration components for operational concerns.
+
+`DocPdfService` depends on rendering and HTML processing utilities. It initializes and uses a RazorLight engine for template compilation and rendering, then applies HTML manipulation through `HtmlAgilityPack`, JSON parsing, and regex. It delegates PDF conversion to an HTML-to-PDF engine wrapper, and uses `System.IO` for temporary file operations. These dependencies emphasize the service’s role as a high-level orchestrator rather than a direct implementer of rendering engines.
+
+The service interfaces provide the contracts used by controllers and are implemented by `DocConfigService` and `DocPdfService`. The dependency-registration directory wires these services and their collaborators into the DI container, acting as a composition root. This relationship ensures that service implementations are replaceable and testable, and that their infrastructure dependencies are configured centrally.
+
+### Dependency Relationship Diagram
+
+```mermaid
+flowchart TD
+    A["Service Interfaces Directory<br/>(Contracts for document config and rendering)"] --> B["DocConfigService<br/>(Service implementation)"]
+    A --> C["DocPdfService<br/>(Service implementation)"]
+    B --> D["Repositories/DAO<br/>(_commonRepository)"]
+    B --> E["Adapters<br/>(Product adapter, external integration)"]
+    B --> F["Persistence Utilities<br/>(Npgsql COPY streaming)"]
+    C --> G["Rendering Engine<br/>(RazorLight)"]
+    C --> H["HTML Utilities<br/>(HtmlAgilityPack, Regex)"]
+    C --> I["PDF Engine Adapter<br/>(HTML-to-PDF wrapper)"]
+    J["Dependency Registration Directory<br/>(DI composition root)"] --> A
+    J --> B
+    J --> C
+
+    note right of B: "Implements CRUD/upsert, selection helpers, dynamic section building"
+    note right of C: "Implements template rendering, data merge, HTML-to-PDF conversion"
+```
+
+### Dependency Categories
+| Dependency Category | Direction (Uses/Used By) | Purpose/Role | Examples from Context | Notes/Constraints |
+|---|---|---|---|---|
+| Repositories/DAO | Uses | Persistence of configuration entities | `_commonRepository` for read/write | Used by `DocConfigService` for CRUD/upsert |
+| Adapters/Facades | Uses | External system integration | Product adapter, PDF engine adapter | Supports external integration boundaries |
+| Rendering/Templating | Uses | Template compilation and HTML assembly | `RazorLight` engine, Razor templates | Central to `DocPdfService` |
+| HTML Processing | Uses | DOM manipulation and data injection | `HtmlAgilityPack`, regex | Used to modify and assemble HTML |
+| PDF Conversion | Uses | HTML-to-PDF conversion | HTML-to-PDF wrapper types | Configures global settings and pages |
+| Composition Root | Used By | DI wiring and configuration | Dependency-registration directory | Registers services and options |
+
+## Error Handling/Edge Cases
+Error handling details are not explicitly provided in the context for `DocConfigService` and `DocPdfService`. The context indicates the presence of structured exception logging in `DocConfigService` and the use of async workflows, which implies that exceptions can originate from repository calls, adapter integration, or bulk COPY operations. Without the full code content, specific exception types and handling strategies cannot be documented.
+
+Service operations that perform best-match selection and scoring are sensitive to missing or ambiguous mappings. Edge cases likely include empty variant lists, missing dependency data, or incomplete mapping forms. These cases should be handled in a consistent way by the service layer, either by returning a `GenericAPIResponse` error envelope or by raising exceptions that the controller layer translates into HTTP responses. Detailed behavior should be documented once code-level checks and validations are confirmed.
+
+`DocPdfService` includes workflow stages that can fail at multiple points: Razor template compilation, HTML manipulation, JSON parsing for BI data, and HTML-to-PDF conversion. Rendering failures can occur if templates are invalid or if required data is missing. PDF engine failures can arise from invalid HTML or missing configuration. This section should be updated with explicit error-handling patterns once the code content is available, including how preview output is generated when conversion fails.
+
+## Related Components
+The service layer is connected to two related directories that provide critical integration and registration responsibilities. The composition/integration directory contains startup and DI registration code that wires service interfaces to implementations and registers infrastructure dependencies such as repositories, adapters, and PDF engine components. This directory also includes a CKEditor integration utility, which is adjacent but not part of the service layer itself.
+
+The dependency-registration directory is the dedicated composition root for service-level components. It is responsible for registering document and PDF-related services, configuring options, and setting up a cached Razor engine. This location is where service implementations like `DocConfigService` and `DocPdfService` are bound to their interfaces and supplied with required collaborators.
+
+The service interface directory defines the contracts that controllers use to interact with the service layer. It should be cross-referenced whenever API-level documentation is generated, as it provides method names and expected request/response shapes. This page intentionally focuses on the service implementations, but interface documentation should be linked from related pages once the interface definitions are available.

@@ -1,0 +1,217 @@
+---
+title: "ProductConfig_MS – Overview & Service Landscape"
+description: "This page provides a comprehensive overview of the ProductConfig_MS microservice composition root, middleware pipeline, EF Core contexts, and layered architecture. It explains how controllers, services, repositories, and DTO/entity models collaborate to deliver product configuration, validation, rule evaluation, and BI/formula processing. The documentation emphasizes separation of concerns and highlights key concrete components and contracts that shape the service landscape."
+---
+
+## Purpose & Scope
+ProductConfig_MS serves as the microservice responsible for product configuration, validation, rule evaluation, BI generation, and formula processing across a product domain. The service landscape integrates ASP.NET Core controllers as HTTP entry points, a layered service architecture for orchestration, and a persistence layer backed by EF Core with PostgreSQL configuration. The composition root and DI configuration bind these layers together, enabling a structured, modular approach to extending product configuration workflows without leaking persistence concerns into HTTP or business logic layers.
+
+The microservice plays a central role in enforcing configuration rules and validating complex product setups. Controllers expose endpoints for configuration, validation, suggestions, BI generation, rate tables, coverage, formulas, transactions, and cache inspection, while services like `ProductSetupService`, `ValidationConfigService`, `ValidationFlowService`, `GenerateBIService`, and `RuleEvaluator` coordinate workflows, construct `GenericAPIResponse<T>` outputs, and pass data to repositories. The persistence layer uses EF Core DbContexts (read/write) and migrations to map domain entities and DTOs to PostgreSQL schema structures.
+
+This documentation covers the composition root and bootstrapping pipeline (configuration binding, JSON serialization, health checks, Swagger, DbContext registration), layered architecture (controllers, service interfaces and implementations, repositories), and representative DTO/entity models. It highlights concrete components such as `WriteDBContext`, `ProductSetupController`, `CommonRepository`, `ValidationConfigRepository`, and critical DTOs/entities like `ValidationRule`, `productkeyword`, `masterpolicyplancoveragelimit`, `CalculationFormula`, and `masterpolicyplaninput`. The scope also includes EF Core migrations as part of infrastructure and schema evolution.
+
+Out of scope are repository governance documents and organization-level standards because files such as `README.md`, `CONTRIBUTING.md`, `LICENSE`, `CODE_OF_CONDUCT.md`, and `CHANGELOG.md` are missing from the evidence. Method-level behavior and parameter lists are not described in full because detailed signatures are not provided in the available snippets. Where details are missing, the documentation explicitly notes the gap rather than inventing behavior.
+
+Architecturally, ProductConfig_MS embodies a clean layered approach: controllers delegate to service interfaces, services encapsulate orchestration and validation logic, repositories mediate data access via EF Core, and DbContexts map domain models to PostgreSQL tables. This structure ensures separation of concerns, making the service easier to reason about, test, and extend.
+
+## Quick Facts
+ProductConfig_MS is an ASP.NET Core microservice centered on product configuration workflows with EF Core-backed persistence. The composition root orchestrates dependency injection for repositories, services, helpers, validators, and DbContexts, while the controllers define the HTTP surface area. The quick facts table below summarizes key characteristics for rapid orientation, including framework usage, layers, and gaps in standard documentation artifacts.
+
+The service uses EF Core for persistence and relies on repository implementations for data access. Controllers remain thin HTTP facades, while service implementations handle validation, rule evaluation, BI generation, and formula processing. The architecture is intentionally layered to isolate concerns and keep data access separate from HTTP and business logic flows.
+
+The standard repository governance files are not present in the evidence set, which is recorded as a documentation gap. Readers should be aware that project-level policies, contribution standards, or licensing details are not available within this documentation scope.
+
+| Attribute | Value | Description | Default/Assumption | Example/Notes |
+| --- | --- | --- | --- | --- |
+| Service Category | Product configuration microservice | Focused on product setup, validation, rule evaluation, BI generation, and formula processing | Assumes ASP.NET Core service boundary | Controllers expose endpoints for configuration, validation, and BI workflows |
+| Page ID | Services/ProductConfig_MS | Documentation identifier | Derived from page plan | Matches service folder name |
+| Primary Responsibilities | Product setup orchestration, validation configuration, rule evaluation, BI/formula workflows | Encapsulated in service layer implementations and interfaces | Services return `GenericAPIResponse<T>` | `ProductSetupService`, `ValidationConfigService`, `GenerateBIService` |
+| Key Layers | Composition root → Controllers → Services → Repositories → DbContexts | Separation of concerns across layers | Controllers are thin; services orchestrate | `WriteDBContext` maps to PostgreSQL |
+| Persistence | EF Core with PostgreSQL provider | Read/write contexts and migrations | Assumes Npgsql provider configured | `WriteDBContext` defines mappings and configuration |
+| API Framework | ASP.NET Core | HTTP controllers and middleware pipeline | Uses DI and middleware setup | Health checks and Swagger configured in composition root |
+| Notable Components | `WriteDBContext`, `ProductSetupController`, `CommonRepository`, `ValidationConfigRepository` | Key concrete classes | Method-level signatures not fully visible | Documented in Key Components section |
+| Missing Standard Files | README, CONTRIBUTING, LICENSE, CODE_OF_CONDUCT, CHANGELOG | Governance and operational gaps | No evidence of these files | Documented in Related Components section |
+
+## Architecture/Structure
+The architecture follows a layered pattern that begins at the composition root where services, repositories, DbContexts, and middleware are registered. This composition root configures JSON serialization, Npgsql DbContext instances, and registers scoped dependencies such as repositories, services, mappers, validators, and helpers. It also establishes production startup wiring for middleware, health checks, Swagger, and database credential overrides. This bootstrapping is crucial because it defines the runtime behavior of the microservice and enforces consistent dependency injection throughout the system.
+
+Controllers expose the HTTP surface area and act as thin facades, delegating to service interfaces to perform product configuration workflows. Service interfaces define async, cancellation-aware methods that return `GenericAPIResponse<T>`, supporting consistent response handling across domains. Concrete service implementations orchestrate validation flows, rule evaluation, BI generation, formula processing, and other configuration tasks, often relying on repositories for persistence. Repositories encapsulate data access logic and interact with EF Core DbContexts, which map entities and DTOs to PostgreSQL tables.
+
+The infrastructure layer includes EF Core read/write contexts and migrations, ensuring a consistent schema evolution strategy. `WriteDBContext` defines provider configuration, Fluent API mappings, enum and extension registrations, and overrides of `OnConfiguring` and `OnModelCreating` with a partial method hook. The model and DTO directories provide extensive POCO definitions used for persistence and API payloads, ensuring that serialization and storage are aligned across layers.
+
+### High-Level Architecture Flow
+```mermaid
+flowchart TD
+  A[Composition Root / IServiceCollection Extensions] --> B[ASP.NET Core Middleware Pipeline]
+  B --> C[Controllers (HTTP Facades)]
+  C --> D[Service Interfaces (GenericAPIResponse<T>)]
+  D --> E[Service Implementations]
+  E --> F[Repositories]
+  F --> G[EF Core DbContexts (Read/Write)]
+  G --> H[PostgreSQL Database]
+  H --> I[EF Core Migrations & Model Snapshots]
+  E --> J[DTO/Entity Models]
+  F --> J
+  note right of A
+    Config binding, JSON setup,
+    Npgsql DbContext registration,
+    scoped services/repositories/helpers
+  end
+```
+
+### Directory-to-Layer Mapping
+The table below maps the key directories and files to their architectural responsibilities. It is intended as a navigation aid for maintainers and readers who want to understand where to locate specific concerns or extend functionality.
+
+| Path/Node | Layer | Responsibilities | Key Types/Exports | Notes |
+| --- | --- | --- | --- | --- |
+| Composition root directory | Bootstrapping | DI registration, configuration binding, middleware pipeline setup | IServiceCollection extensions | Manages Swagger, health checks, DbContext configuration |
+| Controllers directory | Presentation/API | HTTP endpoints for configuration, validation, BI generation | API controllers | Thin facades delegating to services |
+| Service interfaces directory | Service contract | Async method signatures returning `GenericAPIResponse<T>` | Interfaces (e.g., `IProductSetupService`) | Cancellation-aware operations |
+| Service implementations directory | Business/service layer | Orchestration and validation logic | `ProductSetupService`, `ValidationConfigService`, `GenerateBIService`, `RuleEvaluator` | Uses repositories and DTOs |
+| Repositories directory | Data access | Query and persistence logic | `CommonRepository`, `ValidationConfigRepository` | Interacts with EF Core |
+| Database/DbContexts directory | Infrastructure | EF Core mappings and provider configuration | `WriteDBContext` | Defines mappings and overrides |
+| Migrations directory | Infrastructure | Schema evolution | EF Core migrations and snapshots | Provider-specific annotations |
+| Models/DTO directory | Domain/model | POCOs for persistence and API payloads | `ValidationRule`, `CalculationFormula`, `masterpolicyplaninput` | Used across layers |
+
+## Key Components
+The service landscape includes a set of anchor components that define how ProductConfig_MS operates. `WriteDBContext` forms the foundation for database interaction with PostgreSQL. Controllers such as `ProductSetupController` provide the HTTP interface, delegating to service interfaces. Services like `ProductSetupService`, `ValidationConfigService`, `ValidationFlowService`, `GenerateBIService`, and `RuleEvaluator` orchestrate domain workflows, while repositories like `CommonRepository` and `ValidationConfigRepository` encapsulate persistence logic. This separation maintains a clean boundary between HTTP, business logic, and data access.
+
+DTO and entity models represent the data structures that flow through the system. `ValidationRule` captures validation rule metadata such as target field, operator, criteria, error text, priority, and rule type. Entities such as `productkeyword` and `masterpolicyplancoveragelimit` represent persistence models, while `CalculationFormula` encapsulates formula definitions and `masterpolicyplaninput` represents incoming request data for master policy plans. These types allow services and repositories to work with structured data consistently across the system.
+
+The table below catalogs key components and provides their role, layer, and relationships. Method-level signatures are not fully visible in the available evidence, so the table highlights responsibilities without asserting specific parameter or return details beyond the known `GenericAPIResponse<T>` pattern.
+
+| Name | Type (Controller/Service/Repository/DbContext/DTO/Entity/Interface) | Layer | Primary Responsibility | Key Methods/Properties | Related Components | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `WriteDBContext` | DbContext | Infrastructure | Configure EF Core provider, mappings, and model creation | `OnConfiguring`, `OnModelCreating` overrides, partial hook | Repositories, migrations | PostgreSQL provider setup and Fluent API mappings |
+| `ProductSetupController` | Controller | Presentation/API | HTTP endpoints for product setup workflows | Detailed endpoint list not available | `IProductSetupService`, `ProductSetupService` | Returns `GenericAPIResponse` results |
+| `CommonRepository` | Repository | Data access | Async data access methods and helper mapping | Reflection-based mapping helpers | Services, DbContext | Integrates adapters and generic resolver |
+| `ValidationConfigRepository` | Repository | Data access | Validation configuration queries and mapping | Async query methods | `ValidationConfigService`, DbContext | Uses predicate composition and DTO mapping |
+| `GenerateBIService` | Service | Business/service | BI generation and calculation workflows | Async orchestration methods | Repositories, DTOs | Handles normalization, JSON processing, reflective formula invocation |
+| `RuleEvaluator` | Service | Business/service | Rule evaluation and validate-and-calculate workflow | Async methods; response wrapping | Repositories, adapters | Works with workflow engine and DTOs |
+| `ProductSetupService` | Service | Business/service | Product configuration operations and validation | Many async methods | `CommonRepository`, DTOs | Returns `GenericAPIResponse<T>` |
+| `ValidationConfigService` | Service | Business/service | Manage validation rules and related entities | Async CRUD operations | `ValidationConfigRepository` | Maps between DTOs and entities |
+| `ValidationFlowService` | Service | Business/service | Orchestrate validation flows and keyword updates | Async operations | Repositories, DTOs | Manages dependencies and system-derived inputs |
+| `IProductSetupService` | Interface | Service contract | Define product setup operations | Async methods returning `GenericAPIResponse<T>` | `ProductSetupService` | Contract for controller delegation |
+| `ValidationRule` | DTO | Domain/model | Represent validation rule metadata | Rule identity, target field, operator, criteria, error text, priority, rule type | Validation services | Used in validation configuration workflows |
+| `productkeyword` | DTO/Entity | Domain/model | Represent keyword data with IDs and metadata | Keyword text, timestamps, flags, foreign keys | Validation flows | Persistence model used in keyword logic |
+| `masterpolicyplancoveragelimit` | Entity | Domain/model | Coverage limit configuration data | Coverage limit fields and metadata | Product setup | Persistence entity |
+| `CalculationFormula` | DTO/Entity | Domain/model | Formula definition and metadata | Expression, inputs, output type | BI generation | Used in formula processing workflows |
+| `masterpolicyplaninput` | DTO | Domain/model | Incoming data for master policy plan operations | Input fields for create/update | Product setup | API/service input model |
+
+## Usage/Integration
+ProductConfig_MS is consumed via ASP.NET Core controllers that expose HTTP endpoints aligned with product configuration and validation workflows. Controllers remain thin: they receive HTTP requests, deserialize payloads into DTOs, and delegate to service interfaces. These services return `GenericAPIResponse<T>`, allowing a consistent response contract across configuration, validation, and BI generation endpoints.
+
+Service implementations orchestrate the workflows by mapping DTOs to entities, invoking repositories for persistence, and applying validation or rule evaluation logic. For example, `ProductSetupService` handles product configuration, while `ValidationConfigService` manages validation rules and associated configuration artifacts. `ValidationFlowService` orchestrates validation flows, and `GenerateBIService` handles BI generation and calculation workflows. `RuleEvaluator` coordinates rule evaluation and validate-and-calculate processes.
+
+DTOs such as `masterpolicyplaninput` and `ValidationRule` are central to request and workflow data structures. `masterpolicyplaninput` represents incoming data for master policy plan creation or updates, while `ValidationRule` describes validation criteria, priority, and error text used in validation workflows. The structure of these DTOs enables services to execute validation or persistence logic consistently and ensures that repository interactions map to known entity shapes.
+
+### Representative Entry Points
+| Entry Point (Controller/Service) | Operation Category | Input DTOs | Output/Response Type | Notes/Constraints |
+| --- | --- | --- | --- | --- |
+| `ProductSetupController` | Product configuration | `masterpolicyplaninput` and related DTOs | `GenericAPIResponse<T>` | Specific endpoints not enumerated in evidence |
+| `IProductSetupService` | Service contract | Product setup DTOs | `GenericAPIResponse<T>` | Async, cancellation-aware operations |
+| `ProductSetupService` | Service implementation | Product setup DTOs/entities | `GenericAPIResponse<T>` | Orchestrates validation and persistence |
+| `ValidationConfigService` | Service implementation | `ValidationRule` and related DTOs | `GenericAPIResponse<T>` | Manages validation rules and related entities |
+| `ValidationFlowService` | Service implementation | Validation flow DTOs | `GenericAPIResponse<T>` | Manages dependencies and derived inputs |
+| `GenerateBIService` | Service implementation | Formula/BI DTOs | `GenericAPIResponse<T>` | BI generation and calculation workflows |
+| `RuleEvaluator` | Service implementation | Rule evaluation DTOs | `GenericAPIResponse<T>` | Rule evaluation and workflow orchestration |
+
+### Dependency Injection and Startup Considerations
+The composition root registers repositories, services, helpers, validators, and DbContexts using scoped lifetimes. JSON serialization configuration and Npgsql provider setup are part of the bootstrapping process, alongside middleware such as Swagger and health checks. Consumers integrating with this microservice should align configuration values with the registered options and ensure that connection strings or credential overrides match the PostgreSQL provider expected by the EF Core contexts.
+
+## Dependencies/Relationships
+The dependency flow starts at the controller layer, where HTTP requests are received and delegated to service interfaces. Services coordinate workflows and call repositories to access persistent data. Repositories utilize EF Core DbContexts, such as `WriteDBContext`, to perform queries or updates against PostgreSQL. This flow ensures that controllers do not directly handle persistence, and services do not embed database-specific logic beyond repository boundaries.
+
+`CommonRepository` and `ValidationConfigRepository` are key examples of repository patterns within the service. `CommonRepository` provides general data access and mapping helpers, including reflection-based mapping and adapter integration. `ValidationConfigRepository` specializes in validation configuration queries, predicate composition, and mapping between entities and DTOs. These repositories are used by services like `ProductSetupService` and `ValidationConfigService` to execute domain workflows while preserving separation of concerns.
+
+EF Core migrations and model snapshots underpin schema evolution and provider-specific annotations. They work in concert with `WriteDBContext` and other DbContexts to define the database schema and ensure consistent deployment across environments. The migration layer is an infrastructure dependency used implicitly by the DbContexts during database initialization or updates.
+
+### Representative Request Flow
+```mermaid
+sequenceDiagram
+  participant Controller as ProductSetupController
+  participant Service as ProductSetupService
+  participant Repo as CommonRepository
+  participant Db as WriteDBContext
+  participant Mig as EF Core Migrations
+
+  Controller->>Service: Invoke async product setup method
+  Service->>Repo: Request persistence/query operation
+  Repo->>Db: Execute EF Core operation
+  Db-->>Repo: Return entity/DTO data
+  Repo-->>Service: Return mapped results
+  Service-->>Controller: Wrap in GenericAPIResponse<T>
+  note over Mig: Migrations define schema used by DbContext
+```
+
+### Service and Model Relationships
+```mermaid
+classDiagram
+  class IProductSetupService {
+    <<interface>>
+    +Async methods returning GenericAPIResponse<T>
+  }
+  class ProductSetupService {
+    +Async orchestration methods
+  }
+  class ValidationConfigService {
+    +Async validation config methods
+  }
+  class ValidationConfigRepository {
+    +Async query/mapping methods
+  }
+  class ValidationRule {
+    +Rule identity
+    +Target field
+    +Operator/criteria
+    +Error text
+    +Priority
+    +Rule type
+  }
+  class CalculationFormula {
+    +Expression
+    +Inputs
+    +Output type
+    +Metadata
+  }
+  class masterpolicyplaninput {
+    +Input fields for master policy plan
+  }
+  class productkeyword {
+    +Keyword text
+    +IDs/timestamps/flags
+  }
+  class masterpolicyplancoveragelimit {
+    +Coverage limit fields
+  }
+
+  IProductSetupService <|.. ProductSetupService
+  ValidationConfigService --> ValidationConfigRepository
+  ValidationConfigService --> ValidationRule
+  ProductSetupService --> masterpolicyplaninput
+  ProductSetupService --> masterpolicyplancoveragelimit
+  ValidationConfigService --> productkeyword
+  ProductSetupService --> CalculationFormula
+```
+
+## Error Handling/Edge Cases
+Error handling is primarily mediated through `GenericAPIResponse<T>` in the service layer, which is returned by controllers. This pattern provides a standardized response envelope for success and error conditions, enabling consistent handling across endpoints for product setup, validation flows, and rule evaluation. Controllers delegate to services and return these responses without embedding exception logic at the HTTP layer.
+
+`RuleEvaluator` orchestrates validate-and-calculate workflows and is responsible for rule evaluation outcomes. When validation rules are invalid or calculations cannot be performed, the service is expected to reflect those conditions in the `GenericAPIResponse<T>` output rather than throwing unhandled exceptions. The precise mechanics of error wrapping are not fully visible in the available snippets, so only the response pattern can be confirmed.
+
+`ValidationConfigService` and `ValidationFlowService` manage validation rules, dependencies, and derived inputs. Edge cases such as missing inputs or invalid mappings are expected to be handled within these services, with outputs encoded in `GenericAPIResponse<T>` structures. However, detailed exception handling logic is not explicitly available. `GenerateBIService` similarly orchestrates BI generation and calculation workflows; error handling likely centers around failed formula evaluation or repository access, but detailed exception handling patterns are not provided in the evidence.
+
+Detailed context not available for specific exception types, logging strategies, or middleware-level error policies. Additional source evidence would be required to document exact error handling semantics beyond the standardized response wrapper.
+
+## Related Components
+Several related directories and artifacts support the ProductConfig_MS service landscape. The ValidationConfig DTO directory includes specific payloads and models for validation rules, dependencies, medical grids, parameters, tests, and mapping/grouping data. These DTOs support the validation workflows implemented by `ValidationConfigService` and `ValidationFlowService`.
+
+The EF Core migrations directory provides the schema evolution artifacts necessary for aligning the PostgreSQL database schema with the DbContext mappings. The general domain model and DTO directories contain the POCOs used by repositories and services, including entities like `productkeyword` and `masterpolicyplancoveragelimit`, and DTOs like `CalculationFormula` and `masterpolicyplaninput`.
+
+Standard repository documentation files are missing based on the evidence: `README.md`, `CONTRIBUTING.md`, `LICENSE`, `CODE_OF_CONDUCT.md`, and `CHANGELOG.md`. These omissions should be treated as governance documentation gaps. If such files exist outside the evidence set, they should be incorporated into future documentation to clarify usage, contribution, and licensing policies.
+
+### Pointers to Related Areas
+- Validation configuration DTOs directory for rule and dependency models
+- EF Core migrations directory for schema evolution and snapshots
+- Domain models/DTOs directory for entity and payload definitions
+- Missing governance documents: README, CONTRIBUTING, LICENSE, CODE_OF_CONDUCT, CHANGELOG

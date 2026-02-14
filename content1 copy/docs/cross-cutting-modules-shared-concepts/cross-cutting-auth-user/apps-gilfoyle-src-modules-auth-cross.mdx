@@ -1,0 +1,303 @@
+---
+title: "Auth Integration Across Services"
+description: "Overview of the gilfoyle authentication subsystem: GraphQL resolver, AuthService, NestJS auth module, Passport/JWT strategies, token handling and persistence, and their control/data flows and type relationships."
+---
+
+## Purpose & Scope
+
+The authentication subsystem in `apps/gilfoyle/src/modules/auth` spans GraphQL presentation, application services, and module-level infrastructure. It integrates `AuthResolver`, `AuthService`, the `AuthModule`, Passport/JWT strategies, token handling services, and persistence.
+
+It supports login, signup, refresh, logout, and current-user GraphQL flows through a resolver that delegates to services and repositories. It also centralizes token creation, verification, refresh logic, and JWT-based access control through guards and strategies.
+
+This page covers architectural roles, control and data flows, module composition, and relationships between DTOs, repositories, entities, guards, and strategies. It does not describe any code that lacks context or visible signatures.
+
+## Quick Facts
+
+| Component | Location | Primary Responsibility |
+| --- | --- | --- |
+| `AuthModule` | `apps/gilfoyle/src/modules/auth/auth.module.ts` | Compose the authentication subsystem, register controllers and providers, wire `JwtModule`, `PassportModule`, user modules, and expose `AuthService` and strategies. |
+| `AuthService` | `apps/gilfoyle/src/modules/auth/auth.service.ts` | Implement application-level authentication logic: validate credentials, handle login/refresh/verification flows, coordinate crypto and token signing/validation, and return DTO-shaped results. |
+| `AuthResolver` | `apps/gilfoyle/src/modules/auth/auth.resolver.ts` | Expose GraphQL authentication operations (login, signup, refresh, logout, `me`), enforce guards, and delegate to `AuthService` and user data collaborators. |
+| Passport strategies (JWT / refresh) | `apps/gilfoyle/src/modules/auth/<strategies directory>` | Implement `JwtStrategy` and refresh-token strategies with Passport, extract and verify tokens, and resolve users for guarded routes. |
+| Guards | `apps/gilfoyle/src/modules/auth/<guards directory>` | Enforce JWT-based access, refresh-token protection, and invite-secret validation for HTTP and GraphQL endpoints. |
+| DTOs | `apps/gilfoyle/src/modules/auth/<dtos directory>` | Model and validate auth request payloads and decoded token claim data for controllers, resolvers, services, and guards. |
+| Repositories | `apps/gilfoyle/src/modules/auth/<repositories directory>` | Encapsulate persistence for user auth credentials, OAuth credentials, and refresh tokens, with transactional and Unit-of-Work semantics. |
+| Entities | `apps/gilfoyle/src/modules/auth/<entities directory>` | Model authentication domain data (local credentials, OAuth credentials, refresh tokens) with TypeORM, lifecycle hooks, and helpers. |
+| Enums | `apps/gilfoyle/src/modules/auth/<enums directory>` | Centralize provider identifiers and local provider modes as type-safe enumerations used across the auth module. |
+| TokenService | `apps/gilfoyle/src/modules/auth/<token service directory>` | Create, sign, verify, refresh, and invalidate JWT access and refresh tokens, and coordinate refresh-token persistence and blacklist behavior. |
+
+## Components & Responsibilities
+
+### Overview
+
+The auth subsystem connects a GraphQL resolver, an application service layer, a NestJS module, JWT/Passport strategies, and persistence components. It uses DTOs, enums, guards, and a TokenService to enforce authentication behavior.
+
+Key design patterns:
+
+- Service layer pattern in `AuthService` and `TokenService`
+- Module composition and Dependency Injection in `AuthModule`
+- Strategy pattern in Passport JWT/refresh strategies
+- Repository pattern for auth-related persistence
+- Guard-based request protection for HTTP and GraphQL
+- DTO-based shaping and validation of inputs and token payloads
+
+### Flow from GraphQL to Persistence and Strategies
+
+```mermaid
+flowchart TD
+  gqlResolver[AuthResolver (GraphQL)] --> authService[AuthService]
+  authService --> tokenService[TokenService]
+  authService --> authRepos[Auth Repositories]
+  authRepos --> authEntities[Auth Entities]
+  tokenService --> jwtStrategies[JWT / Refresh Strategies]
+  gqlResolver --> guards[Auth Guards]
+  guards --> jwtStrategies
+```
+
+- `AuthResolver` receives GraphQL auth operations and maps them to `AuthService` methods.
+- `AuthService` validates credentials, coordinates hashing and token signing/verification, and calls repositories.
+- Repositories operate on TypeORM entities that represent auth credentials and refresh tokens.
+- `TokenService` creates, verifies, refreshes, and invalidates tokens and interacts with refresh-token storage.
+- Guards call Passport JWT and refresh strategies, which use `AuthService` or user data collaborators to resolve users.
+
+### `AuthResolver` (GraphQL layer)
+
+Source: `apps/gilfoyle/src/modules/auth/auth.resolver.ts` (signature details not fully shown).
+
+Responsibilities:
+
+- Define a single `AuthResolver` class.
+- Expose GraphQL operations for login, signup, refresh, logout, and current-user.
+- Accept GraphQL DTOs and context values.
+- Use decorators to enforce guards and validation.
+- Delegate business logic to `AuthService` and user-related collaborators.
+
+### `AuthService` (application/service layer)
+
+Source: `apps/gilfoyle/src/modules/auth/auth.service.ts` (methods not fully visible).
+
+Responsibilities:
+
+- Provide methods for login, refresh, verification, and related auth flows.
+- Accept DTO-shaped login/refresh/verification inputs.
+- Call user repositories or services to load and validate credential data.
+- Perform crypto and hash checks for credential validation.
+- Use JWT/crypto libraries to sign and validate tokens.
+- Return DTO-shaped responses containing access and refresh tokens or verification results.
+- Use transactional decorators from `@nestjs-cls/transactional` for Unit-of-Work semantics.
+
+### `AuthModule` (module composition)
+
+Source: `apps/gilfoyle/src/modules/auth/auth.module.ts` (snippet summary only).
+
+Responsibilities:
+
+- Define `AuthModule` as the NestJS feature module for authentication.
+- Register controllers (e.g., `AuthController`, implied by context) and providers, including `AuthService`.
+- Import and configure `JwtModule` and `PassportModule`.
+- Wire `JwtStrategy`, `LocalStrategy`, and other strategies as providers.
+- Import `TypeOrmModule` and/or `UsersModule` to integrate persistence and user data.
+- Expose `AuthService` and strategies for use by other modules.
+
+### Strategies, Repositories, Entities, DTOs, Enums
+
+Based on the directory descriptions:
+
+- Strategies directory:
+  - NestJS `PassportStrategy` subclasses for JWT and refresh tokens.
+  - Extract tokens from requests, verify signatures and claims, and resolve users.
+- Guards directory:
+  - Guards for JWT-based access, refresh-token usage, and invite-secret validation.
+  - Adapt HTTP and GraphQL using `GqlExecutionContext`.
+- DTOs directory:
+  - DTOs for username/email/password inputs and token claim payloads.
+  - Use validation and transformation decorators.
+- Repositories directory:
+  - Transaction-aware repositories for OAuth credentials, local credentials, and refresh tokens.
+  - Encapsulate create, read, update, upsert, revoke, and cleanup operations.
+- Entities directory:
+  - TypeORM entities with lifecycle hooks and helpers for credential and token lifecycle.
+- Enums directory:
+  - Enumerations for provider identifiers (e.g., `local`, `google`, `github`) and local provider modes.
+
+## Module Composition & Providers
+
+### Provider Wiring Overview
+
+`AuthModule` composes controllers, providers, and infrastructure dependencies for authentication.
+
+```mermaid
+flowchart TD
+  authModule[AuthModule] --> authController[AuthController]
+  authModule --> authService[AuthService]
+  authModule --> jwtModule[JwtModule]
+  authModule --> passportModule[PassportModule]
+  authModule --> jwtStrategy[JwtStrategy]
+  authModule --> localStrategy[LocalStrategy]
+  authModule --> authRepos[Auth Repositories]
+  authModule --> tokenService[TokenService]
+  authModule --> enums[Auth Enums]
+```
+
+Based on the context:
+
+- `AuthModule` registers `AuthService`, Passport strategies, and possibly `TokenService` as providers.
+- `AuthModule` imports `JwtModule` and `PassportModule` and configures them with configuration providers.
+- `AuthModule` wires repository and entity integration through `TypeOrmModule` or user-related modules.
+- Enums from the enums directory provide provider identifiers used by strategies, services, and DTOs.
+
+### Dependency Injection Relationships
+
+- Controllers and resolvers inject `AuthService` and guards.
+- Guards inject strategies and services.
+- Strategies inject configuration, `JwtService`, and user or auth services.
+- `AuthService` injects repositories, `TokenService`, and configuration or crypto utilities.
+- Repositories inject entity managers and transactional context adapters.
+
+## Auth Flows: Login, Signup, Refresh, Logout, Current-User
+
+### Login / Signup Sequence
+
+Context: Detailed method signatures are not visible. The sequence uses only high-level facts.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant AuthResolver
+  participant AuthService
+  participant AuthRepos as Auth Repositories
+  participant TokenService
+
+  Client->>AuthResolver: GraphQL login/signup mutation (DTO input)
+  AuthResolver->>AuthService: Call login/signup method with DTO
+  AuthService->>AuthRepos: Load or create auth credentials (transactional)
+  AuthRepos-->>AuthService: Auth credential entities
+  AuthService->>TokenService: Request access/refresh tokens
+  TokenService-->>AuthService: Signed token strings
+  AuthService-->>AuthResolver: DTO-shaped auth response with tokens
+  AuthResolver-->>Client: GraphQL response
+```
+
+Summary:
+
+- Login and signup flows start at `AuthResolver` via GraphQL mutations.
+- `AuthService` validates or creates credential data using repositories.
+- `AuthService` calls `TokenService` to create access and refresh tokens.
+- The resolver returns DTO-shaped responses containing tokens and user data.
+
+### Refresh Token Sequence
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant AuthResolver
+  participant AuthService
+  participant TokenService
+  participant AuthRepos as Auth Repositories
+
+  Client->>AuthResolver: GraphQL refresh mutation with refresh token
+  AuthResolver->>AuthService: Call refresh method
+  AuthService->>TokenService: Verify and parse refresh token
+  TokenService-->>AuthService: Token payload and status
+  AuthService->>AuthRepos: Validate refresh token state (not revoked/rotated)
+  AuthRepos-->>AuthService: Refresh token entity
+  AuthService->>TokenService: Issue new access/refresh tokens and rotate state
+  TokenService-->>AuthService: New signed token strings
+  AuthService-->>AuthResolver: DTO-shaped refresh response
+  AuthResolver-->>Client: GraphQL response
+```
+
+Summary:
+
+- The refresh flow uses `AuthResolver` and `AuthService` to process a refresh token.
+- `TokenService` verifies the refresh token and issues new tokens.
+- Repositories check the refresh token state and support rotation or revocation.
+
+### Logout and Current-User
+
+- Logout:
+  - `AuthResolver` exposes a logout mutation.
+  - `AuthService` likely coordinates refresh-token revocation or invalidation via repositories and `TokenService`.
+  - Context does not expose method signatures; deeper details are not available.
+- Current-user (`me`):
+  - `AuthResolver` exposes a `me` query.
+  - Guards and strategies populate authenticated user data in the request or GraphQL context.
+  - `AuthResolver` and `AuthService` or user services return the current authenticated user.
+
+## DTOs, Repositories & Entities
+
+### Type Relationships Diagram
+
+```mermaid
+classDiagram
+  class AuthDTOs {
+    <<DTOs>>
+    // Request payloads
+    // Token claim payloads
+  }
+
+  class AuthEntities {
+    <<Entities>>
+    // Local credentials
+    // OAuth credentials
+    // Refresh tokens
+  }
+
+  class AuthRepositories {
+    <<Repositories>>
+    // CRUD and lifecycle operations
+    // Transaction-aware
+  }
+
+  AuthDTOs <.. AuthService : input/output
+  AuthEntities <.. AuthRepositories : persistence target
+  AuthRepositories <.. AuthService : data access
+  AuthEntities <.. TokenService : token lifecycle support
+```
+
+Notes based on context:
+
+- DTOs model and validate incoming auth payloads and token claims.
+- Entities implement lifecycle hooks and helpers to manage credentials and refresh tokens.
+- Repositories implement transactional persistence logic for these entities.
+- `AuthService` consumes DTOs and repositories and coordinates entity behavior via repositories.
+
+### DTOs and Entities Summary
+
+| Type | Purpose | Location |
+| --- | --- | --- |
+| Auth request DTOs | Represent and validate GraphQL or HTTP auth requests, including username/email/password and related inputs. | `apps/gilfoyle/src/modules/auth/<dtos directory>` |
+| Token payload DTOs | Model decoded JWT access and refresh token claims for guards and services. | `apps/gilfoyle/src/modules/auth/<dtos directory>` |
+| Local auth credential entity | Persist local user credentials with hashed secrets and lifecycle helpers. | `apps/gilfoyle/src/modules/auth/<entities directory>` |
+| OAuth credential entity | Store provider-specific OAuth credentials and metadata. | `apps/gilfoyle/src/modules/auth/<entities directory>` |
+| Refresh token entity | Track refresh token lifecycle, rotation, and revocation data. | `apps/gilfoyle/src/modules/auth/<entities directory>` |
+| Auth repositories | Implement transactional create/read/update/upsert/revoke/cleanup for credentials and tokens. | `apps/gilfoyle/src/modules/auth/<repositories/directory>` |
+
+## Guards & Strategies (brief)
+
+### Strategies
+
+Directory: `apps/gilfoyle/src/modules/auth/<strategies directory>`.
+
+- Implement JWT-based Passport strategies.
+- Provide access-token and refresh-token strategies (`JwtStrategy`, `JwtRefreshStrategy` per context description).
+- Extract tokens from incoming requests.
+- Verify token signatures and claims using configuration and JWT libraries.
+- Resolve the corresponding user using `AuthService` or user data services.
+- Support consistent refresh handling and token rotation.
+
+### Guards
+
+Directory: `apps/gilfoyle/src/modules/auth/<guards directory>`.
+
+- Enforce JWT-based access control for protected routes.
+- Protect refresh-token endpoints and invite-secret flows.
+- Delegate token extraction and verification to Passport JWT or refresh strategies.
+- Attach authenticated user information to the request or GraphQL context.
+- Use `GqlExecutionContext` to adapt between HTTP and GraphQL request shapes.
+
+### Role in the Subsystem
+
+- Guards run before controller and resolver handlers to enforce authorization.
+- Strategies provide the token verification logic that guards depend on.
+- Both integrate with `AuthModule` provider wiring and use DTOs, enums, and services for consistent authentication behavior across the application.

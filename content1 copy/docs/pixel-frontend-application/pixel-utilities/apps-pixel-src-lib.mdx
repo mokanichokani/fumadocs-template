@@ -1,0 +1,506 @@
+---
+title: "Pixel App Infrastructure & Utilities"
+description: "Overview of the Pixel app infrastructure in apps/pixel/src/lib, covering typed local persistence, authentication and fetch helpers, Markdown import, message file‑pill transformers, chat transport factory, and related utilities."
+---
+
+## Purpose & Scope
+
+The `apps/pixel/src/lib` directory contains application-level infrastructure and utilities for the Pixel app. It focuses on persistence, authentication/authorization, editor import/formatting, message transformation, and chat transport to the backend AI endpoint.
+
+This page covers the typed `localStorage` persistence wrapper, authentication glue and `fetchWithAuth`, the Markdown-to-tiptap import utility, the message file‑pill transformers, the chat transport factory, and related document and utility directories that support these concerns. It describes how these pieces bridge UI and domain models with browser APIs and backend endpoints.
+
+Out of scope are UI components, routes, and general presentation logic in `apps/pixel/src`. The focus stays on infrastructure, service, and adapter behavior as described in the provided context.
+
+## Quick Facts
+
+| Concern | Representative file / directory | Notes / responsibilities |
+| --- | --- | --- |
+| Typed local persistence | `apps/pixel/src/lib/local-store.ts` | Wraps `window.localStorage`, centralizes namespacing, JSON (de)serialization, optional cross-tab sync, migration/validation for projects, settings, history. |
+| Authentication glue and fetch helper | `apps/pixel/src/lib/auth-service.ts` | Defines `AuthService`, `AuthPayloadData`, `fetchWithAuth`, and `useInitializeAuthService`. Manages sign-in/out, token refresh, session persistence, and authenticated network requests. |
+| Markdown import to tiptap | `apps/pixel/src/lib/markdown-import.ts` | Preprocesses Markdown, renders via `markdown-it`, and imports into a `@tiptap/react` `Editor` according to `ImportMode`. |
+| Message file‑pill transformation | `apps/pixel/src/lib/message-transform.ts` | Detects and serializes small "file pill" tokens in messages. Extracts `<file ...>` tags and transforms `@filename` mentions. |
+| Chat transport to AI backend | `apps/pixel/src/lib/chat-transport.ts` | Factory that creates a configured `DefaultChatTransport` and sends chat payloads to `BACKEND_APPLICATION_URL/ai` via `fetchWithAuth`. |
+| Small client utilities | `apps/pixel/src/lib/*` utilities directory | Network adapters (email waitlist POST, S3 upload) and UI helpers (formatters, validators, class-name composer, random string generator). |
+| Document I/O | `apps/pixel/src/lib` document I/O directory | Serialization/deserialization, format-specific readers/writers, import/export, and external document persistence/transfer handlers.
+
+## Purpose & Scope of `apps/pixel/src/lib`
+
+The `apps/pixel/src/lib` directory acts as an infrastructure and adapter layer inside the Pixel frontend at `apps/pixel/src`. It bridges UI and domain models with browser APIs (`window.localStorage`, `fetch`), the editor API, authentication, and chat transport.
+
+Main responsibilities:
+
+- Typed local persistence for projects, settings, and history.
+- Authentication and authorization glue, including token refresh and authenticated fetch.
+- Markdown-to-tiptap import behavior and preprocessing.
+- Message transformation utilities for file‑pill tokens.
+- Chat transport factory for talking to the AI backend.
+- Supporting utilities for network adapters and document input/output.
+
+Architectural characteristics:
+
+- Sits beneath the presentation layer in `apps/pixel/src`.
+- Uses Repository/Adapter patterns for storage and network.
+- Uses Singleton and Observer for auth state.
+- Uses Factory for chat transport creation.
+- Uses DTOs for persisted and network shapes.
+- Uses Strategy and Pipeline patterns for import and serialization behaviors.
+- Uses Retry/Decorator logic for authenticated requests.
+
+```mermaid
+classDiagram
+    class LibDirectory {
+      +local-store.ts
+      +auth-service.ts
+      +markdown-import.ts
+      +message-transform.ts
+      +chat-transport.ts
+      +utilities directory
+      +document-io directory
+    }
+
+    class LocalStore {
+      +StorageKey
+      +LocalStoreSchema
+    }
+
+    class AuthServiceModule {
+      +AuthService
+      +AuthPayloadData
+      +fetchWithAuth()
+      +useInitializeAuthService()
+    }
+
+    class MarkdownImportModule {
+      +ImportMode
+      +importMarkdown()
+    }
+
+    class MessageTransformModule {
+      +FilePill
+      +transformMessageWithFiles()
+    }
+
+    class ChatTransportFactory {
+      +CreateChatTransportOptions
+      +DefaultChatTransport
+    }
+
+    LibDirectory --> LocalStore
+    LibDirectory --> AuthServiceModule
+    LibDirectory --> MarkdownImportModule
+    LibDirectory --> MessageTransformModule
+    LibDirectory --> ChatTransportFactory
+```
+
+## Typed Local Persistence (localStorage wrapper)
+
+Source: `apps/pixel/src/lib/local-store.ts`
+
+This file implements the Pixel app’s typed local persistence layer. It wraps `window.localStorage` and provides safe, centralized access to persisted data such as projects, settings, and history.
+
+### Responsibilities
+
+- Provide typed abstractions for storage keys and schema.
+- Handle JSON serialization and deserialization.
+- Apply namespacing for stored keys.
+- Optionally handle cross-tab synchronization via `StorageEvent`.
+- Support migration and validation logic per key.
+- Offer get/set/remove operations so callers avoid raw string keys.
+
+### Main components
+
+- `LocalStorage` wrapper type/class
+  - Performs reads, writes, and removals.
+  - Emits or reacts to `storage` events for cross-tab sync (per context description).
+- `StorageKey`
+  - Holds canonical key name.
+  - Includes serializer/deserializer functions.
+  - Optionally includes migration and validation logic.
+- `LocalStoreSchema`
+  - Models the overall persisted state shape.
+  - Defines defaults and typed getters/setters for app data.
+- Helper constants and functions
+  - Namespacing support.
+  - Default values.
+  - Shared serialization behavior.
+
+### Persisted buckets and shapes
+
+| Bucket | Purpose | Typical DTO / shape |
+| --- | --- | --- |
+| Projects | Persist project-related data for the Pixel app. | DTOs representing project data; exact fields not specified. |
+| Settings | Persist user or app configuration. | DTOs representing settings; exact fields not specified. |
+| History | Persist history information relevant to the app. | DTOs representing history entries; exact fields not specified. |
+
+### Data flow for read/write operations
+
+```mermaid
+flowchart TD
+    caller[Caller (UI / domain)] --> apiCall[LocalStoreSchema getter/setter]
+    apiCall --> storageKey[StorageKey (name + serializer/deserializer)]
+    storageKey --> wrapper[LocalStorage wrapper]
+    wrapper --> localStorageAPI[window.localStorage]
+
+    localStorageAPI --> wrapper
+    wrapper --> storageKey
+    storageKey --> apiCall
+    apiCall --> caller
+```
+
+## Authentication and fetch helper
+
+Source: `apps/pixel/src/lib/auth-service.ts`
+
+This file encapsulates authentication glue for the Pixel app. It defines the core authentication abstractions, a helper to perform authenticated fetch requests with retries, and a React hook to initialize the auth service.
+
+### Responsibilities
+
+- Manage sign-in and sign-out.
+- Handle token refresh.
+- Persist and emit auth state.
+- Decorate fetch requests with authentication information.
+- Retry failed requests on 401 responses by refreshing tokens.
+- Initialize the auth service with an Apollo client and lifecycle callbacks.
+
+### Main components
+
+- `AuthService`
+  - Service type that manages sign-in/out.
+  - Manages token refresh.
+  - Manages session persistence.
+  - Emits auth state to observers.
+- `AuthPayloadData`
+  - DTO that carries auth inputs or claims.
+- `fetchWithAuth`
+  - Wraps `fetch`.
+  - Adds authentication context to requests.
+  - On 401, calls `authService.refreshTokens` and retries the request.
+- `useInitializeAuthService`
+  - React hook.
+  - Bootstraps the auth service with an `ApolloClient` via `@apollo/client`.
+  - Accepts callbacks for lifecycle events (per context description).
+
+### Dependencies and patterns
+
+- Dependencies
+  - React.
+  - `@apollo/client` (`ApolloClient` / `useApolloClient`).
+  - `authService` singleton (internal to this module).
+  - Global `fetch` and `Headers` APIs.
+  - `console` for debug logging.
+- Patterns
+  - Singleton: single `authService` instance.
+  - DTO: `AuthPayloadData` for auth data.
+  - Observer: callback registration for auth state and token updates.
+  - Retry/Decorator: `fetchWithAuth` wraps `fetch` and retries after token refresh.
+
+### Authenticated request sequence
+
+```mermaid
+sequenceDiagram
+    participant caller as Caller (UI/domain)
+    participant fetchHelper as fetchWithAuth
+    participant authService as AuthService
+    participant backend as Backend API
+
+    caller->>fetchHelper: Call fetchWithAuth(request)
+    fetchHelper->>backend: fetch(request with auth headers)
+    backend-->>fetchHelper: Response (200 or 401)
+
+    alt 200 OK
+        fetchHelper-->>caller: Response
+    else 401 Unauthorized
+        fetchHelper->>authService: refreshTokens()
+        authService-->>fetchHelper: New tokens
+        fetchHelper->>backend: Retry fetch(request with refreshed auth)
+        backend-->>fetchHelper: Response
+        fetchHelper-->>caller: Response
+    end
+```
+
+## Markdown-to-tiptap import utility
+
+Source: `apps/pixel/src/lib/markdown-import.ts`
+
+This file implements a Markdown import utility for the Pixel app. It preprocesses raw Markdown, renders it to HTML, and updates a `tiptap` editor instance.
+
+### Responsibilities
+
+- Preprocess raw Markdown before rendering.
+- Apply heading heuristics and list escaping.
+- Render Markdown to HTML using `markdown-it`.
+- Insert or replace content in a `@tiptap/react` `Editor` based on an `ImportMode`.
+- Provide small, pure predicate helpers.
+
+### Main components
+
+From the context and file description:
+
+- `ImportMode`
+  - Type that describes the import strategy and related metadata.
+  - Controls behaviors like replace vs insert.
+- `isEmpty`
+  - Stateless predicate.
+  - Uses regular expressions and string checks (per context) to detect empty input.
+- `isHeading`
+  - Stateless predicate.
+  - Detects heading lines.
+- `isList`
+  - Stateless predicate.
+  - Detects list lines.
+- `isFence`
+  - Stateless predicate.
+  - Detects fenced code blocks.
+- `preprocessForHeadings`
+  - Heuristic, multi-pass Markdown normalizer for headings and related structure.
+- `importMarkdown`
+  - Top-level import function.
+  - Trims and preprocesses Markdown.
+  - Renders via `markdown-it`.
+  - Calls `editor.commands.setContent` or `editor.commands.insertContent` based on `ImportMode`.
+
+### Dependencies and patterns
+
+- Dependencies
+  - `markdown-it` for Markdown-to-HTML rendering.
+  - `@tiptap/react` `Editor` API (`editor.commands.setContent`, `editor.commands.insertContent`).
+  - Built-in JS `String`, `Array`, and `RegExp` APIs.
+- Patterns
+  - Strategy: `ImportMode` selects import behavior.
+  - Pipeline: linear preprocessing of Markdown.
+  - Pure functional helpers: stateless predicate functions.
+
+### Import pipeline flow
+
+```mermaid
+flowchart TD
+    rawInput[Raw Markdown input] --> trimStep[Trim whitespace]
+    trimStep --> preprocessStep[preprocessForHeadings]
+    preprocessStep --> predicates[isEmpty / isHeading / isList / isFence]
+    predicates --> normalized[Normalized Markdown]
+    normalized --> renderStep[markdown-it render to HTML]
+    renderStep --> mode[ImportMode]
+    mode -->|replace| editorReplace[editor.commands.setContent]
+    mode -->|insert| editorInsert[editor.commands.insertContent]
+
+    editorReplace --> editorState[Updated tiptap Editor]
+    editorInsert --> editorState
+```
+
+## Message "file‑pill" parsers & transform utilities
+
+Source: `apps/pixel/src/lib/message-transform.ts`
+
+This file contains utilities that the message transform pipeline uses to detect and serialize small "file pill" tokens embedded in message text.
+
+### Responsibilities
+
+- Represent file metadata as a normalized helper/type.
+- Extract serialized `<file ...>` tokens from messages.
+- Replace `@filename` mentions with `<file ...>` snippets.
+- Return cleaned message text alongside structured file data.
+
+### Main components
+
+- `FilePill`
+  - Helper/type that encapsulates file metadata.
+  - Produces the serialized node consumed by the renderer.
+- Extractor utility
+  - Parses tags of the form `<file fileName="..." fileId="...">` from message text.
+  - Returns `FilePill` instances.
+  - Returns cleaned message text (without the original tags).
+- `transformMessageWithFiles`
+  - Accepts a message string and an array of `FilePill` objects.
+  - Replaces `@filename` mentions with the XML-like `<file ...>` snippet.
+
+### Dependencies and patterns
+
+- Dependencies
+  - Built-in JS APIs: `RegExp`, `String.replace`, `String.trim`, `Array` methods.
+  - `crypto.randomUUID`.
+  - Surrounding message-transform/renderer contracts (mime/filesize/i18n) as per context.
+- Patterns
+  - DTO/Factory/Adapter: `FilePill` encapsulates metadata and emits serialized form.
+  - Parser/Transformer: extractor and `transformMessageWithFiles` operate as lightweight string/token transformers.
+
+### Transform pipeline fragment
+
+```mermaid
+flowchart TD
+    rawMessage[Raw message text] --> extractStep[Extractor parses <file ...> tags]
+    extractStep --> filePills[FilePill instances]
+    extractStep --> cleanedMessage[Cleaned message text]
+
+    cleanedMessage --> transformStep[transformMessageWithFiles]
+    filePills --> transformStep
+
+    transformStep --> finalMessage[Message with <file ...> snippets]
+    finalMessage --> renderer[Message renderer]
+```
+
+## Chat transport factory
+
+Source: `apps/pixel/src/lib/chat-transport.ts`
+
+This file provides a factory that creates a configured chat transport for sending messages to a backend AI endpoint.
+
+### Responsibilities
+
+- Build a `DefaultChatTransport` instance from `CreateChatTransportOptions`.
+- Prepare the JSON payload for chat messages.
+- Attach authentication through `fetchWithAuth` and `authService`.
+- Target the `BACKEND_APPLICATION_URL/ai` endpoint.
+
+### Main components
+
+- `CreateChatTransportOptions`
+  - DTO-style options object for constructing the transport.
+- Factory function (name in snippet context not explicitly given)
+  - Accepts `CreateChatTransportOptions`.
+  - Creates and returns a `DefaultChatTransport` instance.
+- `prepareSendMessagesRequest`
+  - Internal handler that assembles network requests.
+  - Collects payload fields: `agent`, `documentId`, `message`, `conversationId`.
+
+### Behavior details
+
+- The factory
+  - Extracts the last message from the message list.
+  - Resolves `conversationId` via a callback from options.
+  - Obtains an access token from `authService.getAccessToken`.
+  - Uses `fetchWithAuth` to send the payload.
+- The endpoint
+  - Uses `process.env.BACKEND_APPLICATION_URL`.
+  - Sends requests to the `/ai` path.
+
+### Dependencies and patterns
+
+- Dependencies
+  - `DefaultChatTransport` internal implementation.
+  - `fetchWithAuth` from `auth-service`.
+  - `authService` (`getAccessToken`).
+  - `process.env.BACKEND_APPLICATION_URL`.
+  - UI message and conversation types.
+  - `ai` module from the codebase (per context).
+- Patterns
+  - Factory: core function that returns a configured `DefaultChatTransport`.
+  - DTO: `CreateChatTransportOptions`.
+  - Strategy/Callback: injectable `prepareSendMessagesRequest` and `getConversationId`.
+
+### Chat send sequence
+
+```mermaid
+sequenceDiagram
+    participant ui as UI / chat logic
+    participant factory as Chat transport factory
+    participant transport as DefaultChatTransport
+    participant auth as authService
+    participant fetchHelper as fetchWithAuth
+    participant backend as BACKEND_APPLICATION_URL/ai
+
+    ui->>factory: Create transport with CreateChatTransportOptions
+    factory-->>ui: DefaultChatTransport instance
+
+    ui->>transport: sendMessages(messages)
+    transport->>factory: prepareSendMessagesRequest(messages)
+    factory->>auth: getAccessToken()
+    auth-->>factory: accessToken
+    factory->>fetchHelper: fetchWithAuth(POST /ai, payload)
+    fetchHelper->>backend: Request with auth
+    backend-->>fetchHelper: Response
+    fetchHelper-->>transport: Response
+    transport-->>ui: Chat result
+```
+
+## Small utilities (network adapters, email, etc.)
+
+Source: utilities directory description under `apps/pixel/src/lib`.
+
+### Responsibilities
+
+- Provide small, focused client-side utilities for the Pixel app.
+- Implement network adapters and pure UI helpers used across the UI.
+
+### Types of utilities
+
+- Network adapters
+  - Email waitlist POST helper.
+  - S3 file upload helper.
+  - Normalize server responses into DTOs.
+  - Centralize `fetch`/XHR error handling.
+  - Provide Promise-based APIs with progress and timeout handling.
+- UI helpers
+  - Byte and time formatters.
+  - UUID validation.
+  - Class-name composer facade.
+  - Random string generator with feature-detection for secure randomness.
+
+### Architectural role and patterns
+
+- Shared utility/service layer beneath the presentation layer.
+- Provides HTTP adapters and helpers for higher-level UI logic.
+- Patterns
+  - DTOs for normalized responses.
+  - Thin service/adapter layer around `fetch`/XHR.
+  - Promise-based async with observer-style progress callbacks.
+  - Facade for class-name composition.
+  - Strategy for secure random generation.
+
+## Document I/O (serialization / deserialization)
+
+Source: document I/O directory description under `apps/pixel/src/lib`.
+
+### Responsibilities
+
+- Implement document input/output for the Pixel app.
+- Handle serialization and deserialization of editor and document formats.
+- Provide format-specific readers and writers.
+- Implement import/export flows and file/asset handling.
+- Integrate with storage surfaces and export pipelines.
+
+### Capabilities
+
+- Parsing and validation for document interchange.
+- Versioning and conversion between document formats.
+- Integration with storage surfaces
+  - Local filesystem.
+  - Cloud storage.
+  - Clipboard and drag-drop.
+- Export pipelines for outputs such as image, vector, and JSON (per context).
+
+### Architectural role and patterns
+
+- Sits in the infrastructure layer for document handling.
+- Bridges domain models and external persistence/transfer mechanisms.
+- Provides services and adapters consumed by other layers.
+- Patterns
+  - Adapter and Strategy for pluggable format handlers.
+  - Service/Facade surface that centralizes IO operations.
+  - Repository/Factory abstractions for document persistence and handler creation.
+  - Observable/progress hooks for streaming or long-running IO (per context).
+
+### Document I/O type map
+
+```mermaid
+classDiagram
+    class DocumentIOFacade {
+      +serialize(document)
+      +deserialize(data)
+      +import(source)
+      +export(target)
+    }
+
+    class FormatHandler {
+      +parse(input)
+      +write(output)
+      +supports(type)
+    }
+
+    class StorageAdapter {
+      +read()
+      +write()
+    }
+
+    DocumentIOFacade --> FormatHandler
+    DocumentIOFacade --> StorageAdapter
+```

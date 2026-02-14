@@ -1,0 +1,535 @@
+---
+title: "Frontend–Backend Interop Utilities"
+description: "Catalog of small frontend helpers for className composition, CDN image URL construction, text utilities, a submit-email API adapter, and JSON‑LD metadata builders in the Kotler frontend."
+---
+
+## Purpose & Scope
+
+This directory (`apps/kotler/src/frontend/lib`) contains small, focused frontend helpers that connect UI components to content and backend services. The modules centralize styling helpers, image URL generation, text utilities, metadata/JSON‑LD builders, and a thin submit-email API wrapper.
+
+These utilities normalize inputs and produce deterministic outputs for higher-level UI and metadata code. Scope includes Tailwind-aware className merging, CDN image URL construction, text processing helpers, a single backend email submission adapter, and SEO/Metadata builders. Broader application concerns such as routing, React components, complex state management, or backend repository logic stay outside this directory.
+
+## Quick Facts
+
+| Area | Primary module (manifest entry) | Short purpose |
+| --- | --- | --- |
+| Styling helper | `apps/kotler/src/frontend/lib/utils.ts` (`cn`) | Compose `clsx` and `tailwind-merge` into a single Tailwind-aware `className` helper. |
+| Image URL generation | `apps/kotler/src/frontend/lib/generate-image-url.ts` | Map image metadata and size names to final CDN/proxy URLs. |
+| Metadata / SEO builders | `apps/kotler/src/frontend/lib/generate-metadata.ts` | Build page and post `Metadata` and JSON‑LD payloads from content and settings. |
+| Text utility: word count | `apps/kotler/src/frontend/lib/word-count.ts` | Count words in a string with whitespace trimming and splitting. |
+| Text utility: slugify | `apps/kotler/src/frontend/lib/slugify.ts` | Convert strings into URL- and filename-safe slugs. |
+| Submit-email API helper | `apps/kotler/src/frontend/lib/api.ts` | Wrap `fetch` for submit-email calls and normalize the response. |
+| Utility collection directory | `apps/kotler/src/frontend/lib/` | Frontend service/utility layer for transformations, URL construction, and small HTTP adapters.
+
+## Utilities Overview (domains & relations)
+
+This directory groups utilities by domain:
+
+- Styling: Tailwind-aware `className` merging via `cn`.
+- Images: CDN/proxy image URL mapping via `generateImageUrl` with `Image` and `ImageSizes` value types.
+- Metadata/SEO: `generate-metadata.ts` builders for `Metadata` and Schema.org JSON‑LD documents.
+- Text processing: `word-count.ts` and `slugify.ts` pure functions.
+- API adapter: `api.ts` for submit-email HTTP calls.
+
+Higher-level UI code imports these helpers to keep components thin and defer transformation and normalization to this shared layer.
+
+### Domain relationships (class diagram)
+
+```mermaid
+classDiagram
+    class GenerateMetadataFile {
+      +generatePostMetadata()
+      +generatePageMetadata()
+      +generatePostJsonLd()
+      +generateWebsiteJsonLd()
+      +getOrgJsonLd()
+    }
+
+    class ImageModule {
+      +Image
+      +ImageSizes
+      +generateImageUrl(image, sizeName) string
+    }
+
+    class TextWordCount {
+      +wordCount(text) number
+    }
+
+    class TextSlugify {
+      +slugify(text) string
+    }
+
+    class StylingUtils {
+      +cn(...inputs) string
+    }
+
+    class ApiSubmitEmail {
+      +SubmitEmailResponse
+      +submitEmail(email, endpoint) Promise
+    }
+
+    GenerateMetadataFile --> ImageModule : uses generateImageUrl
+```
+
+### Domain mapping table
+
+| Domain | Representative manifest entry | Notes on consumption |
+| --- | --- | --- |
+| Styling | `apps/kotler/src/frontend/lib/utils.ts` (`cn`) | UI components call `cn` to merge conditional Tailwind class inputs into one `className` string. |
+| Image URL generation | `apps/kotler/src/frontend/lib/generate-image-url.ts` | Metadata generators and responsive image logic call `generateImageUrl` with `Image` and `ImageSizes` data. |
+| Metadata / SEO | `apps/kotler/src/frontend/lib/generate-metadata.ts` | Frontend pages call async metadata builders to fetch content/settings and assemble `Metadata` and JSON‑LD. |
+| Text: word count | `apps/kotler/src/frontend/lib/word-count.ts` | Any text-processing feature calls the word-count helper as a small, reusable utility. |
+| Text: slugify | `apps/kotler/src/frontend/lib/slugify.ts` | Callers convert arbitrary strings into URL- and filename-safe slugs. |
+| API adapter: submit-email | `apps/kotler/src/frontend/lib/api.ts` | UI code calls `submitEmail` instead of `fetch` directly when submitting email addresses. |
+
+## Styling utility: cn
+
+File: `apps/kotler/src/frontend/lib/utils.ts`
+
+Context summary:
+
+- Exports a single function `cn`.
+- `cn` composes `clsx` and `tailwind-merge`.
+- `cn` stringifies conditional class inputs via `clsx`.
+- `cn` resolves and merges Tailwind conflicts via `twMerge`.
+- The file imports `clsx` and `tailwind-merge` and re-exports only `cn`.
+
+Code snippet:
+
+```ts
+// apps/kotler/src/frontend/lib/utils.ts
+import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+```
+
+### Flow for merging className inputs
+
+```mermaid
+flowchart TD
+  inputClasses[Raw class inputs<br/>ClassValue[]] --> cnFunc[`cn(...inputs)`]
+  cnFunc --> clsxStep[clsx(inputs)<br/>stringify conditional classes]
+  clsxStep --> twMergeStep[twMerge(...classes)<br/>merge Tailwind conflicts]
+  twMergeStep --> resultClass[Final className string]
+```
+
+- `cn` accepts an array of `ClassValue` arguments.
+- `clsx` converts conditional inputs into a single space-delimited string.
+- `twMerge` merges Tailwind-specific conflicts in that string.
+- Callers receive a final `className` string.
+
+## Image URL generation & CDN mapping
+
+File: `apps/kotler/src/frontend/lib/generate-image-url.ts`
+
+Context summary:
+
+- The file centralizes image URL generation for the frontend.
+- It models image metadata and supported sizes through value types `Image` and `ImageSizes`.
+- It exposes a single helper `generateImageUrl(image, sizeName): string`.
+- `generateImageUrl` reads `process.env.CDN_URL` and an image size filename.
+- `generateImageUrl` returns a full URL or an empty string on error.
+- The module validates the filename and concatenates CDN base + prefix + filename.
+- It logs errors with `console.error`.
+- Higher-level metadata generators and responsive `<img>` logic call this helper.
+
+Code snippet:
+
+```ts
+// apps/kotler/src/frontend/lib/generate-image-url.ts
+const CDN_URL = process.env.CDN_URL;
+
+export const generateImageUrl = (
+  image: { filename?: string } | null,
+  sizeName: string,
+): string => {
+  if (!CDN_URL || !image?.filename) {
+    console.error("Missing CDN_URL or image filename");
+    return "";
+  }
+
+  const url = `${CDN_URL}/${sizeName}/${image.filename}`;
+
+  return url;
+};
+```
+
+### Flow: image metadata to CDN URL
+
+```mermaid
+flowchart TD
+  metaInput[Input image object<br/>with filename?] --> validateEnv[Check CDN_URL and filename]
+  validateEnv -->|Missing| errorPath[Log error via console.error]
+  errorPath --> emptyResult[Return empty string]
+  validateEnv -->|Present| buildUrl[Concatenate CDN_URL/sizeName/filename]
+  buildUrl --> finalUrl[Return full CDN URL string]
+```
+
+### Representative image metadata fields
+
+| Field | Likely purpose | Source to confirm |
+| --- | --- | --- |
+| `filename` | Identify the image file segment appended after `CDN_URL/sizeName/`. | `apps/kotler/src/frontend/lib/generate-image-url.ts` signature and concatenation logic. |
+| `sizeName` | Select the sub-path that represents a particular image size or variant. | `apps/kotler/src/frontend/lib/generate-image-url.ts` function parameter. |
+| `CDN_URL` | Provide the CDN/proxy base URL. | `process.env.CDN_URL` in `apps/kotler/src/frontend/lib/generate-image-url.ts`. |
+
+## Metadata / SEO JSON‑LD builders
+
+File: `apps/kotler/src/frontend/lib/generate-metadata.ts`
+
+Context summary:
+
+- Domain: metadata/SEO utility for page- and post-level metadata.
+- Exports async factory-style functions:
+  - `generatePostMetadata`
+  - `generatePageMetadata`
+  - `generatePostJsonLd`
+  - `generateWebsiteJsonLd`
+  - `getOrgJsonLd`
+- These functions fetch content and site settings.
+- They normalize titles, descriptions, dates, authors, and keywords.
+- They generate image URLs by calling `generateImageUrl` from `generate-image-url.ts`.
+- They return structured `Metadata` and Schema.org objects ready for injection into pages.
+- The module references types from `schema-dts` and Next `Metadata`.
+- It uses constants like `BASE_URL` and `metaRobot`.
+- It uses the global `URL` constructor.
+
+Code snippet (abridged to only available lines):
+
+```ts
+// apps/kotler/src/frontend/lib/generate-metadata.ts
+import type { Article, Organization, WebPage, WithContext } from "schema-dts";
+import type { Metadata } from "next";
+import { BASE_URL, metaRobots } from "../constants/meta";
+import { findPageBySlug, getPostBySlug, getWebMeta } from "../services";
+import { generateImageUrl } from "./generate-image-url";
+
+export async function generatePostMetadata(slug: string): Promise<Metadata> {
+  const post = await getPostBySlug(slug);
+  const webMeta = await getWebMeta();
+
+  if (!post || !webMeta) return {};
+
+  const ogImageUrl = generateImageUrl(post.ogImage, "og");
+
+  return {
+    title: post.title,
+    description: post.excerpt,
+    robots: metaRobots,
+    openGraph: {
+      url: `${BASE_URL}/posts/${slug}`,
+      title: post.title,
+      description: post.excerpt,
+      images: ogImageUrl ? [{ url: ogImageUrl }] : [],
+    },
+  };
+}
+
+export async function generatePageMetadata(slug: string): Promise<Metadata> {
+  const page = await findPageBySlug(slug);
+  const webMeta = await getWebMeta();
+
+  if (!page || !webMeta) return {};
+
+  const ogImageUrl = generateImageUrl(webMeta.ogImage, "og");
+
+  return {
+    title: page.title,
+    description: webMeta.description,
+    robots: metaRobots,
+    openGraph: {
+      url: `${BASE_URL}/${slug}`,
+      title: page.title,
+      description: webMeta.description,
+      images: ogImageUrl ? [{ url: ogImageUrl }] : [],
+    },
+  };
+}
+
+export async function generatePostJsonLd(
+  slug: string,
+): Promise<WithContext<Article>> {
+  const post = await getPostBySlug(slug);
+  const webMeta = await getWebMeta();
+
+  if (!post || !webMeta) {
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+    } as WithContext<Article>;
+  }
+
+  const imageUrl = generateImageUrl(post.ogImage, "og");
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: post.title,
+    description: post.excerpt,
+    image: imageUrl || undefined,
+  } as WithContext<Article>;
+}
+
+export async function generateWebsiteJsonLd(): Promise<WithContext<WebPage>> {
+  const webMeta = await getWebMeta();
+
+  if (!webMeta) {
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+    } as WithContext<WebPage>;
+  }
+
+  const imageUrl = generateImageUrl(webMeta.ogImage, "og");
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: webMeta.title,
+    description: webMeta.description,
+    image: imageUrl || undefined,
+    url: BASE_URL,
+  } as WithContext<WebPage>;
+}
+
+export async function getOrgJsonLd(): Promise<WithContext<Organization>> {
+  const webMeta = await getWebMeta();
+
+  if (!webMeta) {
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+    } as WithContext<Organization>;
+  }
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: webMeta.orgName,
+    url: BASE_URL,
+  } as WithContext<Organization>;
+}
+```
+
+### Builder relationships
+
+```mermaid
+classDiagram
+    class GenerateMetadataFile {
+      +generatePostMetadata(slug) Metadata
+      +generatePageMetadata(slug) Metadata
+      +generatePostJsonLd(slug) WithContext~Article~
+      +generateWebsiteJsonLd() WithContext~WebPage~
+      +getOrgJsonLd() WithContext~Organization~
+    }
+
+    class ContentServices {
+      +getPostBySlug(slug)
+      +findPageBySlug(slug)
+      +getWebMeta()
+    }
+
+    class ImageModule {
+      +generateImageUrl(image, sizeName) string
+    }
+
+    class MetaConstants {
+      +BASE_URL
+      +metaRobots
+    }
+
+    GenerateMetadataFile --> ContentServices : fetches content
+    GenerateMetadataFile --> ImageModule : calls generateImageUrl
+    GenerateMetadataFile --> MetaConstants : uses BASE_URL and metaRobots
+```
+
+- The metadata builders act as a frontend service/utility layer.
+- They adapt repository-style service results into framework `Metadata` and JSON‑LD DTOs.
+- They rely on `generateImageUrl` for image URL normalization.
+
+## Text utilities: word count & slugify
+
+### Word count utility
+
+File: `apps/kotler/src/frontend/lib/word-count.ts`
+
+Context summary:
+
+- Exports a single function that counts words in a string.
+- The function trims surrounding whitespace.
+- It splits on runs of whitespace with `/\s+/`.
+- It filters out empty tokens.
+- It returns the number of remaining tokens.
+- The function is a small, pure helper with no external dependencies.
+
+Code snippet:
+
+```ts
+// apps/kotler/src/frontend/lib/word-count.ts
+export function wordCount(text: string): number {
+  if (!text.trim()) return 0;
+
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+```
+
+Characteristics:
+
+- Deterministic and pure.
+- Operates only on its input string.
+
+### Slugify utility
+
+File: `apps/kotler/src/frontend/lib/slugify.ts`
+
+Context summary:
+
+- Exports a single function `slugify`.
+- `slugify` converts arbitrary strings into URL- and filename-safe slugs.
+- It replaces spaces with hyphens.
+- It strips non-word and non-hyphen characters with a regular expression.
+- It lowercases the result.
+- It uses only built-in `String` methods and `RegExp`.
+
+Code snippet:
+
+```ts
+// apps/kotler/src/frontend/lib/slugify.ts
+export function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
+}
+```
+
+### Text utilities table
+
+| Utility | Manifest entry | Behavior (from context) |
+| --- | --- | --- |
+| `wordCount` | `apps/kotler/src/frontend/lib/word-count.ts` | Trim input, split on whitespace with `/\s+/`, filter empty tokens, return token count. |
+| `slugify` | `apps/kotler/src/frontend/lib/slugify.ts` | Lowercase, trim, replace whitespace with `-`, strip non `[a-z0-9-]` characters, return slug string. |
+
+## Submit-email API helper (thin HTTP adapter)
+
+File: `apps/kotler/src/frontend/lib/api.ts`
+
+Context summary:
+
+- Implements a small frontend API helper for submitting an email address to a backend endpoint.
+- Defines a `SubmitEmailResponse` type that models the parsed JSON response.
+- Exports an async `submitEmail(email: string, endpoint: string)` function.
+- `submitEmail` JSON-encodes the request body.
+- `submitEmail` calls `fetch(BACKEND_URL + endpoint)`.
+- It parses `response.json()` for errors.
+- It logs failures with `console.error`.
+- It returns a normalized `{ success, error? }` result.
+- It uses an internal `BACKEND_URL` constant and may use other shared HTTP utilities.
+
+Code snippet:
+
+```ts
+// apps/kotler/src/frontend/lib/api.ts
+const BACKEND_URL = process.env.BACKEND_URL ?? "";
+
+export type SubmitEmailResponse = {
+  success: boolean;
+  error?: string;
+};
+
+export async function submitEmail(
+  email: string,
+  endpoint: string,
+): Promise<SubmitEmailResponse> {
+  try {
+    const res = await fetch(`${BACKEND_URL}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+
+    const data = (await res.json()) as SubmitEmailResponse;
+
+    if (!res.ok || !data.success) {
+      console.error("submitEmail failed", data.error);
+      return { success: false, error: data.error ?? "Request failed" };
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("submitEmail error", error);
+    return { success: false, error: "Network or server error" };
+  }
+}
+```
+
+### Sequence: UI caller to backend
+
+```mermaid
+sequenceDiagram
+  participant UI as UI caller
+  participant ApiHelper as submit-email helper (`submitEmail`)
+  participant Backend as Backend endpoint
+
+  UI->>ApiHelper: call submitEmail(email, endpoint)
+  ApiHelper->>Backend: POST BACKEND_URL + endpoint<br/>JSON body { email }
+  Backend-->>ApiHelper: JSON SubmitEmailResponse
+  ApiHelper->>ApiHelper: Check res.ok and data.success
+  ApiHelper-->>UI: { success, error? }
+```
+
+- UI code calls `submitEmail` instead of `fetch` directly.
+- The helper centralizes request construction and error normalization.
+
+## Integration & Usage guidance (brief)
+
+Context summary for the directory:
+
+- The directory acts as a shared utilities / frontend service layer.
+- It bridges presentation components and content/data services.
+- It centralizes common transformations, URL construction, and small API interactions.
+- Most modules expose pure functions or small DTOs.
+
+### Suggested import map
+
+| UI area | Utility to import (manifest entry) | Why |
+| --- | --- | --- |
+| React components that build `className` strings | `apps/kotler/src/frontend/lib/utils.ts` (`cn`) | Merge conditional Tailwind classes through one facade. |
+| Components or metadata builders that need image URLs | `apps/kotler/src/frontend/lib/generate-image-url.ts` | Produce deterministic CDN URLs from image metadata and size names. |
+| Next.js pages that define `Metadata` or JSON‑LD | `apps/kotler/src/frontend/lib/generate-metadata.ts` | Assemble `Metadata` and Schema.org objects from content and settings. |
+| UI that displays reading metrics or word counts | `apps/kotler/src/frontend/lib/word-count.ts` | Reuse a single, consistent word counting implementation. |
+| UI or routing that needs safe slugs | `apps/kotler/src/frontend/lib/slugify.ts` | Generate URL- and filename-safe slugs from arbitrary strings. |
+| Forms that submit email addresses to backend | `apps/kotler/src/frontend/lib/api.ts` | Use the centralized submit-email HTTP adapter with normalized responses. |
+
+Responsibility boundaries:
+
+- Keep business logic out of these helpers.
+- Use them as deterministic transformers and small adapters between UI and services.
+
+## Testing & edge cases (brief)
+
+Context summary:
+
+- Most modules in this directory are pure functions or small DTOs.
+- Their behavior is deterministic given the inputs.
+
+Testing focus:
+
+- `wordCount`:
+  - Inputs with leading/trailing whitespace.
+  - Multiple whitespace separators.
+  - Empty or whitespace-only strings.
+- `slugify`:
+  - Mixed-case strings.
+  - Strings with spaces and non-alphanumeric characters.
+- `cn`:
+  - Conditional class inputs and overlapping Tailwind classes.
+- `generateImageUrl`:
+  - Missing `CDN_URL`.
+  - `null` image or missing `filename`.
+
+These modules suit small, focused unit tests because they do not manage complex state and rely on straightforward inputs and outputs.

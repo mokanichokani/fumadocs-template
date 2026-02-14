@@ -1,0 +1,8 @@
+{
+  "title": "Authentication & Users",
+  "pages": [
+    "apps-gilfoyle-src-modules-auth",
+    "apps-gilfoyle-src-modules-auth-entities",
+    "apps-gilfoyle-src-modules-auth-services"
+  ]
+}

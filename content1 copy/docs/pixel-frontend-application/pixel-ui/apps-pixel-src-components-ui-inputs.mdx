@@ -1,0 +1,336 @@
+---
+title: "Inputs, Skeletons, and Form Feedback"
+description: "Reference for the Pixel app UI input, form, and feedback components, focusing on responsibilities, composition, state glue, and styling conventions in apps/pixel/src/components/ui."
+---
+
+## Purpose & Scope
+
+This page documents the input, form, and feedback-related UI primitives in `apps/pixel/src/components/ui`.
+
+It focuses on presentational wrappers, context glue, and composition patterns that connect inputs, forms, and feedback components. It also highlights the sidebar as the main stateful exception.
+
+This page does not document internal behavior of Radix UI, `cmdk`, `react-hook-form`, or other third-party libraries beyond what the local wrappers expose.
+
+## Quick Facts
+
+| Fact | Value | Source file |
+| --- | --- | --- |
+| Primary layer | Presentation / UI component library | `apps/pixel/src/components/ui` (directory summary) |
+| Main stateful exception | `SidebarProvider` with `SidebarContext` and cookie persistence | `apps/pixel/src/components/ui/sidebar.tsx` |
+| Input styling centralization | Single styled `<input>` wrapper with `cn` and Tailwind classes | Input component file (context description) |
+| Form state glue | `FormField`, contexts, and `useFormField` integrate `react-hook-form` with UI | `apps/pixel/src/components/ui/form.tsx` |
+| Button polymorphism | `Button` uses `asChild`, `Slot`, `buttonVariants`, and `cn` | `apps/pixel/src/components/ui/button.tsx` |
+| Dropdown/menu wrappers | Stateless wrappers around Radix DropdownMenu primitives | `apps/pixel/src/components/ui/dropdown-menu.tsx` |
+| Dialog / alert / sheet feedback | Stateless wrappers around Radix Dialog and Alert Dialog primitives plus sheet components | `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx` |
+| Command palette UI | Presentational wrappers around `cmdk` primitives and Dialog | `apps/pixel/src/components/ui/command.tsx` |
+| Card layout primitives | Stateless `Card` components that render styled `<div>` elements | `apps/pixel/src/components/ui/card.tsx` |
+
+## Form primitives and input components
+
+### Responsibilities
+
+`apps/pixel/src/components/ui/form.tsx` centralizes the form wiring between `react-hook-form` and the UI primitives.
+
+Key responsibilities:
+
+- Provide context for form fields and items.
+- Bridge `react-hook-form` controller state into presentational components.
+- Attach consistent `id`, `aria-*`, and error wiring to controls.
+- Keep components stateless apart from `react-hook-form` integration.
+
+From the context:
+
+- `FormFieldContextValue` and `FormItemContextValue` define internal React context shapes.
+- `FormField` wraps `react-hook-form` `Controller` and exposes the field name through context.
+- `FormItem` provides a stable `id` via `FormItemContext`.
+- `useFormField` reads `FormFieldContext` and `FormItemContext` and returns computed ids and field state.
+- `FormControl` wraps `Slot`, applies `id` and ARIA attributes, and forwards props.
+- `FormMessage` renders validation errors or children in a `<p>`.
+- `FormDescription` renders description text in a `<p>`.
+- The Label wrapper decorates the Radix `Label` primitive.
+
+The standalone input component file defines a single styled `<input>` wrapper:
+
+- Renders a native `<input>`.
+- Merges default Tailwind utility classes with an incoming `className` via `cn`.
+- Sets `data-slot="input"`.
+- Accepts `React.ComponentProps<"input">` and forwards all props.
+- Contains no internal state.
+
+The dropdown menu file (`dropdown-menu.tsx`) provides presentational wrappers that often act as consumers of form-related triggers or inputs when used.
+
+### Form control and data flow
+
+`FormField` and `useFormField` define how data and metadata flow between controller state and rendered controls.
+
+```mermaid
+flowchart TD
+  formConsumer[Form consumer component]
+  formField[FormField]\nreact-hook-form Controller
+  formItem[FormItem]
+  formFieldCtx[FormFieldContext]
+  formItemCtx[FormItemContext]
+  useFormFieldHook[useFormField]
+  formControl[FormControl]\nSlot wrapper
+  inputWrapper[Styled input component]\n<input> + cn
+
+  formConsumer --> formField
+  formField --> formFieldCtx
+  formConsumer --> formItem
+  formItem --> formItemCtx
+
+  formConsumer --> useFormFieldHook
+  useFormFieldHook --> formFieldCtx
+  useFormFieldHook --> formItemCtx
+
+  formConsumer --> formControl
+  formControl --> inputWrapper
+```
+
+Notes:
+
+- `FormField` owns the `react-hook-form` `Controller` usage.
+- `FormItem` and `FormField` together let `useFormField` compute ids and state (error, touched, etc.).
+- `FormControl` reads these via `Slot` and applies them to the rendered element (for example, the styled `<input>` wrapper).
+
+### Table: Form-related primitives
+
+| Component / primitive | Responsibility | File (manifest) |
+| --- | --- | --- |
+| `FormField` | Wrap `react-hook-form` `Controller`, expose field name through context | `apps/pixel/src/components/ui/form.tsx` |
+| `FormItem` | Provide stable `id` via context for field parts | `apps/pixel/src/components/ui/form.tsx` |
+| `useFormField` | Read contexts and return computed ids and field state | `apps/pixel/src/components/ui/form.tsx` |
+| `FormControl` | Slot wrapper that applies `id` and ARIA attributes to the actual control | `apps/pixel/src/components/ui/form.tsx` |
+| `FormMessage` | Render validation error or custom content in a `<p>` | `apps/pixel/src/components/ui/form.tsx` |
+| `FormDescription` | Render helper/description text in a `<p>` | `apps/pixel/src/components/ui/form.tsx` |
+| Label wrapper | Decorate Radix `Label` with shared styling | `apps/pixel/src/components/ui/form.tsx` |
+| Styled input component | Stateless `<input>` wrapper with `cn`/Tailwind and `data-slot="input"` | Input component file (context description) |
+| Dropdown menu wrappers | Presentational dropdown menu pieces that forward props and apply styling | `apps/pixel/src/components/ui/dropdown-menu.tsx` |
+
+### What to inspect when adding new fields
+
+When adding or debugging a field:
+
+- Check `FormField` usage for the correct `name` and `control` from `react-hook-form`.
+- Inspect `FormItem` placement so `useFormField` can compute consistent ids.
+- Verify `FormControl` wraps the actual interactive primitive (e.g., the styled `<input>` wrapper or a Radix primitive).
+- Inspect the styled input component for className, `data-slot`, and prop forwarding.
+
+## Input skeletons and styling composition
+
+The directory centralizes styling and variants using:
+
+- `cn` (class name merge helper) in every wrapper.
+- CVA variant generators such as `buttonVariants`, `toolbarButtonVariants`, and dropdown-related variants.
+- Presentational wrappers around Radix and DOM primitives.
+
+Relevant files:
+
+- `apps/pixel/src/components/ui/dropdown-menu.tsx`
+- `apps/pixel/src/components/ui/button.tsx`
+- `apps/pixel/src/components/ui/form.tsx`
+- Input component file (styled `<input>` wrapper)
+
+### Flow of className and variant resolution
+
+`Button` centralizes variant and size styling, and other components follow a similar pattern.
+
+```mermaid
+flowchart TD
+  props[Component props\nvariant / size / className]
+  buttonVariantsCVA[buttonVariants\nCVA config]
+  toolbarVariants[toolbarButtonVariants or other CVA]
+  cnMerge[cn\nclassName merge]
+  domOrRadix[DOM / Radix primitive]
+
+  props --> buttonVariantsCVA
+  buttonVariantsCVA --> cnMerge
+  props --> cnMerge
+  cnMerge --> domOrRadix
+```
+
+Notes:
+
+- `button.tsx` computes `className` from `buttonVariants` and merges with incoming `className` via `cn`.
+- Toolbar and dropdown-menu wrappers use their own variant helpers (for example, `toolbarButtonVariants`, `dropdownArrowVariants`) with the same merge pattern.
+- The input wrapper defines its Tailwind classes inline and merges them with `className` using `cn`.
+- Form wrappers (`FormControl`, `FormMessage`, etc.) also merge Tailwind defaults with `className`.
+
+### Table: Common styling patterns
+
+| Pattern | Where to look | Notes |
+| --- | --- | --- |
+| Button variants and sizes | `apps/pixel/src/components/ui/button.tsx` and `buttonVariants` | Controls button `variant` and `size`; uses `asChild` with `Slot` for polymorphism. |
+| Toolbar button variants | `apps/pixel/src/components/ui/toolbar.tsx` and `toolbarButtonVariants` | Defines toolbar-specific appearance, including toggle and split buttons. |
+| Dropdown styling | `apps/pixel/src/components/ui/dropdown-menu.tsx` | Wrappers merge classNames via `cn` and annotate elements with `data-slot` and similar attributes. |
+| Form control styling | `apps/pixel/src/components/ui/form.tsx` | `FormControl`, `FormMessage`, and related components define consistent typography and spacing. |
+| Input base styles | Input component file | Tailwind-based defaults merged via `cn`, `data-slot="input"`. |
+
+## Sidebar provider and shared state (context) implications
+
+`apps/pixel/src/components/ui/sidebar.tsx` defines the main stateful component in this directory.
+
+From the context:
+
+- `SidebarContextProps` defines the context contract.
+- `SidebarContext` and `SidebarProvider` manage:
+  - Expanded / collapsed state.
+  - Mobile-open state.
+- The provider supports controlled and uncontrolled usage.
+- It persists state to cookies using constants like `SIDEBAR_COOKIE_NAME` and `SIDEBAR_COOKIE_MAX_AGE`.
+- It uses layout-related constants such as `SIDEBAR_WIDTH` and `SIDEBAR_WIDTH_ICON`.
+- It exposes many presentational subcomponents: `Header`, `Footer`, `Content`, `Group`, `GroupContent`, `GroupAction`, `Menu`, `MenuButton`, `Separator`, and others.
+- Subcomponents forward props, merge class names via `cn`, and may decorate elements with `Tooltip` or `asChild` polymorphism.
+
+### Sidebar interaction sequence
+
+```mermaid
+sequenceDiagram
+  participant Consumer as Sidebar consumer
+  participant Provider as SidebarProvider
+  participant Context as SidebarContext
+  participant Cookie as Cookie storage
+
+  Consumer->>Context: useSidebar() / useContext(SidebarContext)
+  Context-->>Consumer: expanded / mobileOpen state, handlers
+  Consumer->>Provider: call toggle / setExpanded / setMobileOpen
+  Provider->>Provider: update internal state (controlled/uncontrolled logic)
+  Provider->>Cookie: write updated sidebar cookie
+  Consumer->>Context: read state on next render
+  Context-->>Consumer: state with values from memory / cookies
+```
+
+### Table: Sidebar state responsibilities
+
+| Responsibility | Likely API / prop | Where to confirm |
+| --- | --- | --- |
+| Control expanded / collapsed state | Props or context methods on `SidebarProvider` and `SidebarContextProps` | `apps/pixel/src/components/ui/sidebar.tsx` |
+| Control mobile-open state | Props or context methods on `SidebarProvider` and `SidebarContextProps` | `apps/pixel/src/components/ui/sidebar.tsx` |
+| Cookie persistence | Constants `SIDEBAR_COOKIE_NAME`, `SIDEBAR_COOKIE_MAX_AGE` and cookie helpers | `apps/pixel/src/components/ui/sidebar.tsx` |
+| Width configuration | `SIDEBAR_WIDTH`, `SIDEBAR_WIDTH_ICON` | `apps/pixel/src/components/ui/sidebar.tsx` |
+| Tooltip decoration and menu buttons | `sidebarMenuButtonVariants`, `Tooltip`, `MenuButton` subcomponents | `apps/pixel/src/components/ui/sidebar.tsx` |
+
+## Form feedback: dialogs, alerts, toasts, and sheets (brief)
+
+Several files expose presentational wrappers for feedback-related UI. They integrate naturally with form flows but remain stateless and focused on styling and composition.
+
+From the context:
+
+- `apps/pixel/src/components/ui/dialog.tsx`
+  - Wraps Radix Dialog primitives.
+  - Exports components such as `Dialog`, `DialogTrigger`, `DialogPortal`, `DialogOverlay`, `DialogContent`, `DialogHeader`, `DialogFooter`, `DialogTitle`, `DialogDescription`, and `DialogClose`.
+  - Uses `cn` for class merging, along with `data-slot` attributes.
+  - `DialogContent` can render an optional close button using `lucide-react`.
+
+- `apps/pixel/src/components/ui/alert-dialog.tsx`
+  - Wraps Radix Alert Dialog primitives.
+  - Exports `AlertDialog`, `AlertDialogTrigger`, `AlertDialogPortal`, `AlertDialogOverlay`, `AlertDialogContent`, `AlertDialogHeader`, `AlertDialogFooter`, `AlertDialogTitle`, `AlertDialogDescription`, `AlertDialogAction`, and `AlertDialogCancel`.
+  - Uses `cn` and `buttonVariants` to standardize styling.
+
+- `apps/pixel/src/components/ui/sheet.tsx`
+  - Wraps Radix dialog/sheet primitives.
+  - Exports `Sheet`, `SheetTrigger`, `SheetPortal`, `SheetOverlay`, `SheetContent`, `SheetHeader`, `SheetFooter`, `SheetTitle`, `SheetDescription`, `SheetClose`.
+  - Uses `cn`, `Portal`, overlay + content composition, side-based placement, and animations.
+
+- `apps/pixel/src/components/ui/command.tsx`
+  - Provides `CommandDialog` and other `Command*` wrappers that combine Dialog and command-palette primitives.
+
+These components usually participate in form flows when consumers choose to trigger confirmation, error, or success UI after validation.
+
+### High-level form feedback flow
+
+```mermaid
+flowchart TD
+  userInput[User interacts with form]
+  formValidation[Form validation\nreact-hook-form + custom logic]
+  feedbackDecision[Choose feedback channel]
+  alertDialog[AlertDialog* wrappers]
+  dialog[Dialog* wrappers]
+  sheet[Sheet* wrappers]
+  commandDialog[CommandDialog]
+  userAck[User acknowledges or closes]
+
+  userInput --> formValidation
+  formValidation --> feedbackDecision
+  feedbackDecision --> alertDialog
+  feedbackDecision --> dialog
+  feedbackDecision --> sheet
+  feedbackDecision --> commandDialog
+  alertDialog --> userAck
+  dialog --> userAck
+  sheet --> userAck
+  commandDialog --> userAck
+```
+
+## Accessibility, polymorphism, and composition patterns
+
+Accessibility and composition rely on consistent patterns across the directory.
+
+From the context:
+
+- `button.tsx`:
+  - `Button` renders a native `<button>` or delegates to `Slot` when `asChild` is `true`.
+  - Uses `buttonVariants` and `cn`.
+  - Forwards all remaining props.
+
+- `form.tsx`:
+  - `FormControl` uses `Slot` to inject `id` and ARIA attributes into the actual control.
+  - `FormMessage` and `FormDescription` use semantic `<p>` elements.
+  - The Label wrapper decorates Radix `Label` while keeping semantics.
+
+- `dropdown-menu.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `toolbar.tsx`, `command.tsx`, `card.tsx`:
+  - Decorator-style wrappers on top of Radix or DOM primitives.
+  - Use `data-slot` attributes to expose structure to styling and testing.
+  - Forward props, including `ref`, to underlying primitives.
+
+- `toolbar.tsx`:
+  - Uses DTO-style prop interfaces such as `ToolbarButtonProps`, `ToolbarSplitButtonPrimaryProps`, `TooltipProps`.
+  - Implements stateless wrappers for toolbar elements and tooltips.
+
+- The directory-level context mentions `Tooltip` wrappers, `Popover` wrappers, and Avatar components, all following the same patterns: `cn` + Tailwind classes + prop forwarding.
+
+### Typical component render sequence
+
+```mermaid
+sequenceDiagram
+  participant Consumer as Consumer component
+  participant Wrapper as UI wrapper component
+  participant SlotOrPrimitive as Slot / Radix / DOM primitive
+  participant AT as Assistive technology
+
+  Consumer->>Wrapper: Render with props (variant, asChild, aria-*, className)
+  Wrapper->>Wrapper: Compute classes via CVA + cn
+  Wrapper->>SlotOrPrimitive: Forward props + merged className
+  SlotOrPrimitive->>AT: Expose semantic element and ARIA attributes
+```
+
+### Table: Accessibility and polymorphism checklist
+
+| Check | Why it matters | Where to verify |
+| --- | --- | --- |
+| `asChild` behavior on `Button` | Ensures semantics come from the chosen element while preserving styling | `apps/pixel/src/components/ui/button.tsx` |
+| `Slot` usage in `FormControl` | Ensures `id` and ARIA attributes reach the actual interactive element | `apps/pixel/src/components/ui/form.tsx` |
+| Label association | Ensures controls have associated labels for accessibility | Label wrapper and Radix `Label` usage in `apps/pixel/src/components/ui/form.tsx` |
+| `data-slot` tagging | Enables targeted styling and testing across components | `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `command.tsx`, `dropdown-menu.tsx`, `card.tsx`, input component file |
+| Prop and ref forwarding | Keeps wrappers transparent to focus, events, and ARIA | All wrapper files (`button.tsx`, `form.tsx`, `sidebar.tsx`, `toolbar.tsx`, `dropdown-menu.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `command.tsx`, `card.tsx`) |
+
+## Component index: responsibilities and where to look
+
+| Manifest entry | Single-line responsibility | Files to inspect next (path hint) |
+| --- | --- | --- |
+| UI directory (`apps/pixel/src/components/ui`) | Provide composable, presentational UI building blocks with centralized styling and accessibility | `apps/pixel/src/components/ui` |
+| `sidebar.tsx` | Implement sidebar context, provider, cookie persistence, and presentational sidebar subcomponents | `apps/pixel/src/components/ui/sidebar.tsx` |
+| `dropdown-menu.tsx` | Wrap Radix DropdownMenu primitives with standardized styling and data attributes | `apps/pixel/src/components/ui/dropdown-menu.tsx` |
+| `toolbar.tsx` | Define toolbar primitives, prop interfaces, and wrappers for toolbar controls and tooltips | `apps/pixel/src/components/ui/toolbar.tsx` |
+| `button.tsx` | Provide polymorphic `Button` with centralized variants and sizes | `apps/pixel/src/components/ui/button.tsx` |
+| `dialog.tsx` | Wrap Radix Dialog primitives for modal UI with consistent styling | `apps/pixel/src/components/ui/dialog.tsx` |
+| `command.tsx` | Provide command-palette primitives and `CommandDialog` with standardized styling | `apps/pixel/src/components/ui/command.tsx` |
+| `alert-dialog.tsx` | Wrap Radix Alert Dialog primitives with styling and `buttonVariants` integration | `apps/pixel/src/components/ui/alert-dialog.tsx` |
+| `sheet.tsx` | Compose sheet/drawer UI using dialog primitives, portal, overlay, and content wrappers | `apps/pixel/src/components/ui/sheet.tsx` |
+| `form.tsx` | Expose form contexts, `FormField`, `FormItem`, `useFormField`, and related form primitives | `apps/pixel/src/components/ui/form.tsx` |
+| `card.tsx` | Implement stateless card layout primitives wrapping `<div>` elements | `apps/pixel/src/components/ui/card.tsx` |
+| Input component file | Provide a single styled `<input>` wrapper with `cn` and Tailwind classes | Input component file in `apps/pixel/src/components/ui` (see context description) |
+| Tooltip wrappers file | Standardize Radix tooltip primitives with styling and provider defaults | Tooltip file in `apps/pixel/src/components/ui` (see context description) |
+| Popover wrappers file | Wrap Radix Popover primitives with default alignment and styling | Popover file in `apps/pixel/src/components/ui` (see context description) |
+| Icon props file | Define `IconProps` interface and helpers for SVG icon rendering | Icon props file in `apps/pixel/src/components/ui` (see context description) |
+| Avatar wrappers file | Provide presentational wrappers around Radix Avatar primitives | Avatar file in `apps/pixel/src/components/ui` (see context description) |

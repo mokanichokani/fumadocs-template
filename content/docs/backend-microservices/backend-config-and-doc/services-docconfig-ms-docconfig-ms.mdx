@@ -1,0 +1,225 @@
+---
+title: "DocConfig_MS – Startup, Dependency Injection & CKEditor Integration"
+description: "This page documents the DocConfig_MS microservice’s startup and dependency-injection composition alongside its CKEditor integration utilities. It explains how the ASP.NET Core host is built, how EF Core read/write contexts, repositories, services, controllers, and middleware are wired, and how the JavaScript editor adapter bridges CKEditor with browser DOM behavior. The goal is to provide a comprehensive map of configuration, orchestration layers, and integration points to support reliable onboarding and maintenance."
+---
+
+## Purpose & Scope
+The DocConfig_MS page focuses on two complementary surfaces of the same microservice: the backend startup and dependency-injection composition and the frontend CKEditor adapter utilities. The backend portion describes how the ASP.NET Core host is configured, how data access and services are registered, and how controller endpoints are exposed to consumers. The frontend portion documents the JavaScript utilities that integrate CKEditor with the browser DOM, providing selection, clipboard, mutation, and UI behavior needed for document editing workflows.
+
+This documentation is important because DocConfig_MS is the composition root for document configuration and PDF generation behaviors in the service boundary. The host entry point and dependency registration define what gets instantiated, which persistence contexts are used, and how services and repositories are orchestrated per request. The CKEditor adapter is a distinct but related integration point that directly affects authoring behavior, selection fidelity, and editor UI interactions in the browser.
+
+The scope explicitly covers the startup/DI configuration, EF Core read/write contexts, repository and service layers, controller endpoints, and the CKEditor integration utilities included in `Services/DocConfig_MS/DocConfig_MS/ckeditor.js`. The documentation uses the available service, controller, and persistence files as evidence sources and avoids adding missing implementation details. Any descriptions of functions and classes are constrained to what is visible in the provided context and file list.
+
+Out of scope are any components not referenced in the context or code snippet list, such as unrelated microservices, external clients, deployment pipelines, or infrastructure not described in the visible files. Where the context implies components (for example, DI registration helpers or host entry points) but their content is not provided, this page notes that detailed implementation context is unavailable. This ensures the documentation remains faithful to the evidence while still mapping the conceptual structure.
+
+Architecturally, DocConfig_MS follows a layered design where controllers act as HTTP adapters, services orchestrate domain workflows including document configuration and PDF generation, repositories abstract persistence, and EF Core contexts manage database interactions. The CKEditor adapter remains a separate utility layer on the client side but is related through the overall document configuration lifecycle.
+
+## Quick Facts
+The table below summarizes the key metadata and scope details for this documentation page, emphasizing both backend composition and frontend editor integration.
+
+| Item | Value | Description | Default/Assumption | Example |
+| --- | --- | --- | --- | --- |
+| Project/Unit | DocConfig_MS | Identifies the microservice being documented | The project unit name is derived from the entity manifest | `DocConfig_MS` |
+| Page ID | Services/DocConfig_MS/DocConfig_MS | Unique page identifier from the plan | Not applicable | `Services/DocConfig_MS/DocConfig_MS` |
+| Primary Domains | Startup/DI composition; CKEditor integration | The page covers host wiring and editor utilities | Both domains are covered together | Backend DI + `ckeditor.js` |
+| Key Technologies | ASP.NET Core, EF Core, Npgsql, CKEditor, JavaScript DOM APIs | Technologies mentioned in the provided context | Exact versions not stated | `WriteDbContext`, `ckeditor.js` |
+| Composition Root | ASP.NET Core host entry point | Startup is implied by context but details are not provided | Full startup file content not available | Host builder wiring |
+| Persistence | Read/Write DbContexts | Context includes both read and write contexts | `WriteDbContext.cs` is available | `WriteDbContext` |
+| Services | DocConfigService, DocPdfService | Service orchestration for document config and PDF generation | Service implementation files are available | `DocConfigService.cs`, `DocPdfService.cs` |
+| Controllers | DocConfigController, DocConfigCacheController | HTTP adapter layer for API endpoints | Controller files are available | `DocConfigController.cs` |
+| CKEditor Adapter | `ckeditor.js` | Client-side DOM/selection utilities | Full content not available in this context | `Services/DocConfig_MS/DocConfig_MS/ckeditor.js` |
+
+## Architecture/Structure
+DocConfig_MS is organized as a layered microservice with a composition root, persistence contexts, repositories, service orchestration, and MVC controllers. The context indicates a separation between read and write DbContexts, which implies different data access pathways for query versus mutation operations. Although the specific startup file is not shown, the page documents its intended role as the orchestrator for dependency injection, middleware wiring, and hosting configuration.
+
+The structural hierarchy is complemented by a frontend integration layer implemented in `ckeditor.js`. This adapter is not part of the ASP.NET Core host but is a critical integration utility for document editing. Its placement alongside the backend components highlights that the overall document configuration solution spans both server-side orchestration and client-side editing behavior.
+
+From a layering standpoint, controllers are thin HTTP adapters that likely forward calls to services. Services orchestrate operations such as document configuration and PDF generation, and repositories encapsulate data access logic. EF Core contexts manage database interaction, with a separate write context explicitly present in `WriteDbContext.cs` and a read context referenced in the overall scope.
+
+### Structural Diagram
+The following class diagram illustrates the conceptual organization, focusing on the main backend layers and the CKEditor adapter utility. The diagram is intentionally high-level because detailed class members are not available in the provided context.
+
+```mermaid
+classDiagram
+class CompositionRoot {
+  <<startup>>
+  Host entry point
+  DI registration
+}
+class WriteDbContext {
+  <<EF Core>>
+  Postgres mappings
+}
+class ReadDbContext {
+  <<EF Core>>
+  Read-optimized context
+}
+class Repositories {
+  <<data access>>
+  CommonRepository
+  DocConfigRepository
+}
+class DocConfigService {
+  <<service>>
+  Document configuration orchestration
+}
+class DocPdfService {
+  <<service>>
+  PDF generation orchestration
+}
+class DocConfigController {
+  <<controller>>
+  HTTP endpoints for config
+}
+class DocConfigCacheController {
+  <<controller>>
+  Cache-related endpoints
+}
+class CKEditorAdapter {
+  <<javascript>>
+  Selection, clipboard, UI
+}
+CompositionRoot --> WriteDbContext
+CompositionRoot --> ReadDbContext
+CompositionRoot --> Repositories
+CompositionRoot --> DocConfigService
+CompositionRoot --> DocPdfService
+CompositionRoot --> DocConfigController
+CompositionRoot --> DocConfigCacheController
+DocConfigService --> Repositories
+DocPdfService --> Repositories
+DocConfigController --> DocConfigService
+DocConfigController --> DocPdfService
+DocConfigCacheController --> DocConfigService
+CKEditorAdapter ..> DocConfigController
+note for CKEditorAdapter "Client-side utilities integrate CKEditor with DOM behaviors"
+```
+
+### Layering and Separation
+The backend layers are separated to improve maintainability and to isolate concerns. Persistence contexts handle database interaction, repositories abstract query and mutation behavior, and services provide orchestration logic. Controllers expose this functionality over HTTP and use DTOs to shape request/response payloads.
+
+The frontend CKEditor adapter is separate but complementary. It provides DOM-related behavior that is required for rich document editing, which directly affects how the backend configuration and PDF generation functions are used in practice. This separation ensures the server code remains focused on data and workflow orchestration while the client adapter handles interaction nuances.
+
+## Key Components
+DocConfig_MS includes several primary components that align with the layers described above. The evidence list includes concrete files for `DocConfigService`, `DocPdfService`, `DocConfigController`, `DocConfigCacheController`, and `WriteDbContext`. It also lists `ckeditor.js` for CKEditor integration. Other elements such as read contexts, repositories, and DI registration are described in scope but their implementation details are not available in the provided snippets.
+
+The following table catalogs each component, its role, and how it relates to adjacent layers. Where implementation details are not visible, the description reflects only the high-level scope stated in the context.
+
+| Component | Type | Layer/Domain | Responsibilities | Key Classes/Functions | Related Dependencies |
+| --- | --- | --- | --- | --- | --- |
+| Composition Root | Startup/Program | Host configuration | Build ASP.NET Core host, register middleware, OpenAPI, hosted listeners, and DI | Full signature not available | DbContexts, repositories, services, controllers |
+| WriteDbContext | EF Core DbContext | Persistence | Write-side Postgres mapping and EF Core configuration | `WriteDbContext` | Npgsql, EF Core |
+| ReadDbContext | EF Core DbContext | Persistence | Read-side context for query operations | Detailed context not available | EF Core |
+| CommonRepository | Repository | Data access | Generic repository abstraction for shared data operations | Detailed context not available | DbContexts |
+| DocConfigRepository | Repository | Data access | Domain-specific data access for doc configuration | Detailed context not available | DbContexts |
+| Repository Factory | Factory | Data access | Instantiates repositories and supports dynamic soft-delete | Detailed context not available | Repositories, DbContexts |
+| DocConfigService | Service | Service layer | Orchestrate document configuration workflows | `DocConfigService` | Repositories, DTOs |
+| DocPdfService | Service | Service layer | Orchestrate PDF generation workflows | `DocPdfService` | Repositories, DTOs |
+| DocConfigController | Controller | API layer | HTTP endpoints for document configuration and PDF generation | `DocConfigController` | Services, DTOs |
+| DocConfigCacheController | Controller | API layer | HTTP endpoints for cache management | `DocConfigCacheController` | Services |
+| DTO/Model Layer | DTOs/Models | Contract layer | Request and response shaping | Detailed context not available | Controllers, services |
+| CKEditor Adapter | JavaScript utilities | Frontend integration | DOM selection, clipboard, mutation observation, floating toolbar | `ckeditor.js` | CKEDITOR API, DOM APIs |
+
+### Component Roles and Interaction
+The services (`DocConfigService`, `DocPdfService`) represent the central orchestration layer. They mediate between controllers and repositories, and they are the likely location for workflow logic such as processing configuration records or generating PDF output. Because the full source content is not available here, the documentation focuses on the role boundaries rather than internal algorithms.
+
+Controllers (`DocConfigController`, `DocConfigCacheController`) serve as HTTP adapters. The context indicates use of DTOs and response wrappers (`GenericAPIResponse<T>`), suggesting a structured response pattern and consistent API contract for consumers. The controllers should be treated as thin layers, deferring business logic to services.
+
+The CKEditor adapter is a standalone JavaScript module in `ckeditor.js`. The context describes its responsibilities: selection handling, paste processing, mutation observation, and floating toolbar behavior. These functions are client-side utilities that allow the editor to interact consistently with the browser DOM and provide a usable editing experience for document configuration content.
+
+## Usage/Integration
+The startup/DI configuration provides the mechanism to wire the backend components together. Services and repositories are registered in the DI container, DbContexts are configured for read/write pathways, and controllers are enabled to handle HTTP requests. Even though the startup file is not shown, the context indicates the presence of middleware, OpenAPI, and hosted listener configuration in the composition root.
+
+A typical request flow involves a client calling a controller endpoint, which delegates to `DocConfigService` or `DocPdfService`. Services invoke repositories to read or persist data via EF Core contexts. Responses are wrapped in `GenericAPIResponse<T>` and translated into `IActionResult` results by controllers. For PDF generation, responses may include file results rather than JSON payloads, based on the context description.
+
+On the client side, the CKEditor adapter is used to integrate CKEditor instances with DOM behavior. It interacts with selection and clipboard APIs, watches DOM mutations, and manages floating toolbar UI. These utilities are essential for maintaining a stable editing experience when document configuration content is manipulated in the browser.
+
+### Request Flow Diagram
+The sequence diagram below depicts the high-level interaction path. It is based on the documented layering rather than explicit method signatures.
+
+```mermaid
+sequenceDiagram
+participant Client
+participant DocConfigController
+participant DocConfigService
+participant DocConfigRepository
+participant WriteDbContext
+participant DocPdfService
+Client->>DocConfigController: HTTP request (DTO)
+DocConfigController->>DocConfigService: Delegate operation
+DocConfigService->>DocConfigRepository: Data access
+DocConfigRepository->>WriteDbContext: EF Core write/query
+WriteDbContext-->>DocConfigRepository: Data results
+DocConfigRepository-->>DocConfigService: Domain data
+DocConfigService-->>DocConfigController: GenericAPIResponse<T>
+DocConfigController-->>Client: IActionResult (JSON or file)
+Note over DocPdfService: PDF generation may be used in dedicated flows
+```
+
+### API Endpoints and Operations
+The available context lists controller files but does not provide explicit endpoint methods or routes. The table below captures the controller surfaces and indicates where detailed method information is missing.
+
+| Controller | Method/Endpoint | HTTP Verb | Request DTO | Response Type | Description |
+| --- | --- | --- | --- | --- | --- |
+| DocConfigController | Detailed context not available | Detailed context not available | Detailed context not available | `GenericAPIResponse<T>` / file response | Document configuration and PDF-related endpoints are implied by context |
+| DocConfigCacheController | Detailed context not available | Detailed context not available | Detailed context not available | `GenericAPIResponse<T>` | Cache management endpoints are implied by controller name |
+
+### Usage Guidance
+Service registration should follow the DI container setup in the host composition root. DbContexts should be registered with Postgres/Npgsql configuration and mapped using EF Core configuration as indicated by `WriteDbContext.cs`. Services (`DocConfigService`, `DocPdfService`) and repositories should be added to the container so controllers can receive them through constructor injection.
+
+For CKEditor integration, the `ckeditor.js` module should be loaded in the browser where editing takes place. The adapter’s utilities should be used to manage selection logic, clipboard interactions, mutation observation, and floating toolbar positioning. Specific API calls are not described in the provided context, so integration steps should be validated against the actual file content.
+
+## Dependencies/Relationships
+The dependency graph starts at the composition root, which wires DbContexts, repositories, and services. Controllers depend on services, while services depend on repositories and persistence contexts. The read/write separation introduces a data access boundary where read operations may use `ReadDbContext` and writes use `WriteDbContext`.
+
+Repositories are described as a combination of common and domain-specific implementations, with a factory and dynamic soft-delete capabilities indicated in the context. These details define a pattern where services request repositories through a central factory, and repositories encapsulate soft-delete behavior at the data access layer.
+
+On the frontend, the CKEditor adapter depends on CKEditor APIs and standard browser DOM APIs, including MutationObserver for detecting DOM changes. This utility layer is separate from server-side DI but is a dependency for client-side editing features, making it part of the overall system relationship map.
+
+### Dependency Diagram
+```mermaid
+flowchart TD
+  CompositionRoot[Composition Root / Host] --> WriteDbContext[WriteDbContext]
+  CompositionRoot --> ReadDbContext[ReadDbContext]
+  CompositionRoot --> Repositories[CommonRepository / DocConfigRepository]
+  CompositionRoot --> DocConfigService
+  CompositionRoot --> DocPdfService
+  CompositionRoot --> DocConfigController
+  CompositionRoot --> DocConfigCacheController
+  DocConfigController --> DocConfigService
+  DocConfigController --> DocPdfService
+  DocConfigService --> Repositories
+  DocPdfService --> Repositories
+  Repositories --> WriteDbContext
+  Repositories --> ReadDbContext
+  CKEditorAdapter[ckeditor.js] --> DOM[Browser DOM APIs]
+  CKEditorAdapter --> CKEDITOR[CKEditor APIs]
+  note right of CKEditorAdapter
+    Client-side integration utility
+    separate from server DI
+  end
+```
+
+## Error Handling/Edge Cases
+The context indicates that service-layer responses are wrapped in `GenericAPIResponse<T>` and that controllers convert these responses into `IActionResult`. This pattern typically centralizes success/failure metadata and allows consistent status code mapping. However, the actual mapping logic and error branches are not visible in the provided snippets, so specific status codes and exception handling behaviors cannot be documented here.
+
+For PDF generation workflows handled by `DocPdfService`, the context implies that controllers may return file responses. File responses have unique edge cases such as content type handling and file stream lifetime. Without the method implementations, the documentation can only acknowledge that these edge cases are likely present and should be reviewed in the service and controller code.
+
+The CKEditor adapter deals with browser-level edge cases such as clipboard fallbacks, mutation observation timing, selection validation, and UI positioning for floating toolbars. The context describes these responsibilities but does not provide concrete algorithm details. Users should review the `ckeditor.js` implementation to see how these edge cases are handled in practice.
+
+### Error Handling Guidance
+- Controllers should translate `GenericAPIResponse<T>` to HTTP status codes in a consistent manner. Detailed mapping is not visible in the current context.
+- Services should provide meaningful error states in `GenericAPIResponse<T>` to avoid ambiguous responses at the controller boundary.
+- CKEditor integration should consider DOM and selection failures, especially when clipboard data or mutation observer events are inconsistent across browsers.
+
+## Related Components
+DocConfig_MS is surrounded by related layers and files that provide essential contracts and implementation details. Even though their content is not fully available here, they represent the adjacent areas required for a complete understanding of behavior.
+
+- `Services/DocConfig_MS/DocConfig_MS/Services/Implementations/DocConfigService.cs`: Service orchestration for document configuration.
+- `Services/DocConfig_MS/DocConfig_MS/Services/Implementations/DocPdfService.cs`: Service orchestration for PDF generation.
+- `Services/DocConfig_MS/DocConfig_MS/Controllers/DocConfigController.cs`: HTTP adapter for document configuration APIs.
+- `Services/DocConfig_MS/DocConfig_MS/Controllers/DocConfigCacheController.cs`: HTTP adapter for cache-related APIs.
+- `Services/DocConfig_MS/DocConfig_MS/Database/WriteDbContext.cs`: EF Core write-side database configuration.
+- `Services/DocConfig_MS/DocConfig_MS/ckeditor.js`: CKEditor integration utilities for DOM and editor behavior.
+
+These components should be consulted together when onboarding to the service. The controllers depend on DTOs and response wrappers, services depend on repositories and contexts, and the CKEditor adapter depends on the DOM and CKEditor APIs. The cross-cutting relationships described here serve as a navigation guide for deeper documentation of each layer.

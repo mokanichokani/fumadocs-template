@@ -1,0 +1,313 @@
+---
+title: "Application Providers & Apollo Client"
+description: "Overview of the Pixel app's application-level providers: composition, responsibilities, and the configured Apollo GraphQL client. Focused reference for how ThemeProvider, Providers, AuthProvider, UserProvider and GqlProvider bootstrap identity, data and cross-cutting behaviors."
+---
+
+## Purpose & Scope
+
+This directory centralizes application-level provider composition for the Pixel app. It assembles cross-cutting contexts such as analytics, theming, authentication, user/profile state, and a configured Apollo GraphQL client.
+
+The page documents how `Providers`, `ThemeProvider`, `AuthProvider`, `UserProvider`, and `GqlProvider` interact. It focuses on responsibilities, composition, and the high-level behavior each provider exposes to the React subtree.
+
+The page does not describe internal details of external libraries such as `next-themes`, `@apollo/client`, or the internals of analytics adapters. It also does not document UI components outside `apps/pixel/src/components/providers`.
+
+## Quick Facts
+
+| Aspect | Value |
+| --- | --- |
+| Directory role | Centralizes application-level provider composition for the Pixel app |
+| Main file paths | `apps/pixel/src/components/providers/index.tsx`, `apps/pixel/src/components/providers/theme-provider.tsx`, `apps/pixel/src/components/providers/auth-provider.tsx`, `apps/pixel/src/components/providers/user-provider.tsx`, `apps/pixel/src/components/providers/gql-provider.tsx` |
+| Primary providers | `AnalyticsProvider`, `ThemeProvider`, `AuthProvider`, `UserProvider`, `GqlProvider` |
+| Composition root | `Providers` component in `index.tsx` |
+| Cross-cutting concerns | Analytics, theming, authentication, user/profile state, configured Apollo GraphQL client |
+| Auth responsibilities | Normalize and persist tokens, expose auth state and actions, orchestrate sign-out and initialization from local storage |
+| User responsibilities | Fetch, store, and expose current user profile and onboarding state; coordinate with auth, local storage, and analytics |
+| GraphQL responsibilities | Build, memoize, and supply an Apollo client with authentication, error-recovery, SSR/multipart transport, and development query labeling |
+| Theming responsibilities | Thin wrapper around `next-themes` `NextThemesProvider` that forwards props and children |
+| Analytics integration | `AnalyticsProvider` and analytics utilities live in the analytics directory and provide a unified analytics facade |
+
+## Provider composition & nesting
+
+`apps/pixel/src/components/providers/index.tsx` defines a single React component, `Providers`. It composes a nested stack of context providers and renders `children` inside them.
+
+`Providers` uses the following providers in order:
+
+- `AnalyticsProvider`
+- `ThemeProvider`
+- `AuthProvider`
+- `GqlProvider`
+
+`Providers` acts as the composition root for cross-cutting concerns:
+
+- Analytics context comes from `AnalyticsProvider`.
+- Theming context comes from `ThemeProvider`.
+- Authentication context comes from `AuthProvider`.
+- GraphQL client context comes from `GqlProvider`.
+
+`UserProvider` is not composed in `index.tsx` according to the available context. The context describes `UserProvider` as a separate provider that fetches and caches the current profile.
+
+```mermaid
+flowchart TD
+  providers[Providers]
+  analytics[AnalyticsProvider]
+  theme[ThemeProvider]
+  auth[AuthProvider]
+  gql[GqlProvider]
+  reactSubtree[React subtree]
+
+  providers --> analytics --> theme --> auth --> gql --> reactSubtree
+```
+
+Key ordering points:
+
+- `AnalyticsProvider` wraps everything, so analytics can track across all contexts.
+- `ThemeProvider` wraps `AuthProvider` and `GqlProvider`, so theming spans the full app.
+- `AuthProvider` wraps `GqlProvider`, so GraphQL can integrate authentication behavior.
+
+## GqlProvider & Apollo client composition
+
+`apps/pixel/src/components/providers/gql-provider.tsx` defines the application-level GraphQL provider and related helpers.
+
+Documented elements:
+
+- `GqlProvider`: React provider that builds and memoizes an Apollo client.
+- `AuthServiceInitializer`: Thin wrapper that triggers auth initialization on mount.
+- Internal helpers: `makeClient`, multiple `ApolloLink` instances, and transport selection.
+
+`GqlProvider` responsibilities:
+
+- Lazily create and cache a single `ApolloClient` instance via a `makeClient` factory.
+- Compose `ApolloLink` middleware into a chain:
+  - `devParamsLink` for development query labeling.
+  - `authLink` for authentication header injection.
+  - `errorLink` for error handling and token refresh.
+- Select transport based on runtime (HTTP or SSR multipart) using `SSRMultipartLink` or `GqlHttpLink`.
+- Provide the configured client to the React subtree using `ApolloNextAppProvider`.
+
+Error handling and token refresh behavior (from context):
+
+- `errorLink` handles token-refresh error recovery via a `REFRESH_TOKEN` mutation.
+- It uses `AUTH_TOKEN_CATEGORIES`, `ErrorCode`, and `BACKEND_GQL_URL` constants.
+- It uses observer/promise composition to perform async token refresh.
+
+`AuthServiceInitializer` behavior:
+
+- Calls `useInitializeAuthService` with callbacks from `useAuth` (`setTokens`, `signOut`).
+- Renders its `children` without adding layout or view logic.
+
+```mermaid
+flowchart LR
+  gqlProvider[GqlProvider]
+  makeClient[makeClient]
+  devLink[devParamsLink]
+  authLink[authLink]
+  errorLink[errorLink]
+  transport[HTTP / SSRMultipart transport]
+  apolloClient[ApolloClient]
+  appTree[React subtree via ApolloNextAppProvider]
+
+  gqlProvider --> makeClient
+  makeClient --> devLink --> authLink --> errorLink --> transport --> apolloClient --> appTree
+```
+
+Memoization intent:
+
+- `GqlProvider` lazily creates and caches the client.
+- It uses `useMemo` so React renders do not rebuild the client.
+
+## AuthProvider: token normalization, persistence, and sign-out orchestration
+
+`apps/pixel/src/components/providers/auth-provider.tsx` implements the authentication context provider.
+
+Documented types and exports:
+
+- `AuthPayloadData`: DTO-like type for normalized token and user metadata.
+- `AuthContextType`: Interface describing the shape of the auth context.
+- `AuthProvider`: React component that provides auth state and actions.
+- `useAuth`: Hook that returns the auth context and guards usage outside a provider.
+- `signOut`: Function that orchestrates sign-out behavior.
+- `setTokens`-style side-effect function: Extracts tokens from `AuthPayloadData` and persists them.
+
+Auth responsibilities:
+
+- Normalize and persist auth payloads/tokens.
+- Expose auth state and actions to consumers through React Context.
+- Initialize auth state from local storage.
+- Orchestrate sign-out and cleanup.
+
+Sign-out orchestration (from context):
+
+- `signOut` clears analytics state.
+- `signOut` clears storage and tokens.
+- `signOut` redirects the user to `"/join"` using Next.js `useRouter`.
+
+Token handling:
+
+- A `setTokens`-style function extracts tokens from `AuthPayloadData`.
+- The function writes tokens to local storage via a `localStore` abstraction.
+- It updates auth state in the context.
+- It uses `TOKEN_KEYS` constants for storage keys.
+
+Initialization behavior:
+
+- `AuthProvider` reads from local storage to initialize auth state.
+- It uses GraphQL fragment helpers `getFragmentData` and `AuthPayloadFragmentDoc` to normalize payloads.
+
+Key dependencies:
+
+- React hooks and context.
+- Next.js router `useRouter`.
+- `localStore` repository/adapter.
+- Analytics reset helper.
+- GraphQL fragment helpers.
+
+```mermaid
+sequenceDiagram
+  participant authProvider as AuthProvider
+  participant localStore as localStore
+  participant tokens as token normalization
+  participant persistence as token persistence
+  participant signout as sign-out orchestration
+
+  authProvider->>localStore: Read stored tokens on init
+  authProvider->>tokens: Normalize payload to AuthPayloadData
+  tokens->>persistence: setTokens extracts and prepares tokens
+  persistence->>localStore: Persist tokens via TOKEN_KEYS
+  authProvider->>authProvider: Update auth context state
+
+  signout->>authProvider: signOut called
+  signout->>localStore: Clear tokens and storage
+  signout->>authProvider: Reset auth context state
+  signout->>AnalyticsProvider: Reset analytics (via helper)
+  signout->>authProvider: Redirect to "/join" via router
+```
+
+## UserProvider: fetching and caching the current profile
+
+`apps/pixel/src/components/providers/user-provider.tsx` defines the user profile context.
+
+Documented types and exports:
+
+- `UserContextType`: Type that describes the context shape.
+- `UserContext`: React context object.
+- `useUser`: Hook that consumes the context and enforces provider presence.
+- `UserProvider`: Context provider component.
+
+`UserProvider` responsibilities:
+
+- Fetch the current user profile and onboarding state via a GraphQL `ME` query.
+- Run the `ME` query only when an auth token exists (via `useAuth`).
+- Persist user and onboarding data to local storage using `localStore` utilities.
+- Store profile data in React state and expose it via context.
+- Register the user identity with analytics using `useAnalytics().identify`.
+
+Context values exposed (from context):
+
+- `user`
+- `onboarding`
+- `isReady`
+- `loading`
+- `refetch`
+
+Key dependencies:
+
+- React hooks and context.
+- `@apollo/client` `useQuery` for the `ME` GraphQL query.
+- `localStore` for persistence.
+- `useAuth` as token source.
+- `useAnalytics` for identity registration.
+- GraphQL fragment helpers `getFragmentData` and fragment documents.
+
+```mermaid
+sequenceDiagram
+  participant userProvider as UserProvider
+  participant auth as useAuth
+  participant gqlClient as Apollo useQuery(ME)
+  participant cache as current profile cache
+  participant analytics as useAnalytics
+
+  userProvider->>auth: Read auth token
+  auth-->>userProvider: Token exists or not
+  userProvider->>gqlClient: Run ME query when token exists
+  gqlClient-->>userProvider: Return user + onboarding data
+  userProvider->>cache: Store profile in state and localStore
+  userProvider->>analytics: identify(user identity)
+  userProvider-->>userProvider: Expose { user, onboarding, isReady, loading, refetch }
+```
+
+## ThemeProvider & UI theming
+
+`apps/pixel/src/components/providers/theme-provider.tsx` defines the theming wrapper.
+
+Documented component:
+
+- `ThemeProvider`: Function component that wraps `NextThemesProvider` from `next-themes`.
+
+Behavior:
+
+- Accepts `children` and `ThemeProviderProps`.
+- Spreads incoming props into `NextThemesProvider`.
+- Forwards `children` to `NextThemesProvider`.
+- Adds no extra logic, state, or side effects.
+
+Architectural role:
+
+- Presentation/UI/provider layer.
+- Thin facade wrapping `next-themes` so the app depends on a local `ThemeProvider` abstraction.
+
+## Using Providers in the application entrypoint
+
+The directory provides `Providers` as the composition root for application-level contexts.
+
+`apps/pixel/src/components/providers/index.tsx`:
+
+- Exports a single function component `Providers`.
+- Accepts a `children` prop.
+- Wraps `children` with:
+  - `AnalyticsProvider`
+  - `ThemeProvider`
+  - `AuthProvider`
+  - `GqlProvider`
+
+Recommended entrypoint usage (high-level):
+
+- Import `Providers` from `apps/pixel/src/components/providers`.
+- Wrap the root `App` or main layout with `Providers`.
+
+Ordering considerations (from the composition):
+
+- `AuthProvider` wraps `GqlProvider`, so GraphQL can use auth state.
+- Analytics wraps all other providers, enabling unified tracking.
+- `ThemeProvider` sits above `AuthProvider` and `GqlProvider`, so theming applies across authenticated and data-backed views.
+
+```mermaid
+flowchart TD
+  entry[Application entrypoint]
+  providers[Providers]
+  analytics[AnalyticsProvider]
+  theme[ThemeProvider]
+  auth[AuthProvider]
+  gql[GqlProvider]
+  app[App]
+
+  entry --> providers
+  providers --> analytics --> theme --> auth --> gql --> app
+```
+
+## Notes, limitations & where to look next
+
+Notes and boundaries:
+
+- The providers layer focuses on composition and cross-cutting behavior for analytics, theming, auth, user profile, and GraphQL.
+- The page does not cover UI components from the UI directory.
+- The page does not describe internal mechanics of `@apollo/client`, `next-themes`, or analytics SDKs.
+
+Related areas:
+
+- Analytics directory: Contains `AnalyticsProvider`, `AnalyticsFacade`, and provider adapters for Google Analytics, Mixpanel, Clarity, and others.
+- UI directory: Contains React UI components for the Pixel app, which consume contexts from these providers.
+
+Limitations of available context:
+
+- Concrete signatures for several helpers (for example `useInitializeAuthService`, internal link factories, and detailed fragment types) are not available.
+- The exact JSX structure in `index.tsx` and precise props for each provider beyond documented descriptions are not available.

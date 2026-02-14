@@ -1,0 +1,8 @@
+{
+  "title": "Chat & Realtime Messaging",
+  "pages": [
+    "apps-gilfoyle-src-modules-chat",
+    "apps-gilfoyle-src-modules-chat-services",
+    "apps-gilfoyle-src-modules-document"
+  ]
+}

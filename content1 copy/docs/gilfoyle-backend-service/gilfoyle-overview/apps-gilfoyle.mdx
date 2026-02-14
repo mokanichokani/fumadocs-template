@@ -1,0 +1,350 @@
+---
+title: "Gilfoyle Application EntryPoint"
+description: "Overview of the Gilfoyle application's NestJS composition, HTTP/GraphQL boundaries, bootstrap wiring, Webpack HMR dev tooling, and related infrastructure utilities."
+---
+
+## Purpose & Scope
+
+This page documents the `apps/gilfoyle` application entrypoint, focusing on NestJS composition, HTTP/GraphQL boundaries, and Webpack Hot Module Replacement (HMR) tooling for development.
+
+Content covers the `AppModule`, HTTP bootstrap in `main.ts`, `AppController`, `AppResolver`, `AppService`, the HMR configuration utilities, TypeORM migrations, shared `common` utilities, and the feature modules directory. It focuses on wiring, middleware integration, global API concerns, and developer-facing hot‑reload configuration.
+
+The page does not describe detailed business logic inside feature modules, individual migration contents, or any code outside the provided context and snippets.
+
+## Quick Facts
+
+| Entity | Kind | Short description / responsibility |
+| --- | --- | --- |
+| `apps/gilfoyle` | Directory | Application-level NestJS composition and entrypoint for the Gilfoyle service, including `AppModule`, bootstrap, top-level controllers/resolvers, and application service wiring. |
+| `apps/gilfoyle/src/app.module.ts` | File | Root NestJS `AppModule` that composes feature modules, registers providers, and configures middleware via `configure(MiddlewareConsumer)`. |
+| `apps/gilfoyle/src/main.ts` | File | HTTP bootstrap entrypoint that creates the Nest app, wires global middleware/pipes/interceptors/filters, and starts the HTTP listener. |
+| `apps/gilfoyle/src/app.controller.ts` | File | `AppController`, the top-level HTTP controller exposing public API endpoints and delegating to `AppService` and other injected services. |
+| `apps/gilfoyle/src/app.resolver.ts` | File | `AppResolver`, the top-level GraphQL resolver that maps GraphQL operations to application services. |
+| `apps/gilfoyle/src/app.service.ts` | File | `AppService`, a stateless, injectable application-level service that exposes simple orchestration endpoints and delegates to collaborators. |
+| `apps/gilfoyle/src/hmr` | Directory | Webpack HMR configuration and utilities that compose HMR entries and middleware into the Webpack/Express setup for development hot‑reloading. |
+| `apps/gilfoyle/src/migrations` | Directory | TypeORM migration scripts that evolve the database schema for Gilfoyle features (auth, documents, chat, bookmarks, URL content, jobs, embeddings, indexes). |
+| `apps/gilfoyle/src/common` | Directory | Cross-cutting utilities, types, constants, and shared client/adapter code used across Gilfoyle modules. |
+| `apps/gilfoyle/src/modules` | Directory | Feature modules that group controllers, services, providers, DTOs, and data-access for specific domain concerns. |
+
+## HMR configuration and dev middleware
+
+The HMR configuration for the Gilfoyle app lives in a dedicated directory that focuses on build and developer tooling.
+
+Key responsibilities:
+
+- Provide Webpack HMR configuration and utilities for development hot‑reloading.
+- Compose HMR entrypoints and middleware into the Webpack/Express setup.
+- Act as infrastructure/dev tooling, not application business logic.
+- Export factory functions and configurable middleware hooks following module/factory and composition patterns.
+
+Characteristics:
+
+- Dominant domains: build/configuration and developer tooling.
+- Architectural layer: infrastructure/dev tooling.
+- Patterns: configuration/utility module, factory functions for HMR middleware and entries.
+
+### HMR integration flow (high level)
+
+```mermaid
+flowchart TD
+  devStart[Dev server start] --> webpackConfig[Webpack config with HMR]
+  webpackConfig --> hmrFactory[HMR config utilities directory]
+  hmrFactory --> hmrMiddleware[HMR middleware]
+  hmrMiddleware --> expressNest[Express/Nest dev server]
+  expressNest --> hotReload[Application hot‑reload during development]
+```
+
+## Application composition & bootstrap
+
+Application composition and bootstrap live under `apps/gilfoyle/src` and center on `AppModule` and the HTTP entrypoint.
+
+### `AppModule` (`apps/gilfoyle/src/app.module.ts`)
+
+`AppModule` defines the root NestJS application module.
+
+Core responsibilities:
+
+- Compose feature modules into the root application.
+- Register application-level providers.
+- Configure middleware via `configure(consumer: MiddlewareConsumer)`.
+- Wire cross-cutting concerns at the module level.
+
+Key dependencies (per context):
+
+- `path`, `express`.
+- `nestjs-cls` and transactional adapters: `@nestjs-cls/transactional`, `@nestjs-cls/transactional-adapter-typeorm`.
+- TypeORM and `@nestjs/typeorm`.
+- GraphQL tooling: `graphql-type-json`, `@nestjs/apollo`.
+- NestJS core: `@nestjs/common`.
+- Project feature modules and middleware.
+
+Architectural aspects:
+
+- Layer: application/bootstrap (root module / composition layer).
+- Patterns: NestJS Module pattern, Dependency Injection, middleware Chain of Responsibility, singleton providers.
+- `AppModule` performs wiring only and does not process requests directly.
+
+### HTTP bootstrap entrypoint (`apps/gilfoyle/src/main.ts`)
+
+`main.ts` hosts the application bootstrap/entrypoint for the Gilfoyle HTTP server.
+
+Core pipeline (from context and snippet summary):
+
+- Create the NestJS application via `NestFactory` with `AppModule`.
+- Apply security middleware: `helmet`.
+- Apply body parsers `express.json` and `express.urlencoded` with increased size limits.
+- Configure CORS (global and route-specific) using `cors`.
+- Register a `PayloadSizeInterceptor` as a global interceptor.
+- Register a global `ValidationPipe` that:
+  - Transforms inputs.
+  - Uses a custom exception factory that calls `mapValidationErrors`.
+  - Maps validation failures to `GilError.validation`.
+- Register a global `GilfoyleExceptionFilter`.
+- Read application configuration for the listen port and start the HTTP listener.
+
+Key dependencies:
+
+- `@nestjs/core` (`NestFactory`).
+- `@nestjs/common` (`ValidationPipe`, `Reflector`).
+- Internal `AppModule`.
+- Internal middleware/helpers: `PayloadSizeInterceptor`, `mapValidationErrors`, `GilError`, `GilfoyleExceptionFilter`.
+- `helmet`, `cors`, `express` body parsing.
+
+Architectural aspects:
+
+- Layer: application bootstrap / infrastructure (HTTP/API surface).
+- Patterns: Factory (`NestFactory`), Interceptor pattern, global pipeline/Chain of Responsibility via global pipes/filters, Dependency Injection, DTO/validation mapping.
+
+### Startup composition flow
+
+```mermaid
+flowchart TD
+  entryMain[main.ts bootstrap] --> nestFactory[NestFactory.create(AppModule)]
+  nestFactory --> nestApp[Nest application instance]
+  nestApp --> security[helmet + body parsers + CORS]
+  nestApp --> globalInterceptor[PayloadSizeInterceptor]
+  nestApp --> globalPipe[ValidationPipe with mapValidationErrors & GilError.validation]
+  nestApp --> globalFilter[GilfoyleExceptionFilter]
+  nestApp --> httpListen[HTTP server listen]
+```
+
+## HTTP and GraphQL API boundary
+
+Gilfoyle exposes top-level HTTP and GraphQL boundaries backed by an application service.
+
+### `AppService` (`apps/gilfoyle/src/app.service.ts`)
+
+`AppService` is an application-level, stateless service.
+
+Characteristics:
+
+- Single injectable service class (`AppService`).
+- Methods perform simple processing and delegate to collaborators.
+- Reads configuration and delegates to injected services, repositories, or HTTP clients.
+- Returns plain values, DTOs, or status objects.
+- No persistent state.
+
+Architectural aspects:
+
+- Layer: Service (application/service layer / facade).
+- Patterns: Service/Facade, DTO usage, delegation to repositories/clients.
+- Provider lifecycle: NestJS provider with singleton lifecycle.
+
+Key dependencies (from context):
+
+- `@nestjs/common` (`Injectable`, `Logger`).
+- Configuration and logging services (e.g., `ConfigService` and logger conventions).
+- Application-specific collaborators (domain services, repositories, HTTP clients) via DI.
+
+### `AppController` (`apps/gilfoyle/src/app.controller.ts`)
+
+`AppController` defines the top-level HTTP controller.
+
+Responsibilities:
+
+- Expose public HTTP endpoints.
+- Map HTTP inputs to service calls.
+- Handle routing and minimal request-level concerns (validation, guards).
+- Delegate work to injected services such as `AppService`, `ConfigService`, and `Logger`.
+- Return `AppService` results as HTTP responses.
+
+Architectural aspects:
+
+- Layer: controller layer (MVC/entrypoint).
+- Uses NestJS decorators such as `Controller`, `Get`, `Post` (per context description).
+- Patterns: Controller pattern, Dependency Injection, DTO/validation for parameter binding.
+- Primary external dependency: `@nestjs/common`.
+
+### `AppResolver` (`apps/gilfoyle/src/app.resolver.ts`)
+
+`AppResolver` implements the top-level GraphQL resolver.
+
+Responsibilities:
+
+- Accept GraphQL queries and mutations.
+- Read GraphQL context.
+- Perform light orchestration, validation, and authorization at the GraphQL boundary.
+- Delegate business work to injected application services.
+- Return DTOs or primitives that match the GraphQL schema.
+
+Architectural aspects:
+
+- Layer: API/controller layer (GraphQL resolver).
+- Uses `@nestjs/graphql` decorators and NestJS runtime decorators/context.
+- Patterns: DTO pattern for GraphQL inputs/outputs, Facade/Controller for translating operations to service calls, Dependency Injection.
+
+### Request handling sequence (HTTP and GraphQL)
+
+```mermaid
+sequenceDiagram
+  participant httpClient as HTTP client
+  participant gqlClient as GraphQL client
+  participant httpCtrl as AppController
+  participant gqlResolver as AppResolver
+  participant appService as AppService
+
+  httpClient->>httpCtrl: HTTP request to public endpoint
+  httpCtrl->>appService: Call service method
+  appService-->>httpCtrl: Result DTO or value
+  httpCtrl-->>httpClient: HTTP response
+
+  gqlClient->>gqlResolver: GraphQL query/mutation
+  gqlResolver->>appService: Call service method
+  appService-->>gqlResolver: Result DTO or value
+  gqlResolver-->>gqlClient: GraphQL response
+```
+
+## Persistence and migrations
+
+Gilfoyle uses TypeORM migrations stored in a dedicated directory.
+
+Directory characteristics:
+
+- Contains TypeORM migration scripts.
+- Each migration implements `up` and `down` methods to create, alter, or drop database objects.
+- Targets tables, indexes, enums, and extensions (vectors, trigram, `ivfflat`).
+- Covers persistence concerns for features such as:
+  - auth
+  - documents
+  - chat
+  - bookmarks
+  - URL/extracted content
+  - job statuses
+  - embeddings
+  - index provisioning
+
+Architectural aspects:
+
+- Layer: infrastructure (database migration/persistence).
+- Patterns: Migration/Command (versioned, reversible migrations), TypeORM schema helpers plus raw DDL.
+- Files are stateless and run during deployment or rollback.
+
+### Migration inventory table template
+
+Context does not list individual migration files. Use this table as a maintainer template.
+
+| Migration file | Purpose / summary | Path |
+| --- | --- | --- |
+| `Context missing for this section` | Context missing for this section | `Context missing for this section` |
+
+## Shared utilities and feature modules
+
+Gilfoyle organizes cross-cutting utilities and domain-specific features into separate directories.
+
+### `common` directory
+
+The `common` directory provides shared infrastructure for the app.
+
+Responsibilities:
+
+- House cross-cutting utilities, types, and constants.
+- Provide shared client/adapter code, such as networking/API clients and error handling.
+- Centralize configuration helpers and reusable UI hooks/components (as stated in context).
+- Reduce duplication across feature modules.
+- Enforce consistent conventions across the codebase.
+
+Architectural aspects:
+
+- Layer: shared utilities/infrastructure under presentation and domain logic.
+- Patterns: Service/Adapter facades for external APIs, Provider/Context for shared runtime configuration, singleton-like shared clients or factories.
+
+### Feature modules directory
+
+The feature modules directory groups domain-specific application modules.
+
+Responsibilities:
+
+- Group related controllers, services, providers, DTOs, and data-access components.
+- Compose and wire domain-specific functionality.
+- Expose domain capabilities to the rest of the app using NestJS modules.
+
+Architectural aspects:
+
+- Layer: application (module/feature boundary).
+- Patterns: Module pattern for feature composition, Dependency Injection for providers, Service layer for business logic, Controller-based MVC boundaries, Repository/data-access abstractions where persistence exists.
+- Acts as glue between presentation (controllers/resolvers) and domain/infrastructure (services, repositories, providers).
+
+### Shared utilities and feature modules overview
+
+```mermaid
+classDiagram
+  class CommonDir {
+    <<infrastructure>>
+    +utilities
+    +types
+    +constants
+    +shared clients/adapters
+  }
+
+  class FeatureModule {
+    <<application module>>
+    +controllers
+    +services
+    +providers
+    +DTOs
+    +repositories
+  }
+
+  class AppModule {
+    <<root module>>
+  }
+
+  CommonDir <.. FeatureModule : uses utilities
+  FeatureModule <.. AppModule : imported by
+```
+
+### Feature module catalogue template
+
+Context does not enumerate specific feature subdirectories. Use this template for documentation.
+
+| Module | Responsibility | Path |
+| --- | --- | --- |
+| `Context missing for this section` | Context missing for this section | `Context missing for this section` |
+
+## Development startup and HMR interaction (brief)
+
+During development, the Gilfoyle app composes Webpack HMR tooling with the NestJS HTTP bootstrap.
+
+High-level characteristics:
+
+- HMR configuration directory exports factory functions and configuration for Webpack and HMR middleware.
+- The HTTP bootstrap in `main.ts` continues to configure middleware, global pipes, interceptors, and filters.
+- The dev server setup composes Webpack, HMR middleware, and the Nest application to support hot‑reload.
+
+### Development startup sequence
+
+```mermaid
+sequenceDiagram
+  participant dev as Developer
+  participant webpack as Webpack + HMR
+  participant hmrConfig as HMR config utilities
+  participant nestMain as main.ts bootstrap
+  participant app as Nest application
+
+  dev->>webpack: Start dev server
+  webpack->>hmrConfig: Load HMR configuration and middleware factories
+  webpack->>app: Attach HMR middleware to Express/Nest runtime
+  dev->>nestMain: Run main.ts
+  nestMain->>app: Create Nest app with AppModule and configure global middleware/pipes/filters
+  app-->>dev: HTTP API with hot‑reloading enabled
+```

@@ -1,0 +1,161 @@
+---
+title: "Kotler Generated GraphQL Types"
+description: "Generated TypeScript GraphQL payload types for the Kotler app, providing compile-time DTO-style typings that mirror the GraphQL schema. This page documents the schema-to-code artifacts located under apps/kotler/src/__generated__ and how they fit at the API boundary."
+---
+
+## Purpose & Scope
+
+The generated GraphQL types under `apps/kotler/src/__generated__` define TypeScript payload types for the Kotler app. They mirror the GraphQL schema and follow a DTO/value-object pattern, including entities such as `Admin`, `Page`, `Post`, `Media`, and others.
+
+These artifacts provide compile-time typing and editor autocomplete for GraphQL request and response shapes. They form the schema-to-code/type layer at the API boundary and support GraphQL clients and server resolvers without adding runtime behavior.
+
+This page covers the generated TypeScript declarations, their directory layout, architectural role, consumer surface, and maintenance notes. It does not describe CMS runtime configuration under the separate Payload CMS directory or any non-generated business logic.
+
+## Quick Facts
+
+| Property | Value |
+| --- | --- |
+| Location | `apps/kotler/src/__generated__` |
+| Primary generated file | `apps/kotler/src/__generated__/payload-types.ts` |
+| Purpose | Schema-to-code/type layer for GraphQL payloads in the Kotler app |
+| Style | DTO/value-object types that mirror GraphQL schema shapes |
+| Contents | TypeScript `type` aliases, `interface`s, unions, and enum-like string unions |
+| Behavior | No classes, no functions, no runtime logic |
+| Usage | Compile-time typing and editor autocomplete for GraphQL request/response shapes |
+| Producers | Project GraphQL schema and GraphQL code generation toolchain |
+| Consumers | GraphQL clients, server resolvers, and services at the API boundary |
+| Relation to CMS config | Separate from Payload CMS bootstrap/config directory that handles Postgres, uploads, and image processing |
+
+## Directory layout
+
+The entity manifest references a generated types directory and a single generated TypeScript file, alongside a separate CMS configuration directory.
+
+### Generated artifacts
+
+| Path | Description | Entity |
+| --- | --- | --- |
+| `apps/kotler/src/__generated__` | Directory that contains generated TypeScript artifacts for GraphQL payload types in the Kotler app | Generated TypeScript artifacts (DTO-style, schema-derived) |
+| `apps/kotler/src/__generated__/payload-types.ts` | Generated TypeScript file that declares GraphQL payload type definitions and unions that mirror the schema (e.g. `SupportedTimezones`, `Config`, `AdminAuthOperations`, `Admin`, `MediaAvatar`, `Page`, `MediaBanner`, `Post`, `Category`, `Author`, and others) | Generated payload types file (purely declarative) |
+| `apps/kotler/src/payload` (name inferred from description; exact path not in manifest) | Directory that contains Payload CMS bootstrap and configuration for the Kotler application, including Postgres adapter, storage backends, image transformation rules, and environment-driven settings | Payload CMS bootstrap/config directory |
+
+The generated directory focuses only on TypeScript types. The CMS bootstrap/config directory handles runtime setup for database, storage, and image processing.
+
+## Type architecture
+
+The generated types implement a schema-to-code/type layer. They follow a DTO/value-object pattern and map GraphQL schema definitions into TypeScript declarations.
+
+Key characteristics:
+
+- Generated from the GraphQL schema through a GraphQL code generation toolchain
+- Represent GraphQL objects, input/output payloads, and scalar mappings as TypeScript types
+- Include exported `type`s, `interface`s, unions, and enum-like string unions
+- Include many entities, such as `SupportedTimezones`, `Config`, `AdminAuthOperations`, `Admin`, `MediaAvatar`, `Page`, `MediaBanner`, `Post`, `Category`, `Author`, and others
+- Expose schema-derived type unions that represent allowed value sets
+- Contain no classes, functions, or constants with behavior
+- Operate strictly at compile time for typing and autocomplete
+
+These types sit at the API boundary. GraphQL clients and resolvers refer to them to describe request and response shapes while runtime logic executes elsewhere.
+
+### Conceptual type families
+
+The generated file groups several conceptual type families:
+
+- **Core entities**: `Admin`, `Page`, `Post`, `Media`, `Category`, `Author`, and related DTO-style types
+- **Media-related types**: `MediaAvatar`, `MediaBanner`, and other media payloads
+- **Configuration and support types**: `Config`, `SupportedTimezones`, `AdminAuthOperations`, and other schema support structures
+- **Unions and enum-like types**: string unions that encode constrained sets of values derived from the schema
+
+All these remain declarative. They define data contracts that match the GraphQL schema without embedding any runtime logic.
+
+### Class-style diagram (conceptual)
+
+```mermaid
+classDiagram
+    class GraphQLSchema {
+      <<schema>>
+    }
+
+    class PayloadTypesModule {
+      <<TypeScript module>>
+      +SupportedTimezones
+      +Config
+      +AdminAuthOperations
+      +Admin
+      +MediaAvatar
+      +Page
+      +MediaBanner
+      +Post
+      +Category
+      +Author
+    }
+
+    class CoreDTOs {
+      <<DTO/value objects>>
+    }
+
+    class UnionsAndEnums {
+      <<unions>>
+    }
+
+    GraphQLSchema --> PayloadTypesModule : codegen
+    PayloadTypesModule --> CoreDTOs
+    PayloadTypesModule --> UnionsAndEnums
+```
+
+### Flow from schema to generated types to consumers
+
+The generated types sit between the GraphQL schema and application code.
+
+```mermaid
+flowchart TD
+    schema[GraphQL schema] --> codegen[GraphQL codegen toolchain]
+    codegen --> generatedDir[apps/kotler/src/__generated__]
+    generatedDir --> payloadTypes[payload-types.ts]
+    payloadTypes --> clients[GraphQL clients]
+    payloadTypes --> resolvers[Server resolvers and services]
+```
+
+- `schema` defines the source of truth
+- `codegen` produces the TypeScript declarations
+- `payload-types.ts` exposes DTO-style types, interfaces, and unions
+- `clients` and `resolvers` rely on these for compile-time typing
+
+## Consumer surface (brief)
+
+The generated types support consumers at compile time. They do not execute at runtime.
+
+Usage patterns:
+
+- GraphQL clients reference the generated types to describe request and response shapes
+- Server resolvers and services import these types to type resolver arguments and return values
+- IDEs use the types for autocomplete and static analysis
+
+Runtime logic runs in client, resolver, or service code, not in the generated file.
+
+### Sequence of type consumption
+
+```mermaid
+sequenceDiagram
+    participant Dev as Developer
+    participant Client as GraphQL client code
+    participant Resolver as Server resolver code
+    participant Types as payload-types.ts
+
+    Dev->>Types: Import DTO/union types
+    Client->>Types: Use request/response typings
+    Resolver->>Types: Use argument/return typings
+    Note over Client,Resolver: Types provide compile-time validation and autocomplete only
+```
+
+## Maintenance & regeneration (brief)
+
+The generated files follow a code generation workflow.
+
+Guidelines:
+
+- Treat `apps/kotler/src/__generated__` and `apps/kotler/src/__generated__/payload-types.ts` as generated artifacts
+- Avoid manual editing, because the GraphQL code generation toolchain regenerates these files from the schema
+- Update the GraphQL schema and rerun the code generation pipeline when schema changes occur
+- Keep the generated directory focused on type declarations; place runtime logic in non-generated modules
+
+The Payload CMS bootstrap/config directory remains separate and handles runtime infrastructure concerns such as Postgres, file uploads, and image transformation, while the generated payload types file continues to handle compile-time schema typing.

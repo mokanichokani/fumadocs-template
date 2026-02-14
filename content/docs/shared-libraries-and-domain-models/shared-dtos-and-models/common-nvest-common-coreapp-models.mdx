@@ -1,0 +1,189 @@
+---
+title: "CoreApp Shared Domain Models & Entities"
+description: "This page documents the shared domain models and DTO/POCO classes in the CoreApp shared layer, outlining their purpose as passive data carriers across domains such as mutual funds, client registration, mandates, and reporting. It explains how these models serve as contracts between presentation, service, and data-access layers and highlights their organization and usage patterns. The page is important for understanding how shared entities are structured and reused consistently across the application."
+---
+
+## Purpose & Scope
+The `common/Nvest.Common.CoreApp/Models` directory is the shared model layer for the application. It exists to provide a stable contract of passive data carriers used across presentation, service, repository, and data-access layers. The models in this directory are DTO/Entity/POCO classes, meaning they primarily expose properties and are intended to be populated by ORMs or deserialized from APIs, then transported across layer boundaries without embedded business logic.
+
+This shared model layer is critical to consistency and interoperability across the system. It centralizes the shape of data for mutual fund performance, transactions, investor masters, client registration, and messaging payloads used in Kafka-based integration. Because these models are used across controllers, services, and repositories, they act as a common language for data exchange and persistence while keeping serialization and ORM mapping predictable.
+
+This documentation covers the role and organization of the shared models and describes each major file/class based on the available context. It explains conceptual domains (performance, transactions, investor masters, and registration) and how these models are intended to function as simple data carriers. It also documents the messaging DTOs defined for Kafka request/response envelopes and activity-related payloads.
+
+Out of scope are the internal business rules, repository implementations, and controller endpoints that consume these models. Those behaviors are not defined in these files. Also out of scope are exact property lists for each model class, because the provided context does not include full source listings. Where property details are not visible, this documentation explicitly notes the limitation rather than inferring or inventing details.
+
+Architecturally, this directory is the shared domain/model layer used as a contract between presentation, service, and data-access layers. The models are intended for use with ORM frameworks (such as Entity Framework Core), repository and unit-of-work patterns, mapping tools (such as AutoMapper), and JSON or other serializers. The role of this directory is to standardize data shapes and keep the data transfer boundary stable across the application.
+
+## Quick Facts
+The following table summarizes the directory inventory and each file’s role, domain coverage, and intended usage context. All items are simple data carriers (DTO/Entity/POCO) with no business logic in the model definitions based on the provided context.
+
+| Name | Type | Purpose | Domain/Area | Usage Context | Notes/Limitations |
+| --- | --- | --- | --- | --- | --- |
+| common/Nvest.Common.CoreApp/Models | Directory | Shared domain models and DTO/POCO classes as passive data carriers | Cross-domain (mutual funds, client registration, messaging, reporting, users) | Used by ORMs, repositories, services, controllers, and serializers | Property-level details are not exposed in this manifest |
+| KafkaReqResp.cs | File | Suite of DTOs and message contracts for Kafka request/response and payloads | Messaging/Integration (Kafka) | Producers/consumers and serialization layer | No services or interfaces; only data contracts |
+| TblMfPerformance.cs | File | Mutual-fund performance record model | Mutual fund performance | ORM mapping and repository use | Single class with scalar properties only |
+| TblMfPerformance05122023.cs | File | Performance snapshot model (dated) | Mutual fund performance snapshot | ORM materialization, transfer | Single class; full property list not shown |
+| TblMfKarvyInvestormaster.cs | File | Karvy investor master entity | Investor master (Karvy) | ORM/DbContext; repository and service consumption | DataAnnotations/Schema attributes likely used |
+| TblMfCamsInvestormaster.cs | File | CAMS investor master entity | Investor master (CAMS) | ORM/mapping and service consumption | POCO entity with properties only |
+| Clientregistration.cs | File | Client registration DTO/Entity for registration/update data | Client registration | Model binding, validation, JSON serialization, ORM | Uses data annotation attributes |
+| TblMfKarvyTranscation.cs | File | Karvy transaction record entity | Mutual fund transactions (Karvy) | ORM mapping and transfer | Properties only; no methods |
+| TblMfCamsTransaction.cs | File | CAMS transaction record entity | Mutual fund transactions (CAMS) | ORM mapping, services, serializers | Large set of typed properties |
+| TblMfTransaction.cs | File | General mutual-fund transaction entity | Mutual fund transactions (core table) | ORM entity with navigation properties | Maps to `tbl_mf_transaction` |
+| TblMfMsDetail.cs | File | Master/detail row entity for mutual fund domain | Mutual fund metadata/detail | ORM mapping and transfer | Simple properties and possible navigation fields |
+
+## Architecture/Structure
+The shared model layer in `common/Nvest.Common.CoreApp/Models` is positioned between the presentation and persistence layers and serves as the contract for data exchange. These classes are POCOs or DTOs, which means they are intentionally passive. They are designed to be filled by ORM materialization, API deserialization, or mapping tools, then passed to services and repositories without transformation logic inside the models themselves.
+
+The directory is organized by domain concern rather than functional logic. Mutual fund performance models (such as `TblMfPerformance` and `TblMfPerformance05122023`) represent persistence rows for performance data. Transaction models (`TblMfTransaction`, `TblMfKarvyTranscation`, `TblMfCamsTransaction`) model transactional records by data source or table. Investor master models (`TblMfKarvyInvestormaster`, `TblMfCamsInvestormaster`) represent investor-level master records by registrar. `Clientregistration` represents the registration contract used for client onboarding and updates. `KafkaReqResp.cs` provides messaging DTOs for Kafka-based integration boundaries.
+
+These models are intended to remain minimal and passive. They expose properties for persistence and serialization and are typically decorated with ORM or validation attributes (DataAnnotations) where needed. Architectural relationships are inferred from naming and usage context because explicit relationship properties and database mappings are not fully visible in the provided context.
+
+### Domain Grouping and Role
+- **Performance Models**: `TblMfPerformance`, `TblMfPerformance05122023` act as snapshot/performance record carriers.
+- **Transaction Models**: `TblMfTransaction`, `TblMfKarvyTranscation`, `TblMfCamsTransaction` act as transaction record carriers and may map to different data sources or tables.
+- **Investor Masters**: `TblMfKarvyInvestormaster`, `TblMfCamsInvestormaster` carry registrar-specific investor master data.
+- **Registration**: `Clientregistration` holds client registration payloads with validation metadata.
+- **Messaging DTOs**: `KafkaReqResp.cs` defines Kafka request/response wrappers and payloads used by the messaging integration layer.
+
+```mermaid
+classDiagram
+  class KafkaReqResp "KafkaReqResp.cs DTO suite" {
+    <<DTO/Message Contracts>>
+  }
+  class TblMfPerformance {
+    <<POCO Entity>>
+  }
+  class TblMfPerformance05122023 {
+    <<POCO Entity>>
+  }
+  class TblMfTransaction {
+    <<POCO Entity>>
+  }
+  class TblMfKarvyTranscation {
+    <<POCO Entity>>
+  }
+  class TblMfCamsTransaction {
+    <<POCO Entity>>
+  }
+  class TblMfKarvyInvestormaster {
+    <<POCO Entity>>
+  }
+  class TblMfCamsInvestormaster {
+    <<POCO Entity>>
+  }
+  class TblMfMsDetail {
+    <<POCO Entity>>
+  }
+  class Clientregistration {
+    <<DTO/Entity>>
+  }
+
+  note for KafkaReqResp "Messaging DTOs used by Kafka producers/consumers"
+  note for TblMfPerformance "Performance record mapping"
+  note for TblMfTransaction "General transaction table mapping"
+  note for Clientregistration "Client registration contract with validation metadata"
+```
+
+## Key Components
+The shared model layer includes several primary POCO/DTO entities that represent core mutual fund and client registration data. Each component is a plain data carrier designed to transport values between the database, API layer, and service/repository logic. None of these classes contain business logic or behavioral methods based on the provided context.
+
+The most prominent domain grouping is the mutual-fund data model. Performance entities represent periodic performance snapshots, transaction entities represent transactional flows, and investor master entities represent master records by registrar (Karvy and CAMS). `Clientregistration` represents client onboarding or update payloads with validation metadata and is intended for model binding and JSON serialization. `KafkaReqResp.cs` provides messaging-specific DTOs for the application’s Kafka integration boundary.
+
+This section provides a reference table of core components. Exact property definitions are not listed because the current manifest does not include full source details, but the purpose and usage of each class is documented precisely based on the context.
+
+### Component Reference Table
+| Component Name | Type (DTO/Entity/POCO) | Domain | Purpose | Key Attributes (Name/Type/Description/Default/Example) | Typical Consumers | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| KafkaReqResp (and related DTOs in KafkaReqResp.cs) | DTO | Messaging/Integration | Kafka request/response envelopes and message payloads for activity schedules, documents, and journey logs | Detailed attribute list not available in manifest | Kafka producers/consumers, serialization layer | Passive contracts used by messaging pipeline |
+| TblMfPerformance | POCO Entity | Mutual fund performance | Represents a performance record; used for persistence and transfer | Property list not available; contains scalar performance fields | ORM/DbContext, repositories, services | No methods; populated by ORM |
+| TblMfPerformance05122023 | POCO Entity | Mutual fund performance snapshot | Represents a dated performance snapshot with scalar fields | Property list not available; likely identifiers, codes, dates, metrics | ORM/DbContext, repositories, services | Single class; no methods |
+| TblMfKarvyInvestormaster | POCO Entity | Investor master (Karvy) | Carries Karvy investor master data between database and application layers | Property list not available; scalar + possible navigation properties | ORM/DbContext, repositories, services | Uses DataAnnotations/Schema attributes |
+| TblMfCamsInvestormaster | POCO Entity | Investor master (CAMS) | Carries CAMS investor master data between persistence and services | Property list not available | ORM/DbContext, repositories, services | Plain POCO; no logic |
+| Clientregistration | DTO/Entity | Client registration | Captures registration/update data with validation metadata | Property list not available; includes identifiers and contact data | Controllers, validators, repositories | Decorated with data annotations |
+| TblMfKarvyTranscation | POCO Entity | Mutual fund transactions (Karvy) | Represents a transaction record for Karvy data | Property list not available | ORM/DbContext, repositories, services | No methods; data only |
+| TblMfCamsTransaction | POCO Entity | Mutual fund transactions (CAMS) | Represents a CAMS transaction record with many mapped columns | Property list not available | ORM/DbContext, repositories, serializers | Large typed property set |
+| TblMfTransaction | POCO Entity | Mutual fund transactions (core) | Maps to `tbl_mf_transaction` table; includes scalar and navigation properties | Property list not available | ORM/DbContext, repositories, services | Uses DataAnnotations/ORM attributes |
+| TblMfMsDetail | POCO Entity | Mutual fund metadata/detail | Represents a row in `TblMfMsDetail` table | Property list not available | ORM/DbContext, repositories, services | Data-only model |
+
+### Usage and Constraints
+These components are intended to be used as transport contracts. They should remain free of business logic and avoid implementation details such as database access or computation. The consuming layers (services, repositories, controllers, and mapping layers) are responsible for validations, transformations, and persistence logic.
+
+Property-level details require access to source definitions not present in the provided context. Therefore, the documentation avoids enumerating specific fields and focuses on the roles and relationships defined by file descriptions.
+
+## Usage/Integration
+The shared DTO/POCO models are intended to be used by controllers for model binding, by services for business logic and orchestration, and by repositories/ORMs for persistence. The context explicitly states that these models are populated by ORMs or deserialized from APIs and are then transported across layers. This makes them the core contract used by the application to move data between layers consistently.
+
+For mutual-fund data, transaction entities (`TblMfTransaction`, `TblMfKarvyTranscation`, `TblMfCamsTransaction`) are commonly mapped to database records by a DbContext or repository layer. Performance entities (`TblMfPerformance`, `TblMfPerformance05122023`) are similarly mapped to persistence or query results. Investor master entities represent registrar-specific master data used by downstream services. `Clientregistration` is consumed by controllers and validation frameworks for registration workflows, while `KafkaReqResp.cs` models are used by Kafka producers and consumers for messaging across the integration boundary.
+
+While specific code snippets are available for these files, the current context does not include their exact code lines. Therefore, detailed inline examples cannot be presented here without risking inaccuracies. However, the expected integration flow is outlined below and conforms to the DTO/Entity usage pattern specified in the context.
+
+### Typical Usage Flow
+- **Controllers** bind request payloads to `Clientregistration` or transaction DTOs.
+- **Services** apply business rules and use mapping tools like AutoMapper to map between DTOs and persistence entities.
+- **Repositories/ORMs** materialize entities such as `TblMfTransaction` and `TblMfPerformance` from database tables.
+- **Serialization** layers handle Kafka DTOs such as those defined in `KafkaReqResp.cs` for integration events.
+
+```mermaid
+sequenceDiagram
+  participant Controller as Controller/API
+  participant Service as Service Layer
+  participant Repo as Repository/ORM
+  participant Models as Shared Models
+  participant Kafka as Messaging Layer
+
+  Controller->>Service: Receive request payload (e.g., Clientregistration)
+  Service->>Models: Use DTOs as contracts
+  Service->>Repo: Map DTO to entity (e.g., TblMfTransaction)
+  Repo->>Models: Materialize POCOs from database
+  Repo-->>Service: Return POCO entities
+  Service-->>Controller: Return DTO/Entity response
+  Service->>Kafka: Publish KafkaReqResp DTOs for integration
+  note over Models: Models are passive POCO/DTO classes without business logic
+```
+
+### Integration Considerations
+The model classes frequently use data annotation attributes for validation and persistence metadata. Consumers should respect these attributes during model binding and validation. Mapping tools are typically used to convert between API-level DTOs and persistence entities when necessary. Because these are shared contracts, changes to model shapes require careful versioning and coordination across all consuming layers.
+
+## Dependencies/Relationships
+The relationships among these models are conceptual and inferred from naming and domain context. Mutual fund transactions typically reference investor master records, and performance records are associated with schemes or funds represented elsewhere in the domain. `TblMfTransaction` is a general transaction entity that likely associates with investor master data and performance records via identifiers; however, explicit foreign key or navigation properties are not visible in the provided context.
+
+The messaging DTOs in `KafkaReqResp.cs` represent a distinct integration domain. They may encapsulate other internal domain payloads as message bodies and include metadata such as correlation IDs, topics, and timestamps, enabling cross-service communication without direct coupling. This design isolates the messaging boundary and uses passive contracts to facilitate serialization and deserialization.
+
+The shared model layer connects to services, repositories, and APIs as a dependency. Services depend on these models for data contracts, repositories depend on them for ORM mapping, and controllers depend on them for input/output payloads. Maintaining referential integrity and consistent data mapping across these layers is critical when updating shared model contracts.
+
+```mermaid
+flowchart TD
+  KarvyMaster[TblMfKarvyInvestormaster] --> KarvyTxn[TblMfKarvyTranscation]
+  CamsMaster[TblMfCamsInvestormaster] --> CamsTxn[TblMfCamsTransaction]
+  CoreTxn[TblMfTransaction] --> Performance[TblMfPerformance]
+  Performance --> PerformanceSnapshot[TblMfPerformance05122023]
+  MsDetail[TblMfMsDetail] --> CoreTxn
+  ClientReg[Clientregistration] --> CoreTxn
+  note1["Conceptual relationships inferred from naming"]:::note
+  note1 -.-> KarvyMaster
+  classDef note fill:#f5f5f5,stroke:#999,stroke-dasharray: 5 5
+```
+
+### Conceptual Dependencies Table
+| Model | Related Models | Relationship Type (Conceptual) | Data Flow Direction | Consuming Layers | Notes |
+| --- | --- | --- | --- | --- | --- |
+| TblMfKarvyInvestormaster | TblMfKarvyTranscation | Investor master to transaction reference | Master -> Transaction | ORM, repositories, services | Explicit FK not visible in context |
+| TblMfCamsInvestormaster | TblMfCamsTransaction | Investor master to transaction reference | Master -> Transaction | ORM, repositories, services | Explicit FK not visible in context |
+| TblMfTransaction | TblMfPerformance | Transaction data may inform performance | Transaction -> Performance | Services, reporting | Conceptual association only |
+| TblMfPerformance | TblMfPerformance05122023 | Snapshot or historical variant | Performance -> Snapshot | ORM, reporting | Dated snapshot model |
+| TblMfMsDetail | TblMfTransaction | Metadata/detail informs transactions | Detail -> Transaction | ORM, repositories | Relationship inferred by naming |
+| Clientregistration | TblMfTransaction | Client data used in transaction flows | Registration -> Transaction | Controllers, services | Contract for onboarding and updates |
+
+## Error Handling/Edge Cases
+These models are passive and do not implement error-handling logic. Any validation or error management occurs in consuming layers such as controllers, services, or repositories. The directory description indicates that models are often decorated with DataAnnotations for validation and persistence mapping, particularly for classes like `Clientregistration`. These attributes allow validation frameworks to enforce required fields, data formats, and schema constraints.
+
+Common edge cases for DTO/POCO models include missing required fields, nullability mismatches between JSON payloads and model definitions, and schema changes that break serialization compatibility. Because the models are shared across layers, contract changes can cause deserialization failures or ORM mapping errors if not coordinated across consumers.
+
+Validation and defensive mapping should be performed in services or controllers. For example, when deserializing Kafka message payloads using DTOs defined in `KafkaReqResp.cs`, consumers should validate required metadata fields (such as correlation IDs and timestamps) and handle missing or malformed data. The context confirms these classes are intended for serialization and integration, which emphasizes the need for robust validation outside the model definitions.
+
+## Related Components
+The shared model layer serves as a dependency for multiple other layers. Repositories and DbContexts use these entities for persistence and query materialization, services use them as internal data contracts, and controllers use them for input/output payloads. Messaging components depend on the Kafka DTOs for producing and consuming integration events.
+
+Detailed documentation of repositories, service orchestration, controller endpoints, and mapping configurations should reference this model layer as the central contract. AutoMapper profiles, DbContext configurations, and serialization settings are the appropriate places to document how these models are materialized and mapped. Specific references to those components are not present in the current manifest and should be added once corresponding evidence is available.
+
+The primary usage pattern is consistent: keep model classes as passive contracts and place validation, transformation, and persistence logic in the consuming layers. This maintains clear separation of concerns and prevents shared model types from becoming tightly coupled to business logic or infrastructure behavior.

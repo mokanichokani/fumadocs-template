@@ -1,0 +1,8 @@
+{
+  "title": "Shared Utilities, Enums and Helpers",
+  "pages": [
+    "common-nvest-common-coreapp-helpers",
+    "common-nvest-common-coreapp-enums",
+    "common-nvest-common-coreapp-adapters"
+  ]
+}

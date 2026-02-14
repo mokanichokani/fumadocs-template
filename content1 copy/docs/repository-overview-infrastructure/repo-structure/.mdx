@@ -1,0 +1,167 @@
+---
+title: "Repository Root & Monorepo Layout"
+description: "Overview of the repository root, key application directories, configuration/build tooling, and governance artifacts for the Pixel app and related applications."
+---
+
+## Purpose & Scope
+
+The repository root acts as the composition root and integration point for presentation, domain, and infrastructure code. It hosts source packages, configuration and environment files, build and deployment scripts, and documentation.
+
+This page describes the structural layout of the repository root and the major directories that coordinate application code, project-level configuration, and developer automation. It focuses on how `apps`, `apps/pixel/src`, project-level config for the Pixel app, and `.github` relate.
+
+Implementation details, internal function signatures, and runtime behavior that do not appear in the provided context stay out of scope. The content stays within the given descriptions and does not infer additional structure.
+
+## Quick Facts
+
+| Item | Location (manifest name) | Role / Dominant Responsibility |
+| --- | --- | --- |
+| Repository root | unnamed (Directory): This repository root houses the project’s top-level artifacts — source packages, configuration and environment files, build and deployment scripts, and documentation — and therefore represents the integration point for the application’s dominant domains (e.g., presentation, business/domain logic, and infrastructure). | Composition root, orchestration layer, build/DevOps scripts and deployment pipeline wiring |
+| Applications | unnamed (Directory): The apps directory contains the application-level modules and entry points that wire together domain logic, infrastructure, and external interfaces (APIs, workers, CLI tasks). | Application/presentation layer, routing, high-level flows, orchestration of services and adapters |
+| Pixel frontend | unnamed (Directory): The apps/pixel/src directory contains the frontend implementation for the Pixel application, housing UI components, pages/routes, styles and the client-side wiring that renders the user interface and handles user interaction. | Pixel UI presentation layer and client-side orchestration |
+| Pixel project config | unnamed (Directory): This directory centralizes project-level configuration and build tooling for the Pixel Next.js app, containing TypeScript ambient type declarations, the Next.js configuration (sourced from @vyaasa/env-config), and a GraphQL Code Generator utility. | Project-level configuration, ambient types, GraphQL code generation tooling for Pixel |
+| Repository governance | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | CI/CD, dependency management, contributor workflow and governance configuration |
+
+## Top-level layout: apps and composition
+
+The repository root functions as the composition root and orchestration layer. It ties together submodules for presentation, business/domain logic, and infrastructure. It also hosts configuration, environment files, build and deployment scripts, and documentation.
+
+The `apps` directory hosts application-level modules and entry points. It wires together domain logic, infrastructure, and external interfaces such as APIs, workers, and CLI tasks. It handles routing and high-level application flows.
+
+Within `apps`, the `apps/pixel/src` directory contains the frontend implementation for the Pixel application. It focuses on UI components, pages/routes, styles, and client-side wiring for user interaction.
+
+### apps and apps/pixel/src relationship
+
+```mermaid
+flowchart TD
+  repo_root["repository root\n(top-level artifacts, composition root)"]
+  apps_dir["apps directory\n(application-level modules and entry points)"]
+  pixel_src["apps/pixel/src\n(Pixel frontend implementation)"]
+  pixel_components["Pixel components directory\n(React UI components for the Pixel app)"]
+  pixel_hooks["Pixel hooks directory\n(React hooks and client-side utilities for the Pixel UI)"]
+
+  repo_root --> apps_dir
+  apps_dir --> pixel_src
+  pixel_src --> pixel_components
+  pixel_src --> pixel_hooks
+```
+
+### apps/pixel/src subfolders referenced in the manifest
+
+| Path (manifest name) | What you'll find |
+| --- | --- |
+| unnamed (Directory): The apps/pixel/src directory contains the frontend implementation for the Pixel application, housing UI components, pages/routes, styles and the client-side wiring that renders the user interface and handles user interaction. | Pixel application frontend: UI composition, routes/pages, styles, and client-side integration with backend APIs or shared libraries. |
+| unnamed (Directory): This directory contains the React UI components for the Pixel app, responsible for rendering the visual interface and encapsulating interactive building blocks (controls, layout elements, and feature-specific widgets). | React UI components for Pixel, focused on presentation and user interaction for pixel editing/visualization features. |
+| unnamed (Directory): This directory contains React hooks and small client-side utilities used by the Pixel UI — converting and grouping conversation records for display, providing debounce and intersection observers, reporting mobile viewport status, and orchestrating a PDF export flow via a Web Worker. | React custom hooks and client-side utilities: presentation-ready data transformations, UI behavior primitives, and a PDF export flow via a Web Worker. |
+| unnamed (Directory): The apps/pixel/src/common directory hosts cross-cutting, reusable code shared across the Pixel app — typically UI primitives, React hooks, shared types, constants, styling tokens, and lightweight infrastructure such as API clients and error/logging helpers. | Cross-cutting shared utilities and infrastructure for the Pixel app: UI primitives, hooks, shared types, constants, styling tokens, and lightweight API/error/logging helpers. |
+| unnamed (Directory): This directory contains application-level infrastructure and utilities for the Pixel app: a typed localStorage persistence wrapper (projects, settings, history), an authentication service and fetch helper, a Markdown-to-tiptap import utility, lightweight message file‑pill parsers/transformers, and a factory for creating chat transports to the AI backend. | Application-level infrastructure for Pixel: persistence wrappers, auth service, fetch helper, Markdown import, message transformers, and chat transport factory. |
+
+## Project-level configuration, build tooling, and codegen
+
+The repository contains a dedicated directory that centralizes project-level configuration and build tooling for the Pixel Next.js app. This directory includes TypeScript ambient type declarations, the Next.js configuration sourced from `@vyaasa/env-config`, and a GraphQL Code Generator utility. It functions as infrastructure and tooling rather than presentation or domain logic.
+
+Another directory provides build and runtime configuration for the `kotler` app. It includes a Next.js configuration file that resolves filesystem paths, loads environment variables, and integrates Payload CMS into the Next runtime, plus an autogenerated TypeScript ambient declaration file for Next.js types.
+
+A separate directory contains Webpack Hot Module Replacement (HMR) configuration and utilities for the `gilfoyle` application. It composes HMR entries and middleware into the app’s Webpack/Express setup.
+
+The repository also includes a TypeScript file that defines and exports the Next.js configuration for the `apps/pixel` project and a TypeScript module that runs GraphQL Code Generator for the Pixel app via `@graphql-codegen/cli`.
+
+### Configuration and tooling cluster
+
+```mermaid
+classDiagram
+  class PixelProjectConfigDir {
+    centralizes project-level configuration
+    contains ambient types
+    contains Next.js config (from @vyaasa/env-config)
+    contains GraphQL Code Generator utility
+  }
+
+  class PixelNextConfigFile {
+    TypeScript file
+    defines and exports Next.js config for apps/pixel
+    uses @vyaasa/env-config for runtime environment values
+  }
+
+  class PixelGraphQLCodegenFile {
+    TypeScript module
+    composes and invokes GraphQL Code Generator via @graphql-codegen/cli
+    defines codegen entrypoint and options
+  }
+
+  PixelProjectConfigDir --> PixelNextConfigFile
+  PixelProjectConfigDir --> PixelGraphQLCodegenFile
+```
+
+### Build/tooling items referenced by the manifest
+
+| File/Directory (manifest name) | Build/Tooling responsibility |
+| --- | --- |
+| unnamed (Directory): This directory centralizes project-level configuration and build tooling for the Pixel Next.js app, containing TypeScript ambient type declarations, the Next.js configuration (sourced from @vyaasa/env-config), and a GraphQL Code Generator utility. | Central project-level configuration for the Pixel Next.js app, ambient type declarations, and GraphQL code generation tooling. |
+| unnamed (File): This TypeScript file defines and exports the Next.js application configuration for the apps/pixel project, using runtime environment values provided by @vyaasa/env-config. | Next.js configuration for `apps/pixel`, built from environment values and exported as the app’s configuration object. |
+| unnamed (File): This TypeScript module provides a small utility to run GraphQL Code Generator for the Pixel app by composing and invoking a codegen configuration via @graphql-codegen/cli. | Code generation entrypoint for GraphQL schema/documents in the Pixel app; orchestrates `@graphql-codegen/cli` execution. |
+| unnamed (Directory): This directory contains the kotler app’s build and runtime configuration: a Next.js configuration file that resolves filesystem paths, loads environment variables, and integrates Payload CMS into the Next runtime, plus an autogenerated TypeScript ambient declaration file for Next.js types. | Build and runtime configuration for the `kotler` app, including Next.js config and generated ambient Next.js type declarations. |
+| unnamed (Directory): This directory contains the Webpack Hot Module Replacement (HMR) configuration and utilities used by the gilfoyle application to enable development hot-reloading, composing HMR entries and middleware into the app’s Webpack/Express setup. | Webpack HMR configuration and utilities for the `gilfoyle` application, wiring middleware and HMR entries for development. |
+
+## Development lifecycle & repository governance
+
+The `.github` directory centralizes repository-level configuration and automation. It manages GitHub Actions workflows, issue and pull request templates, `CODEOWNERS`, Dependabot settings, and funding metadata. This directory governs CI/CD, automated dependency management, and contributor workflow enforcement.
+
+The repository root provides the broader context and composition root for these governance artifacts, linking CI/CD and build scripts with source code and configuration.
+
+### Governance and automation hub
+
+```mermaid
+flowchart TD
+  repo_root["repository root\n(composition root, build/deployment scripts)"]
+  github_dir[".github directory\n(CI/CD, templates, CODEOWNERS, Dependabot, funding)"]
+
+  repo_root --> github_dir
+```
+
+### Governance artifacts to check first
+
+| Item | Manifest entry | Why check it |
+| --- | --- | --- |
+| CI/CD workflows | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | Understand build, test, and deployment pipelines for the repository. |
+| Issue and PR templates | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | Follow expected formats and required information when opening issues or pull requests. |
+| CODEOWNERS | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | Identify responsible owners for different parts of the codebase. |
+| Dependabot configuration | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | Review automated dependency update rules and cadence. |
+| Funding metadata | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | See configured project funding links and related metadata. |
+
+## Patterns visible at the repository root
+
+The repository root aggregates multiple architectural patterns across applications and infrastructure.
+
+At the root, the structure follows modular separation of concerns, with distinct layers for presentation, business/domain logic, and infrastructure. The root functions as a composition root and orchestration layer, tying together submodules and wiring for runtime, dependency configuration, CI/CD, and packaging. The context mentions a service layer that coordinates domain operations and repository/adapter patterns for infrastructure boundaries.
+
+The `apps` directory represents the application/presentation layer. It composes services, controllers, and adapters to expose functionality, with MVC-like organization, a Service or Application layer for orchestration, and adapter/ports or facade styles for integrating infrastructure and domain code.
+
+The `apps/pixel/src` directory serves as the presentation layer for the Pixel app. It uses component-based composition, container/presenter separation, routing as navigation coordinator, and service/adapter abstractions for remote or shared infrastructure integration.
+
+The project-level configuration directory for the Pixel app functions as infrastructure and tooling. It follows module-level exports, simple factory-like configuration construction for the Next.js config, and command/utility functions for running GraphQL code generation.
+
+### Conceptual mapping of patterns to folders
+
+```mermaid
+flowchart LR
+  root_patterns["repository root\n(composition root, service layer, repository/adapter boundaries)"]
+  apps_patterns["apps directory\n(application/presentation layer, MVC-like controllers, services, adapters/ports/facades)"]
+  pixel_src_patterns["apps/pixel/src\n(presentation layer, component-based composition, container/presenter separation)"]
+  pixel_config_patterns["Pixel project config directory\n(infrastructure/tooling, Next.js config, GraphQL codegen)"]
+
+  root_patterns --> apps_patterns
+  apps_patterns --> pixel_src_patterns
+  root_patterns --> pixel_config_patterns
+```
+
+## Quick navigation map
+
+The following table maps common tasks to manifest entries so contributors can quickly locate relevant files and directories.
+
+| Task | Open (manifest name) | Why |
+| --- | --- | --- |
+| Adjust Pixel Next.js configuration | unnamed (File): This TypeScript file defines and exports the Next.js application configuration for the apps/pixel project, using runtime environment values provided by @vyaasa/env-config. | Change or review the Pixel app’s Next.js configuration derived from environment configuration. |
+| Run or tweak GraphQL code generation for Pixel | unnamed (File): This TypeScript module provides a small utility to run GraphQL Code Generator for the Pixel app by composing and invoking a codegen configuration via @graphql-codegen/cli. | Update GraphQL code generation behavior or execute the codegen utility for the Pixel app. |
+| Work on Pixel UI components | unnamed (Directory): This directory contains the React UI components for the Pixel app, responsible for rendering the visual interface and encapsulating interactive building blocks (controls, layout elements, and feature-specific widgets). | Modify or add React components that render the Pixel application UI. |
+| Update Pixel UI hooks or client-side utilities | unnamed (Directory): This directory contains React hooks and small client-side utilities used by the Pixel UI — converting and grouping conversation records for display, providing debounce and intersection observers, reporting mobile viewport status, and orchestrating a PDF export flow via a Web Worker. | Adjust presentation-focused hooks, UI behavior utilities, or the PDF export flow for the Pixel UI. |
+| Configure repository-wide CI/CD and governance | unnamed (Directory): The .github directory centralizes repository-level configuration and automation such as GitHub Actions workflows, issue and pull request templates, CODEOWNERS, Dependabot settings, and funding metadata. | Inspect or modify CI/CD workflows, contributor templates, ownership rules, dependency automation, and funding metadata. |

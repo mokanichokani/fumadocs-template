@@ -1,0 +1,465 @@
+---
+title: "Mastra Agent Integrations"
+description: "Mastra-based AI agent services for composing prompts, invoking Mastra APIs, orchestrating tools and retrieval, and normalizing LLM outputs into typed DTOs and agent actions."
+---
+
+## Purpose & Scope
+
+This directory (`apps/gilfoyle/src/modules/ai/agents/mastra`) implements Mastra-based AI agent services. These services orchestrate prompt and message construction, Mastra API invocation (synchronous and streaming), retrieval and embedding-based context assembly, tool execution, and parsing/normalization of LLM outputs into typed DTOs and agent actions.
+
+The code acts as an application/service and adapter layer. It sits between controllers/clients and external Mastra, LLM, retriever, vector-store, and document tooling. It centralizes orchestration, memory updates, HTTP/SDK integration with the Mastra API, and applies patterns such as Adapter/Facade, Service/Coordinator, Template Method, Strategy/Plugin, DTOs, and Dependency Injection.
+
+Out of scope for this directory are low-level LLM implementations, storage engines, and infrastructure details of retrieval/vector stores. Those appear as injected dependencies, tool factories, or repositories behind DTOs and adapter interfaces.
+
+## Quick Facts
+
+| Property | Value | Source |
+| --- | --- | --- |
+| Directory | `apps/gilfoyle/src/modules/ai/agents/mastra` | Directory description |
+| Architectural role | Application/service adapter layer for Mastra agents | Directory description |
+| Main responsibilities | Prompt/message construction, Mastra API calls, retrieval/embedding context assembly, tool execution, normalization to DTOs and actions | Directory description |
+| Core base class | `BaseMastraAgentService` | `base-mastra-agent.service.ts` summary |
+| Higher-level base directory | Base agent lifecycle orchestration in `BaseAgentService` directory | BaseAgentService directory description |
+| Mastra API facade | `MastraService` (`mastra.service.ts`) | Mastra integration layer description |
+| Compose workflow service | `MastraComposeAgentService` (`mastra-compose-agent.service.ts`) | Compose agent service description |
+| Document QA service | `MastraDocumentContentAgentService` (`mastra-document-content-agent.service.ts`) | Document content agent service description |
+| Title workflow service | `MastraTitleAgentService` (`mastra-title-agent.service.ts`) | Title agent service description |
+| Chat workflow service | `MastraChatAgentService` (`mastra-chat-agent.service.ts`) | Chat agent service description |
+| Description workflow service | `MastraDescriptionAgentService` (`mastra-description-agent.service.ts`) | Description agent service description |
+| Tool factories | Tool adapters for search, retrieval, embeddings, and content filtering | Tool factories directory description |
+| Key patterns | Adapter/Facade, Service/Coordinator, Orchestrator, Template Method, Strategy/Plugin, DTOs, Dependency Injection | Directory and file summaries |
+
+## Architecture Overview
+
+This module centers on a Mastra integration layer and Mastra-specific agent services, backed by base orchestration abstractions and tool factories.
+
+Key elements:
+
+- `BaseMastraAgentService` defines core agent orchestration for Mastra-backed flows.
+- `BaseAgentService` (directory) provides a more generic agent lifecycle orchestration base.
+- `MastraService` wraps the external Mastra API and normalizes requests and responses.
+- `MastraComposeAgentService`, `MastraDocumentContentAgentService`, and `MastraTitleAgentService` implement concrete workflows.
+- Tool factories adapt retrieval, vector embedding, search, and content filtering as agent tools.
+
+### High-level flow
+
+```mermaid
+flowchart TD
+  client[Controller / Client] --> composeSvc[MastraComposeAgentService]
+  client --> docSvc[MastraDocumentContentAgentService]
+  client --> titleSvc[MastraTitleAgentService]
+
+  composeSvc --> baseMastra[BaseMastraAgentService]
+  docSvc --> baseMastra
+  titleSvc --> baseMastra
+
+  baseMastra --> toolsDir[Tool Factories Directory]
+  baseMastra --> mastraAdapter[MastraService (Mastra integration layer)]
+
+  mastraAdapter --> mastraApi[Mastra API (external)]
+```
+
+Emphasis:
+
+- `MastraService` acts as the NestJS integration layer: it builds, validates, authenticates, sends, and normalizes Mastra agent requests and responses.
+- `MastraComposeAgentService` acts as a primary orchestration point for compose tasks, routing through `BaseMastraAgentService` and tool factories before reaching the Mastra API via `MastraService`.
+
+## BaseMastraAgentService & BaseAgentService directory
+
+The base agent layer centralizes common orchestration logic for Mastra-backed and generic agent flows.
+
+### `BaseMastraAgentService`
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/base-mastra-agent.service.ts`
+
+Documented responsibilities:
+
+- Validate incoming agent requests.
+- Build prompts from messages, context, and tools.
+- Invoke a configurable LLM and tool runners.
+- Parse outputs.
+- Update conversation and memory state.
+- Return structured responses or actions.
+- Expose HTTP endpoints for agent invocation.
+
+Patterns:
+
+- Template Method for the core workflow: `validate → prompt/template assembly → LLM call → parser → tool execution → memory/logging → response`.
+- Strategy/Adapter for pluggable LLM clients and tool executors.
+- Dependency Injection for LLM, tools, storage, and logging.
+- Facade-like orchestration that centralizes LLM, tools, and memory behind a single service API.
+
+Key dependencies (from context):
+
+- Internal: `BaseAgentService`, prompt templates, memory/storage services, tool manager/executors, parsers, logging/metrics.
+- External: `ai` module, `http` and Express libraries, `@mastra/core` utilities.
+
+### BaseAgentService directory
+
+Directory: `BaseAgentService` (exact path not provided; referenced as a directory).
+
+Documented responsibilities:
+
+- Centralize agent lifecycle orchestration.
+- Accept agent configs and requests.
+- Coordinate preprocessing and postprocessing.
+- Invoke LLM/model clients.
+- Manage tool and memory interactions.
+- Emit events and persist run state.
+- Expose HTTP handlers for agent operations.
+- Enforce DTO validation via `class-validator`/`class-transformer`.
+
+Patterns:
+
+- Template Method with overridable hooks.
+- Strategy/Plugin for pluggable tools and invocation strategies.
+- Observer/Event via event emitters and telemetry.
+- Repository pattern for persisting run state.
+- DTO/validation and Dependency Injection for collaborators.
+
+### Type hierarchy diagram
+
+```mermaid
+classDiagram
+  class BaseAgentService {
+    <<abstract>>
+    +orchestrateLifecycle()
+    +validateDTOs()
+  }
+
+  class BaseMastraAgentService {
+    <<abstract>>
+    +validateRequest()
+    +buildPrompts()
+    +invokeLLM()
+    +executeTools()
+    +updateMemory()
+  }
+
+  class MastraComposeAgentService
+  class MastraDocumentContentAgentService
+  class MastraTitleAgentService
+
+  BaseAgentService <|-- BaseMastraAgentService
+  BaseMastraAgentService <|-- MastraComposeAgentService
+  BaseMastraAgentService <|-- MastraDocumentContentAgentService
+  BaseMastraAgentService <|-- MastraTitleAgentService
+```
+
+Signatures and exact method names are not available in the context.
+
+## Orchestration Workflows (Compose, Document QA, Title, Chat)
+
+This section focuses on documented orchestration responsibilities and flows for key workflows.
+
+### Compose workflow (`MastraComposeAgentService`)
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-compose-agent.service.ts`
+
+Documented responsibilities:
+
+- Assemble prompts and context for compose tasks.
+- Select tools or subcomponents for a compose task.
+- Delegate execution to `BaseMastraAgentService` or LLM adapters.
+- Parse agent/LLM output into `ComposeResult` and `AgentResponse` DTOs.
+- Expose HTTP endpoints for compose flows.
+- Use helper/template builders and parsers to prepare inputs and normalize outputs.
+
+Key dependencies:
+
+- `@nestjs/common` and NestJS HTTP plumbing (endpoints, DI, logger).
+- Internal `BaseMastraAgentService`.
+- Prompt/template builder modules.
+- LLM/adapter clients.
+- Agent/tool metadata repositories.
+- Shared AI types.
+
+Sequence diagram:
+
+```mermaid
+sequenceDiagram
+  participant controller as Controller / Client
+  participant composeSvc as MastraComposeAgentService
+  participant baseMastra as BaseMastraAgentService
+  participant toolsDir as Tool Factories Directory
+  participant mastraAdapter as MastraService
+  participant mastraApi as Mastra API (external)
+
+  controller->>composeSvc: ComposeRequest DTO
+  composeSvc->>composeSvc: Build prompts and context
+  composeSvc->>baseMastra: Delegated compose execution
+  baseMastra->>toolsDir: Resolve tools / retrieval
+  baseMastra->>mastraAdapter: Mastra agent payload
+  mastraAdapter->>mastraApi: API call (sync/stream)
+  mastraApi-->>mastraAdapter: Raw response
+  mastraAdapter-->>baseMastra: Normalized result
+  baseMastra-->>composeSvc: Parsed AgentResponse / ComposeResult
+  composeSvc-->>controller: HTTP response DTOs
+```
+
+### Document QA workflow (`MastraDocumentContentAgentService`)
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-document-content-agent.service.ts`
+
+Documented responsibilities:
+
+- Load documents.
+- Chunk and/or embed content.
+- Run retrieval/vector searches to assemble context.
+- Build prompts.
+- Call the LLM.
+- Return structured `AgentResponses` with citations and metadata.
+- Expose public entry points and internal helper methods and DTOs.
+- Act as a facade/coordinator for document retrieval and LLM interaction.
+
+Key dependencies (from context):
+
+- `@mastra/core` and `@nestjs/common`.
+- Internal document/repository services.
+- Chunking/embedding and vector store components.
+- LLM client.
+- Configuration and logger utilities.
+- Caching/persistence layers where applicable.
+
+Sequence diagram:
+
+```mermaid
+sequenceDiagram
+  participant client as Controller / Client
+  participant docSvc as MastraDocumentContentAgentService
+  participant toolsDir as Tool Factories Directory
+  participant mastraAdapter as MastraService
+  participant mastraApi as Mastra API (external)
+
+  client->>docSvc: Document QA request DTO
+  docSvc->>docSvc: Load documents / chunk / embed
+  docSvc->>toolsDir: Use retrieval tools / vector search
+  toolsDir-->>docSvc: Retrieved context
+  docSvc->>docSvc: Build prompt with context and citations
+  docSvc->>mastraAdapter: Mastra agent request
+  mastraAdapter->>mastraApi: API call (sync or streaming)
+  mastraApi-->>mastraAdapter: Raw response
+  mastraAdapter-->>docSvc: Normalized response
+  docSvc-->>client: AgentResponse with citations/metadata
+```
+
+### Title workflow (`MastraTitleAgentService`)
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-title-agent.service.ts`
+
+Documented responsibilities:
+
+- Accept content and context inputs.
+- Build prompts/agent payloads.
+- Call an underlying AI/agent orchestration layer.
+- Normalize and validate returned title recommendations into DTOs.
+- Act as a facade between callers and the AI layer.
+
+Key dependencies:
+
+- `@nestjs/common` (DI, logging).
+- Project AI/agent client or Mastra agent wrapper.
+- Prompt/template utilities, DTOs, validators, and logger/config/http clients.
+
+Context does not provide a full sequence; only the responsibilities above are documented.
+
+### Chat workflow (`MastraChatAgentService`)
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-chat-agent.service.ts`
+
+Documented responsibilities:
+
+- Build prompts and payloads for chat.
+- Call the Mastra API (sync or streaming).
+- Parse returned text/annotations into structured messages and actions.
+- Update conversation memory/history.
+- Define `DocumentRuntimeContext` for per-request document retrieval and enrichment state.
+- Coordinate request builders, the Mastra client, response parsers, and persistence/event systems.
+
+Key dependencies:
+
+- `BaseMastraAgentService` and conversation/memory repositories.
+- Mastra API client from `@mastra/core`.
+- `ai` module, `xml-escape`, `http`, `@nestjs/common`.
+- Retriever/vector store and embeddings service.
+- Tokenizer, DTOs, mappers, logging.
+
+Context does not provide exact method signatures; it only documents responsibilities and dependencies.
+
+## Integration & NestJS Adapter (Mastra integration layer)
+
+### `MastraService` and `AgentIdentifier`
+
+File: `apps/gilfoyle/src/modules/ai/agents/mastra/mastra.service.ts`
+
+Documented responsibilities of `MastraService`:
+
+- Act as a NestJS application service around the external Mastra API.
+- Build, validate, and authenticate agent requests.
+- Send requests to the Mastra API.
+- Normalize responses into internal DTOs.
+- Handle request transformation, HTTP/SDK calls, retries, error mapping, parsing, and telemetry.
+
+`AgentIdentifier`:
+
+- Value object for canonical agent identity.
+- Normalizes and serializes agent identities.
+- Uses Factory-style construction.
+
+Architectural role:
+
+- External API adapter within the application service layer.
+- Singleton NestJS service.
+
+Key dependencies:
+
+- `@mastra/core` and `@mastra/langfuse`.
+- `@nestjs/common`.
+- HTTP/SDK client.
+- Configuration/auth services.
+- Logger/telemetry and local DTOs/parsers.
+
+### Call sequence with an agent
+
+```mermaid
+sequenceDiagram
+  participant composeSvc as MastraComposeAgentService
+  participant mastraAdapter as MastraService
+  participant mastraApi as Mastra API (external)
+
+  composeSvc->>mastraAdapter: Canonical agent request DTO
+  mastraAdapter->>mastraAdapter: Build/validate/authenticate payload
+  mastraAdapter->>mastraApi: HTTP/SDK call (sync or streaming)
+  mastraApi-->>mastraAdapter: Raw API response
+  mastraAdapter->>mastraAdapter: Normalize / error map / telemetry
+  mastraAdapter-->>composeSvc: Normalized agent response DTO
+```
+
+Context indicates that other services (such as `MastraChatAgentService` and `MastraDescriptionAgentService`) also depend on this integration, but no additional sequences are documented.
+
+## Tooling, Retrieval & Embeddings
+
+Tool factories live in a directory described as:
+
+> This directory provides tool factories that adapt document search, vector-embedding retrieval, and content-filtering services into validated agent tools for RAG-style QA and document content extraction, including DTO mapping and zod input/output validation.
+
+Architectural role:
+
+- Application/integration layer.
+- Adapter glue that exposes underlying Mastra core services (search, vector embed, document content agent) as runtime tools.
+
+Patterns:
+
+- Factory pattern for tool creation.
+- Dependency Injection for services passed into factories.
+- Adapter/DTO mapping.
+- Runtime schema validation using `zod` for input/output contracts.
+
+Interaction flow:
+
+```mermaid
+flowchart TD
+  baseMastra[BaseMastraAgentService]
+  composeSvc[MastraComposeAgentService]
+  docSvc[MastraDocumentContentAgentService]
+  toolsDir[Tool Factories Directory]
+  retrieval[Retrieval / Vector / Content Services]
+
+  composeSvc --> baseMastra
+  docSvc --> baseMastra
+
+  baseMastra --> toolsDir
+  toolsDir --> retrieval
+
+  retrieval --> toolsDir
+  toolsDir --> baseMastra
+```
+
+Consumers:
+
+- `MastraDocumentContentAgentService` uses these tools for document QA, retrieval, and context assembly.
+- `MastraComposeAgentService` uses tools and subcomponents selected for compose tasks.
+- `BaseMastraAgentService` coordinates when and how tools execute.
+
+## DTOs, Parsing & Output Normalization
+
+DTOs and parsing logic appear throughout the Mastra integration code and services.
+
+Documented DTO responsibilities:
+
+- `MastraComposeAgentService` uses `ComposeRequest`, `AgentResponse`, and `ComposeResult` DTOs.
+- `MastraDocumentContentAgentService` returns `AgentResponses` that include citations and metadata.
+- `MastraDescriptionAgentService` uses description DTOs as typed inputs/outputs.
+- `MastraTitleAgentService` maps title recommendations into DTOs.
+- `MastraService` uses request/response DTOs and parsing for the Mastra API.
+
+`BaseMastraAgentService` centralizes parsing/normalization responsibilities:
+
+- Validate incoming agent requests using DTOs.
+- Build prompts and tool calls from DTO-based messages/context.
+- Parse LLM outputs.
+- Normalize results into agent actions or response DTOs.
+- Update memory and logging based on structured outputs.
+
+`MastraChatAgentService` responsibilities (from context):
+
+- Parse returned text/annotations into structured messages and actions.
+- Use `DocumentRuntimeContext` to track document chunks, retrieval results, token accounting, and provenance.
+- Map between prompt builders, response parsers, and conversation/memory mappers.
+
+The context does not expose exact DTO field definitions or method signatures; only the high-level responsibilities above are documented.
+
+## Agent Services Reference (files & responsibilities)
+
+### Primary services and integration layer
+
+| Service/File | Responsibility | Notes / Patterns |
+| --- | --- | --- |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-chat-agent.service.ts` (`MastraChatAgentService`, `DocumentRuntimeContext`) | Provider-specific Mastra chat agent. Builds prompts and payloads, calls Mastra API (sync/streaming), parses responses into structured messages/actions, updates conversation memory/history, manages per-request document retrieval/enrichment state. | Service/Adapter layer between Mastra client, retrieval/memory repositories, DTOs, and event systems. Uses `BaseMastraAgentService`, repositories, `@mastra/core`, `ai`, `xml-escape`, `http`, `@nestjs/common`, retriever/vector store, embeddings, tokenizer, DTOs, logging. Patterns: Service (orchestrator), Adapter/Strategy, DTO, Factory/Builder for `DocumentRuntimeContext`, Repository, Observer/Event emission. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra.service.ts` (`MastraService`, `AgentIdentifier`) | Mastra integration layer. Builds, validates, authenticates, sends, and normalizes Mastra AI agent requests/responses. Acts as facade/adapter around external Mastra API and defines canonical agent identity value object. | Integration/service layer adapter. Depends on `@mastra/core`, `@mastra/langfuse`, `@nestjs/common`, HTTP/SDK client, config/auth, logger/telemetry, DTOs/parsers. Patterns: Facade/Adapter, DTOs, Value Object, Factory-style construction, Singleton NestJS service. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-compose-agent.service.ts` (`MastraComposeAgentService`) | Composes and orchestrates Mastra agent interactions for compose tasks. Assembles prompts and context, selects tools/subcomponents, delegates to `BaseMastraAgentService`/LLM adapters, parses output into `ComposeResult`/`AgentResponse` DTOs, exposes HTTP endpoints. | Service/orchestration layer between controllers and lower-level agents/LLM adapters. Depends on `@nestjs/common`, `BaseMastraAgentService`, prompt/template builders, LLM/adapter clients, agent/tool metadata repositories, shared AI types. Patterns: DTOs, Builder, Adapter, Strategy/Orchestrator, Dependency Injection. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-document-content-agent.service.ts` (`MastraDocumentContentAgentService`) | Coordinates document-based QA and generation. Loads documents, chunks/embeds content, runs retrieval/vector searches, builds prompts, calls LLM, returns structured `AgentResponses` with citations and metadata. | Application/service layer facade/coordinator for document retrieval and LLM interaction. Depends on `@mastra/core`, `@nestjs/common`, document/repository services, chunking/embedding, vector store, LLM client, config, logger, caching/persistence. Patterns: Facade/Coordinator, DTOs, Strategy-like pluggable retriever. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/base-mastra-agent.service.ts` (`BaseMastraAgentService`) | Abstract base for Mastra AI agents. Validates requests, builds prompts from messages/context/tools, invokes LLM and tools, parses outputs, updates conversation/memory, returns responses/actions, exposes HTTP endpoints. | Application/service layer with HTTP endpoint exposure. Depends on `BaseAgentService`, prompt templates, memory/storage, tool managers, parsers, logging/metrics, `ai`, Express/`http`, `@mastra/core`. Patterns: Template Method, Strategy/Adapter, Dependency Injection, Facade-like orchestration. |
+| `BaseAgentService` directory | Abstract base directory for generic agents. Orchestrates lifecycle, preprocessing/postprocessing, LLM invocation, tool/memory interactions, events, and persistence; exposes HTTP handlers; enforces DTO validation. | Application/service orchestration layer. Integrates LLM clients, tool registries/strategies, memory/run repositories, event emitters, telemetry. Patterns: Template Method, Strategy/Plugin, Observer/Event, Repository, DTO/validation, Dependency Injection. |
+| Tool factories directory | Tool factories for document search, vector-embedding retrieval, and content-filtering services as agent tools. Performs DTO mapping and `zod` input/output validation. | Application/integration layer adapter glue that exposes Mastra core services (search, vector embed, document content agent) as runtime tools. Patterns: Factory, Dependency Injection, Adapter/DTO mapping, runtime schema validation with `zod`. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-description-agent.service.ts` (`MastraDescriptionAgentService`) | Orchestrates generation of natural-language descriptions via a Mastra LLM agent. Builds prompts/messages, invokes Mastra API client, parses and normalizes output into description DTOs or agent actions. | Service (application/adapter layer) within an agent/strategy style architecture. Depends on `@mastra/core`, `@nestjs/common`, external Mastra API client or HTTP client, prompt/templating helpers, configuration, logger, optional memory/embedding helpers and domain DTOs. Patterns: Adapter/Facade, DTOs, Service with Dependency Injection, Agent/Strategy-style orchestration. |
+| `apps/gilfoyle/src/modules/ai/agents/mastra/mastra-title-agent.service.ts` (`MastraTitleAgentService`) | Orchestrates AI-driven title generation and rewriting for Mastra content. Accepts content/context, builds prompts/agent payloads, calls AI/agent orchestration layer, normalizes/validates title recommendations into DTOs. | Service/application layer facade to AI/agent orchestration. Depends on `@nestjs/common`, AI/agent client or Mastra wrapper, prompt/template utilities, DTOs and validators, logger/config/http clients. Patterns: Service/Facade, DTOs, Strategy/Agent orchestration elements. |
+
+## Extensibility & Architectural Patterns
+
+Documented design patterns in this module:
+
+- Adapter/Facade
+  - `MastraService` wraps the Mastra API.
+  - `MastraDescriptionAgentService`, `MastraChatAgentService`, and `MastraTitleAgentService` wrap provider-specific LLM/agent clients.
+  - Tool factories expose retrieval and document content services as tools.
+- Service/Coordinator and Orchestrator
+  - `MastraComposeAgentService` and `MastraDocumentContentAgentService` coordinate workflows and tools.
+  - `BaseMastraAgentService` orchestrates validation, prompting, LLM calls, tools, memory, and logging.
+- Template Method
+  - `BaseMastraAgentService` and the `BaseAgentService` directory define orchestration templates with hook methods for subclasses.
+- Strategy/Plugin
+  - Pluggable LLM clients and tool executors behind interfaces in `BaseMastraAgentService` and `BaseAgentService`.
+  - Strategy-like pluggable retriever in `MastraDocumentContentAgentService`.
+  - Tool factories act as plugins for retrieval and content tools.
+- DTOs
+  - Used for typed inputs/outputs (`ComposeRequest`, `AgentResponse`, `ComposeResult`, description DTOs, title DTOs, Mastra request/response DTOs).
+  - Validation via `class-validator`/`class-transformer` in `BaseAgentService`.
+- Dependency Injection
+  - NestJS DI for services like `MastraService`, agent services, retrievers, repositories, and configuration.
+
+Guidance inferred from patterns (without adding new rules):
+
+- New Mastra-backed agent services extend `BaseMastraAgentService` or use `BaseAgentService` patterns.
+- Tooling integrations follow the tool factories’ Factory and Adapter pattern with `zod` validation.
+- All external calls route through adapter/facade services (such as `MastraService`) for consistency in telemetry and error handling.
+
+## Testing, Observability & Notes
+
+Context does not provide specific test harnesses, but responsibilities imply several observability and testing entry points:
+
+- `BaseMastraAgentService` and the `BaseAgentService` directory concentrate lifecycle orchestration, making them primary targets for unit and integration tests around validation, prompting, tool execution, and memory updates.
+- `MastraService` encapsulates Mastra API calls, retries, error mapping, parsing, and telemetry, making it a key point for testing external integration and instrumentation.
+- Event emitters and telemetry in the `BaseAgentService` directory support observer-style instrumentation of agent runs.
+
+The context does not expose concrete logging formats, metrics, or test utilities; only high-level responsibilities and patterns are documented.

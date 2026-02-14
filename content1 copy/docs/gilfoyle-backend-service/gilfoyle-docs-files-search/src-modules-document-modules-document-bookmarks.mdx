@@ -1,0 +1,310 @@
+---
+title: "Document Bookmarks Feature"
+description: "Reference for the document module architecture related to bookmarks: module wiring, services, adapters, repositories, persistence, and events, constrained to available context."
+---
+
+## Purpose & Scope
+
+The document module implements the document domain end-to-end in `apps/gilfoyle/src/modules/document`. It wires controllers/resolvers, services, repositories, entities, DTOs, adapters, and storage/event integrations to manage document lifecycle and editor content.
+
+This page describes how the existing document module structure supports bookmark-related behavior from an architectural perspective. It focuses on `DocumentModule`, `DocumentService`, the Tiptap-based adapter, repositories, DTOs, and the GraphQL resolver and how they connect.
+
+The page does not describe bookmark-specific fields or operations because the context does not expose bookmark-focused code paths or schema. Where bookmark behavior depends on undocumented flows or types, this page marks the context as missing.
+
+## Quick Facts
+
+| Item | Value | Location |
+| --- | --- | --- |
+| Feature module root | Document feature module wiring controllers, service, repositories, storage, events | `apps/gilfoyle/src/modules/document` (directory implementing the document domain end-to-end) |
+| Nest module | `DocumentModule` registering controller/resolver, service, TypeORM entity, repositories, storage providers | `apps/gilfoyle/src/modules/document/document.module.ts` |
+| Core service | `DocumentService` managing document lifecycle, permissions, storage, events | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| GraphQL API layer | `DocumentResolver` mapping GraphQL queries, mutations, subscriptions to service calls | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| Editor adapter | `TiptapDocument` helper/type adapting Tiptap editor JSON to DTOs/HTML | `apps/gilfoyle/src/modules/document/document.service.ts` (same file as `DocumentService`) |
+| DTOs | Create/update/expose document DTOs with validation and mapping helpers | Document DTO directory for the Document module (DTO directory entry) |
+| Repository layer | Document repository implementation using TypeORM and transactional support | Document repository directory for the Document module |
+| Persistence model | Document TypeORM entity with columns and relations | Document entity directory for the Document module |
+| Transactions | `@nestjs-cls/transactional` decorators for unit-of-work style transaction management | `DocumentService` and repository layers (transactional usage) |
+| Events/subscriptions | Observer/EventEmitter-style patterns for document side-effects and GraphQL subscriptions | `DocumentService`, `DocumentResolver`, event/indexing components (per context summary) |
+
+## Architecture Overview
+
+The document feature module connects presentation, application, and persistence layers using NestJS patterns.
+
+- The document feature directory in `apps/gilfoyle/src/modules/document` composes the document domain end-to-end.
+- `DocumentModule` registers `DocumentResolver` (and optionally controllers), `DocumentService`, TypeORM repositories, the Document entity, and storage providers using `TypeOrmModule.forFeature(...)` and Nest dependency injection.
+- `DocumentResolver` acts as the GraphQL API layer and routes queries, mutations, and subscriptions to `DocumentService`.
+- `DocumentService` coordinates document lifecycle operations, uses `TiptapDocument` for editor JSON adaptation, and interacts with repositories, storage adapters, permission/auth services, and event/indexing components.
+- Repositories in the document repository directory use TypeORM to persist and query the Document entity with transactional decorators.
+
+```mermaid
+flowchart TD
+  client[GraphQL client] --> resolver[DocumentResolver]
+  resolver --> service[DocumentService]
+  service --> tiptap[TiptapDocument adapter]
+  service --> repo[Document repositories (TypeORM)]
+  repo --> entity[Document TypeORM entity]
+  service --> storage[Storage adapters / file handling]
+  service --> events[Observer/EventEmitter / subscriptions]
+  DocumentModule[DocumentModule wiring] --- resolver
+  DocumentModule --- service
+  DocumentModule --- repo
+  DocumentModule --- entity
+```
+
+> Note: Flow-level call graphs and method sequences are not available; the diagram reflects only the high-level wiring from the context summary.
+
+## Component Responsibilities
+
+### Responsibility mapping
+
+| Component | Primary responsibilities | Canonical file/directory to inspect |
+| --- | --- | --- |
+| `DocumentModule` | Register `DocumentResolver`/controller, `DocumentService`, repositories, Document entity, storage providers with Nest dependency injection; expose document capabilities as a feature module | `apps/gilfoyle/src/modules/document/document.module.ts` |
+| `DocumentResolver` | Map GraphQL queries, mutations, subscriptions to `DocumentService`; enforce authorization/validation at GraphQL boundary; handle file streams/storage interactions; publish subscription events | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| `DocumentService` | Manage document lifecycle (create/read/update/delete); orchestrate metadata persistence and content storage; enforce permissions; emit document-related events; coordinate with Tiptap adapter, DTOs, repositories, storage, auth, and indexing | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `TiptapDocument` helper/type | Validate and adapt Tiptap editor JSON; serialize editor content; render HTML; support patching and mapping into persistent DTOs/HTML for storage | `apps/gilfoyle/src/modules/document/document.service.ts` (same file as `DocumentService`) |
+| Adapter/Mapper utilities | Map between Tiptap editor JSON, DTOs, and persistence models; support DTO/entity conversion alongside class-transformer utilities | `apps/gilfoyle/src/modules/document/document.service.ts` and DTO directory (exact helper signatures not exposed) |
+| Document DTOs | Define/validate/transform create/update/expose shapes for documents with decorator metadata and mapping helpers | Document DTO directory for the Document module |
+| Document repositories | Implement persistence and retrieval of Document entities; support CRUD, filtering, pagination; integrate with transactions and ORM client | Document repository directory for the Document module |
+
+### Bookmark-related placement
+
+Context does not expose any bookmark-specific fields, methods, or DTOs. From the module’s responsibilities:
+
+- `DocumentService` would host bookmark lifecycle orchestration if bookmarks exist.
+- Document repositories and the Document entity would store bookmark-related state.
+- DTOs would expose bookmark-related shapes to `DocumentResolver`.
+- `TiptapDocument` and Adapter/Mapper utilities would adapt bookmark-related editor JSON nodes if they exist in the editor schema.
+
+Because the code for bookmark handling is not available, this must be validated by inspecting the referenced files and directories.
+
+## Data & Control Flows (editor -> persistence -> events)
+
+Context describes an editor-to-persistence-to-events pipeline but does not provide exact call graphs or method sequences. The following sequence reflects only the high-level flow.
+
+```mermaid
+sequenceDiagram
+  participant Editor as Tiptap editor JSON
+  participant TiptapAdapter as TiptapDocument adapter
+  participant Mapper as Adapter/Mapper utilities
+  participant Service as DocumentService
+  participant Repo as Document repositories (TypeORM)
+  participant Storage as Storage adapters
+  participant Events as Observer/EventEmitter
+
+  Editor ->> TiptapAdapter: Provide editor JSON input
+  TiptapAdapter ->> Mapper: Validate/serialize to DTO/HTML
+  Mapper ->> Service: Pass mapped DTOs/content
+  Service ->> Repo: Persist Document metadata/entity
+  Service ->> Storage: Store file/content streams (if configured)
+  Service ->> Events: Emit document-related events/subscriptions
+```
+
+Constraints:
+
+- `DocumentService` uses `TiptapDocument` to validate, serialize, and render HTML from Tiptap JSON.
+- DTOs from the DTO directory mediate data between `DocumentResolver`, `DocumentService`, and repositories.
+- Repositories in the repository directory interact with the Document TypeORM entity under transactional decorators.
+- Observer/EventEmitter patterns publish side-effects and subscriptions for document operations.
+
+Bookmark-specific flows (for example bookmark creation or navigation) do not appear in the context. For bookmark-related sequences, context is missing for this section.
+
+## Persistence & Types
+
+The context describes a Document TypeORM entity, DTOs, and Tiptap adapter outputs, but not concrete property sets. The relationships are clear at a high level.
+
+```mermaid
+classDiagram
+  class DocumentEntity {
+    <<Entity>>
+    +ORM-mapped columns
+    +Relations (e.g., User, Project)
+  }
+
+  class DocumentDTOs {
+    <<DTOs>>
+    +CreateDocumentInputDto
+    +UpdateDocument DTO
+    +DocumentDto
+    +Mapping helpers
+  }
+
+  class TiptapDocumentAdapter {
+    <<Adapter>>
+    +validate(editorJson)
+    +serialize()
+    +renderHtml()
+    +patch()
+  }
+
+  DocumentEntity <--> DocumentDTOs : mapping helpers
+  TiptapDocumentAdapter --> DocumentDTOs : produce DTO/HTML shapes
+```
+
+Key points:
+
+- The Document entity in the entity directory models persisted document records with TypeORM decorators. It participates in the Repository/Service architecture as the canonical persistence model.
+- DTOs in the DTO directory define the transport contract for creating, updating, and reading documents. They centralize GraphQL and NestJS metadata via decorators and mapping helpers.
+- `TiptapDocument` and Adapter/Mapper utilities in `document.service.ts` adapt Tiptap JSON to DTOs/HTML used by `DocumentService` and downstream repositories/storage.
+
+The context does not describe any bookmark-specific columns, relations, or DTO fields. For bookmark-related persistence shapes, context is missing for this section.
+
+## Repositories & Storage
+
+The document repository directory provides the data-access layer for Document entities.
+
+Responsibilities:
+
+- Map DTOs and query parameters to TypeORM operations.
+- Execute CRUD, filtering, and pagination for documents.
+- Delegate database actions to a BaseRepository or ORM client with transactional support.
+- Integrate with unit-of-work-style transactional decorators.
+
+`DocumentService` coordinates repository and storage access:
+
+- It calls repository methods to persist and query document metadata.
+- It calls storage adapters to handle file/content storage (for example streams or uploads) when configured by `DocumentModule`.
+
+```mermaid
+flowchart LR
+  service[DocumentService] --> repoDir[Document repository implementation]
+  repoDir --> typeorm[TypeORM repositories]
+  typeorm --> entity[Document TypeORM entity]
+  service --> storage[Storage adapters / file handling]
+```
+
+### Repository responsibility table
+
+| Repository | Responsibility | Implementation location |
+| --- | --- | --- |
+| Document repository (name not provided) | Persist and retrieve Document entities; handle CRUD, filtering, pagination; integrate with transactions | Document repository directory for the Document module |
+| TypeORM repository for Document entity | Execute ORM operations for the Document entity under `TypeOrmModule.forFeature(...)` | Document entity directory plus Nest module wiring in `document.module.ts` |
+
+Bookmark state
+
+- The context does not describe bookmark-related tables, columns, or separate repositories.
+- Any bookmark-related persistence must be verified by inspecting the Document entity and repository directory. Context is missing for bookmark-specific storage.
+
+## Adapters & Mappers (editor JSON → DTO / HTML)
+
+`DocumentService` contains both the main service logic and the Tiptap-based adapter.
+
+From the context:
+
+- `DocumentService` depends on `@tiptap/starter-kit` and `@tiptap/static-renderer` for editor serialization and rendering.
+- `DocumentService` exposes `TiptapDocument` as a helper/type that:
+  - Validates Tiptap editor JSON.
+  - Serializes editor content.
+  - Renders HTML from editor JSON.
+  - Supports patching and mapping into persistent DTOs/HTML.
+- The service and DTO directory use class-transformer to convert between entities and DTOs.
+
+```mermaid
+classDiagram
+  class DocumentService {
+    +CRUD operations
+    +Permission checks
+    +Event emission
+    +Use transactional decorators
+  }
+
+  class TiptapDocument {
+    +validate(json)
+    +serialize()
+    +renderHtml()
+    +patch()
+  }
+
+  class DocumentDTOs {
+    +Create/Update DTOs
+    +DocumentDto
+    +Mapping helpers
+  }
+
+  DocumentService --> TiptapDocument : adapt editor JSON
+  TiptapDocument --> DocumentDTOs : produce DTO/HTML
+  DocumentService --> DocumentDTOs : consume DTOs
+```
+
+Bookmark-related adaptation
+
+- The context does not mention bookmark nodes or attributes in the Tiptap schema.
+- The adapter and mapper roles apply generically to Tiptap JSON; whether they handle bookmark nodes requires source inspection. Context is missing for bookmark-specific adapter behavior.
+
+## Transactions, Events & Observability
+
+Transactional and event patterns support consistent document operations and side-effects.
+
+- `DocumentService` uses `@nestjs-cls/transactional` decorators for transaction management. This aligns with a unit-of-work approach where a service method defines a transactional boundary around repository operations.
+- The repository directory integrates with transactional decorators and the ORM client to ensure atomic database operations.
+- `DocumentService` emits document-related events for side-effects and indexing/subscription publishing using Observer/EventEmitter-like patterns.
+- `DocumentResolver` uses GraphQL subscriptions and PubSub utilities to deliver events to clients.
+
+```mermaid
+flowchart TD
+  service[DocumentService] --> tx[Transactional decorators]
+  tx --> repo[Document repositories]
+  repo --> db[Database via TypeORM]
+  service --> events[Observer/EventEmitter]
+  events --> index[Indexing/Search components]
+  events --> subs[GraphQL subscriptions]
+```
+
+Constraints:
+
+- The context does not expose specific event names, payload shapes, or exact transactional method signatures.
+- Bookmark-specific events or observability (for example bookmark added/removed) are not documented. Context is missing for bookmark-focused events.
+
+## APIs & Controllers
+
+The document module exposes a GraphQL API via `DocumentResolver`.
+
+From the context:
+
+- The resolver file `apps/gilfoyle/src/modules/document/document.resolver.ts` defines `DocumentResolver`.
+- `DocumentResolver` uses NestJS GraphQL decorators to map GraphQL queries, mutations, and subscriptions to application operations.
+- Resolver methods:
+  - Accept GraphQL inputs and request context.
+  - Enforce authorization and validation using guards and decorators.
+  - Call `DocumentService` and return Document DTOs or scalar results.
+  - Publish subscription events via PubSub utilities.
+
+`DocumentModule` registers the resolver and `DocumentService`, which exposes the domain operations used by the resolver.
+
+The context summary also mentions a `DocumentController` in the high-level directory description, but no controller file path or snippet is available. Only `DocumentResolver` has explicit file evidence.
+
+### Entrypoint table
+
+| Entrypoint | Likely operations (review in code) | Source file |
+| --- | --- | --- |
+| `DocumentResolver` | GraphQL queries for reading documents; mutations for creating/updating/deleting documents; subscriptions for document-related events | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| `DocumentService` | Application service methods invoked by `DocumentResolver` to implement the above operations | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `DocumentModule` | Wiring to expose the resolver and service and register TypeORM entity/repositories | `apps/gilfoyle/src/modules/document/document.module.ts` |
+
+Bookmark-related APIs
+
+- The context does not list any bookmark-specific queries, mutations, or subscriptions.
+- For bookmark operations, signatures and names must be verified directly in `document.resolver.ts` and `document.service.ts`. Context is missing for this section.
+
+## Troubleshooting & Next Evidence
+
+The current context describes architecture and responsibilities but omits concrete bookmark behavior, specific method signatures, and detailed flows. To validate and extend bookmark documentation, inspect the following locations.
+
+### Inspection checklist
+
+| What to inspect | Why | Path / Manifest entry |
+| --- | --- | --- |
+| `DocumentService` implementation | Identify methods that transform Tiptap JSON, manage lifecycle, enforce permissions, emit events, and any bookmark-specific logic | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `TiptapDocument` helper/type within `DocumentService` | Understand editor JSON validation, serialization, HTML rendering, patching, and whether bookmark nodes exist in the schema | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `DocumentResolver` | Discover actual GraphQL queries, mutations, and subscriptions, including any bookmark-related operations | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| Document repository implementation | See how the repository queries and persists document data, which filters/pagination exist, and where bookmark state may persist | Document repository directory for the Document module |
+| Document DTO directory | Find DTOs and input types that expose bookmark-related fields or shapes, and understand validation rules | DTO directory for the Document module |
+| Document entity directory | Inspect TypeORM entity fields and relations to locate bookmark-related columns or relations | Document entity directory for the Document module |
+
+### Evidence gaps to address
+
+- Flow-level evidence (detailed call graphs) for create/edit/save/publish paths.
+- Exact GraphQL schema for document operations, including any bookmark-related types and operations.
+- Explicit event names, payloads, and which operations emit them.
+
+Until this evidence is available, bookmark-specific documentation must remain high-level and tied strictly to the general document architecture described above.

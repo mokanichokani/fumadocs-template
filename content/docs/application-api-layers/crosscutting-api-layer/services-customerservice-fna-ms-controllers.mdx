@@ -1,0 +1,228 @@
+---
+title: "CustomerService_FNA_MS – API Controllers"
+description: "This page documents the API Controllers layer for customer and prospect domains in the CustomerService_FNA_MS microservice. It explains how the controllers are organized, how they validate and map DTOs, delegate to application services, and translate GenericAPIResponse outcomes into HTTP responses. The scope focuses on the presentation/API layer, highlighting shared base controllers, patterns, and integration points visible in the Controllers directory."
+---
+
+## Purpose & Scope
+The Controllers directory defines the Web API surface for customer- and prospect-focused domains in the CustomerService_FNA_MS microservice. This layer addresses the core problem of exposing HTTP endpoints for customer management, prospect flows, goals, financial needs analysis (FNA) operations, and cache diagnostics while keeping the HTTP boundary thin and consistent. The context emphasizes that these controllers validate requests, map DTOs, delegate to application services, and translate `GenericAPIResponse` results into concrete `IActionResult` responses.
+
+These controllers are positioned as the presentation/API layer, acting as a façade over underlying service and repository layers. The design focuses on coordinating the request lifecycle rather than implementing business logic. The presence of base controller types for FNA goals shows a Template Method approach to reusing request validation, mapping, error logging, and response formatting across endpoints.
+
+This documentation covers only the controllers and base/controller-helper types present in the `Services/CustomerService_FNA_MS/Controllers` directory and references the microservice composition root directory that wires dependencies and middleware. It describes organization, dependencies, patterns such as MVC controllers and dependency injection, and how endpoints map between DTOs and service responses.
+
+Out of scope are the internal implementations of application services, repositories, data models, and any domain logic not visible in the controller context. The composition root directory is discussed only in terms of its role as a configuration and dependency wiring hub, without detailing middleware or service implementations beyond what the context provides.
+
+Architecturally, the controllers sit at the HTTP boundary and enforce DTO-based contracts, using action filters for validation and mapping service-layer outcomes into HTTP status codes. This separation aligns with a layered architecture where controllers are thin and non-invasive, using injected services to perform business operations and relying on shared base controllers to enforce consistent behavior across related endpoints.
+
+## Quick Facts
+The Controllers layer is a thin HTTP façade that is intentionally constrained to request handling and response shaping. It uses ASP.NET Core MVC controllers, action filters for validation, and DTOs to provide clear boundary objects for requests and responses. Services, mappers, and loggers are injected via dependency injection, and controller actions are asynchronous to avoid blocking I/O.
+
+The directory includes domain-specific controllers for customers, prospects, goals, FNA, and cache diagnostics, and it includes base controllers for shared FNA goals behavior. This structure underscores the policy of reusing common validation and response formatting logic and keeping domain-specific controllers lightweight.
+
+The following table summarizes key metadata for the Controllers layer based strictly on the available context.
+
+| attribute | value | description | default | example |
+|---|---|---|---|---|
+| primary role | Web API surface | Exposes HTTP endpoints for customer/prospect operations, goals, FNA, and cache diagnostics while delegating work to services | N/A | `CustomerController` as HTTP façade for customer operations |
+| architectural layer | Presentation/API | Implements MVC controllers and thin endpoint orchestration | N/A | `ProspectController` model-binds DTOs and delegates to `IProspectService` |
+| validation approach | Action filter + model-state handling | Uses validation action filters and base-controller helpers to validate and flatten model state | Not specified | `ValidationBodyActionFilter` on POST actions |
+| response shaping | GenericAPIResponse mapping | Maps service results to `Ok`, `BadRequest`, or `StatusCode` based on `statusCode` | Not specified | `CustomerController` returns `IActionResult` based on `GenericAPIResponse` |
+| async pattern | async/await | All controllers use asynchronous action methods to avoid blocking | Not specified | `GetProspectFNAs` asynchronous GET action |
+| shared patterns | Template Method / Base Controller | FNA goals controllers use shared base classes for common logic | Not specified | `CustomerServiceFnaGoalsBaseController` |
+| tooling | Swagger/Swashbuckle | Controllers use Swagger annotations for API documentation | Not specified | `SwaggerResponse` attributes on actions |
+| routing | Attribute routing with constants | Routes are defined using attributes and `APIRoutes` constants | Not specified | `APIRoutes.GetProspectFNAs` on `ProspectFnaController` |
+
+## Architecture/Structure
+The Controllers directory groups domain-specific controllers and shared base controllers into a single presentation-layer module. Each controller is a single public class that exposes HTTP endpoints for a specific domain: customer, prospect, goals, FNA, and cache. The directory also contains base controller types for FNA goals operations, providing consistent validation and response formatting logic across related endpoints.
+
+This structure aligns with a layered architecture where controllers are thin orchestration layers and service-layer interfaces (`ICustomerService`, `IProspectService`, `IGoalsServices`, `IProspectGoalsServices`, `ICustomerFNAInfoService`, `IProspectFNAInfoService`, `IMemoryCacheService`) handle business operations. The controllers map requests into DTOs, forward them to services, and translate `GenericAPIResponse` outcomes into HTTP responses.
+
+The composition root directory referenced in the manifest is responsible for dependency injection, middleware, and configuration. While detailed wiring is not provided in the controller context, its role is to register services and infrastructure that controllers depend upon. The relationship is that controllers are resolved and configured through the composition root, which centralizes startup and runtime plumbing.
+
+### Controller Organization
+- **Customer and Prospect Controllers:** `CustomerController` and `ProspectController` provide the primary HTTP surface for customer and prospect data management, including sub-resources like addresses and bank details.
+- **Goals Controllers:** `GoalsController` and `ProspectGoalsController` expose CRUD-like endpoints for goals, one for customer goals and one for prospect goals.
+- **FNA Controllers:** `CustomerFnaController` and `ProspectFnaController` expose FNA-related endpoints for customer and prospect contexts.
+- **Cache Diagnostics:** `CustomerCacheController` provides endpoints for inspecting and invalidating in-memory cache entries.
+- **Shared Base Controllers:** `CustomerServiceFnaGoalsBaseController` and `ProspectServiceFnaGoalsBaseController` centralize common FNA goals endpoint behavior.
+
+### Structural Diagram
+```mermaid
+classDiagram
+class CustomerController {
+  +IActionResult ...
+}
+class ProspectController {
+  +IActionResult ...
+}
+class CustomerCacheController {
+  +IActionResult ...
+}
+class GoalsController {
+  +IActionResult ...
+}
+class ProspectGoalsController {
+  +IActionResult ...
+}
+class CustomerFnaController {
+  +IActionResult GetCustomerFNAs(...)
+}
+class ProspectFnaController {
+  +IActionResult GetProspectFNAs(...)
+}
+class CustomerServiceFnaGoalsBaseController {
+  +ActionResult ...
+  +static string FlattenModelState(...)
+}
+class ProspectServiceFnaGoalsBaseController {
+  +ActionResult ...
+}
+
+CustomerServiceFnaGoalsBaseController <|-- CustomerFnaController : shared behavior (conceptual)
+ProspectServiceFnaGoalsBaseController <|-- ProspectFnaController : shared behavior (conceptual)
+
+note for CustomerController "Thin MVC controller: validates DTOs, delegates to ICustomerService, maps GenericAPIResponse"
+note for ProspectController "Thin MVC controller: delegates to IProspectService and maps responses"
+note for CustomerCacheController "Diagnostic cache endpoints via IMemoryCacheService"
+```
+
+## Key Components
+The Controllers directory contains a collection of MVC controllers and base controller types that expose the microservice’s HTTP endpoints. Each controller is a thin façade: it binds request DTOs, performs validation, calls the appropriate service interface, and maps a `GenericAPIResponse` into an HTTP response. The controllers do not contain business logic; they delegate that work to injected services.
+
+The base controllers provide shared behavior, especially for FNA goals endpoints. The `CustomerServiceFnaGoalsBaseController` includes request validation and a static helper for flattening `ModelStateDictionary` errors, which standardizes error handling and logging. The `ProspectServiceFnaGoalsBaseController` similarly centralizes validation, mapping, and response formatting for prospect FNA goals operations.
+
+The following table lists the controller and base-controller files and their stated responsibilities, strictly based on the provided context.
+
+| component | type | domain | responsibility | key behaviors | example endpoint or usage | notes |
+|---|---|---|---|---|---|---|
+| CustomerController | Controller | Customer | Exposes many customer-related endpoints such as search/list, update, comments/docs, bank details, consent and address updates | Validates DTOs, delegates to `ICustomerService`, maps `GenericAPIResponse` to `IActionResult` | `HttpGet`/`HttpPost`/`HttpPut` actions using `APIRoutes` | Uses `IMessageWrapper` for localized messages and `ValidationBodyActionFilter` |
+| ProspectController | Controller | Prospect | Creates, updates, retrieves, deletes prospect data and sub-resources like addresses/identities/bank details | Model binding, delegation to `IProspectService`, response mapping | `AddProspectAsync`, `UpdateProspectInfoAsync` | Uses `IMessageWrapper` and action filters |
+| CustomerCacheController | Controller | Cache diagnostics | Inspects and invalidates in-memory cached customer data | Delegates to `IMemoryCacheService`, translates `GenericAPIResponse` to HTTP codes | Keys by pattern, raw values, size computation, clear by key/pattern/all | Uses `System.Text.Json` for size calculation |
+| GoalsController | Controller | Customer Goals | CRUD-like endpoints for customer goals | Delegates to `IGoalsServices`, uses `ValidationBodyActionFilter` | `InsertGoalsDetails`, `GetGoalDetailsByGoalId` | Uses DTOs like `creategoalsdto` |
+| ProspectGoalsController | Controller | Prospect Goals | Create, read, delete prospect goals | Delegates to `IProspectGoalsServices`, status mapping | `InsertProspectGoalsDetails`, `DeleteProspectGoalByProspectIdAndGoalId` | Uses `ValidationBodyActionFilter` on POST |
+| CustomerFnaController | Controller | Customer FNA | Exposes FNA endpoints, validates identifiers, returns localized error messages | Uses `ICustomerFNAInfoService` and `IMessageWrapper` | `GetCustomerFNAs` | Returns `Ok` or `BadRequest` based on validation and service status |
+| ProspectFnaController | Controller | Prospect FNA | Exposes FNA endpoints for prospect context | Delegates to `IProspectFNAInfoService`, maps `statusCode` to response | `GetProspectFNAs` | Uses switch expression for response selection |
+| CustomerServiceFnaGoalsBaseController | Base Controller | FNA Goals | Centralizes validation, mapping, error handling/logging for FNA goals | ModelState flattening helper, DTO mapping, service delegation | Shared behavior for goal-related endpoints | Uses `ILogger`, `IMapper`, `ICustomerServiceFnaGoalsService` |
+| ProspectServiceFnaGoalsBaseController | Base Controller | Prospect FNA Goals | Centralizes common handling for prospect FNA goals | Validation, DTO↔domain mapping, response formatting | Shared template methods | Injects services, mappers, loggers |
+
+### Code Examples
+Detailed code snippets are listed as available in the project manifest, but the actual snippet contents are not provided in the available context. As a result, code examples cannot be reproduced without risking inaccuracies. The following files are referenced for implementation details:
+- `Services/CustomerService_FNA_MS/Controllers/CustomerController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/ProspectController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/CustomerCacheController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/GoalsController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/ProspectGoalsController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/CustomerFnaController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/ProspectFnaController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/CustomerServiceFnaGoalsBaseController.cs`
+- `Services/CustomerService_FNA_MS/Controllers/ProspectServiceFnaGoalsBaseController.cs`
+
+## Usage/Integration
+Controllers provide the primary integration point for HTTP clients, including internal services and external consumers. The general flow is consistent: the controller model-binds DTOs from request bodies or route parameters, validates inputs (including validation filters and base-controller logic), calls an injected service interface, and maps a `GenericAPIResponse` to an HTTP response (`Ok`, `BadRequest`, or `StatusCode`). This is explicitly documented for `CustomerController`, `ProspectController`, `CustomerCacheController`, `GoalsController`, and the FNA controllers.
+
+DTO boundaries are central to this layer. Requests use specific DTO types (for example, `createprospectreq`, `prospectidentitydetailsrequest`, and `creategoalsdto`), ensuring that the HTTP surface is decoupled from domain models. Responses are similarly wrapped in `GenericAPIResponse<T>`, which allows controllers to interpret `statusCode` and produce consistent HTTP responses.
+
+### Typical Request Lifecycle
+A typical request lifecycle for controllers in this directory follows this sequence:
+- **Model binding and validation:** The controller binds request data into DTOs and uses `ValidationBodyActionFilter` or base-controller validation to enforce request correctness.
+- **Service delegation:** The controller invokes the appropriate service interface method using async/await.
+- **Response translation:** The controller converts the `GenericAPIResponse.statusCode` into an `IActionResult`, commonly `Ok` or `BadRequest`, and may use `StatusCode` for other responses.
+
+```mermaid
+sequenceDiagram
+participant Client
+participant CustomerController
+participant BaseController as CustomerServiceFnaGoalsBaseController
+participant ProspectServiceBase as ProspectServiceFnaGoalsBaseController
+participant ServiceLayer
+
+Client->>CustomerController: HTTP request with DTO
+CustomerController->>BaseController: Validate DTO / ModelState (shared helper)
+BaseController->>ServiceLayer: Call injected service method (async)
+ServiceLayer-->>CustomerController: GenericAPIResponse<T>
+CustomerController->>Client: IActionResult (Ok/BadRequest/StatusCode)
+
+note right of CustomerController "Response mapped from GenericAPIResponse.statusCode"
+note right of BaseController "ModelState flattening and shared validation behavior"
+```
+
+### Usage Scenarios
+- **Customer management:** `CustomerController` handles customer list/search, update actions, and bank details by delegating to `ICustomerService` and using `IMessageWrapper` for localized messages.
+- **Prospect flows:** `ProspectController` handles creation and deletion of prospect records and sub-resources, coordinating with `IProspectService`.
+- **Goals operations:** `GoalsController` and `ProspectGoalsController` provide endpoints for creating and deleting goal records using their respective services.
+- **FNA operations:** `CustomerFnaController` and `ProspectFnaController` expose FNA data retrieval endpoints and map service responses to HTTP results.
+- **Cache diagnostics:** `CustomerCacheController` provides operations for viewing and clearing cache keys through `IMemoryCacheService`.
+
+## Dependencies/Relationships
+The controllers depend on service-layer interfaces, mapping utilities, logging, validation, and routing constants, all of which are provided via dependency injection configured in the composition root directory. This dependency structure enforces a clean separation between the HTTP layer and business logic. Controllers do not instantiate services directly; instead, they receive them through constructor injection, which aligns with the MVC and DI patterns described in the context.
+
+Two base controller types (`CustomerServiceFnaGoalsBaseController` and `ProspectServiceFnaGoalsBaseController`) encode shared request processing behavior. These base types coordinate model validation, mapping, and response creation, enabling concrete controllers or derived types to remain thin while preserving consistent behavior across related endpoints.
+
+The composition root directory ties these dependencies together by configuring the ASP.NET Core WebApplication, registering services, repositories, validation components, and Swagger. While the details are not provided in this context, its role is explicitly described as centralizing application startup and dependency wiring.
+
+### Dependency Flow
+```mermaid
+flowchart TD
+ControllersDir[Controllers Directory] --> CustomerController
+ControllersDir --> ProspectController
+ControllersDir --> CustomerCacheController
+ControllersDir --> GoalsController
+ControllersDir --> ProspectGoalsController
+ControllersDir --> CustomerFnaController
+ControllersDir --> ProspectFnaController
+ControllersDir --> CustomerServiceFnaGoalsBaseController
+ControllersDir --> ProspectServiceFnaGoalsBaseController
+
+CustomerController --> ICustomerService
+CustomerController --> IMessageWrapper
+ProspectController --> IProspectService
+ProspectController --> IMessageWrapper
+CustomerCacheController --> IMemoryCacheService
+GoalsController --> IGoalsServices
+ProspectGoalsController --> IProspectGoalsServices
+CustomerFnaController --> ICustomerFNAInfoService
+ProspectFnaController --> IProspectFNAInfoService
+CustomerServiceFnaGoalsBaseController --> ILogger
+CustomerServiceFnaGoalsBaseController --> IMapper
+ProspectServiceFnaGoalsBaseController --> ILogger
+ProspectServiceFnaGoalsBaseController --> IMapper
+
+CompositionRoot[Composition Root Directory] --> ControllersDir
+CompositionRoot --> ICustomerService
+CompositionRoot --> IProspectService
+CompositionRoot --> IGoalsServices
+CompositionRoot --> IProspectGoalsServices
+CompositionRoot --> ICustomerFNAInfoService
+CompositionRoot --> IProspectFNAInfoService
+CompositionRoot --> IMemoryCacheService
+```
+
+### Relationship Notes
+- Controllers are the entry point into the microservice API surface and do not contain domain logic.
+- Base controllers encapsulate common behavior for FNA goals endpoints, including model-state flattening and standardized response formatting.
+- The composition root is responsible for registering and configuring dependencies but does not implement domain logic itself.
+
+## Error Handling/Edge Cases
+Error handling in the Controllers layer is rooted in model validation and `GenericAPIResponse` translation. Controllers validate DTOs using `ValidationBodyActionFilter` or base-controller validation logic, and they map service-layer status codes to HTTP responses. This keeps error semantics consistent across endpoints and avoids embedding business error logic in the controller.
+
+The `CustomerServiceFnaGoalsBaseController` explicitly includes a helper that flattens `ModelStateDictionary` errors into a single concatenated string. This indicates a consistent strategy for aggregating validation messages, likely for logging or standardized error responses. The base controller also centralizes error logging and response formatting, although specific log message formats are not provided in the context.
+
+### Edge Cases
+- **Invalid request body:** Validation filters and model-state checks reject malformed or incomplete requests, typically resulting in `BadRequest`.
+- **Service failures:** When a service returns a non-success `statusCode`, the controller maps it to `BadRequest` or a general `StatusCode` response.
+- **Missing identifiers:** `CustomerFnaController` validates `customerId` and uses `IMessageWrapper` to return localized error responses for invalid inputs.
+
+### Shared Error Handling Locations
+- `CustomerServiceFnaGoalsBaseController` includes model-state flattening and shared error handling logic.
+- `ProspectServiceFnaGoalsBaseController` centralizes validation and response formatting for prospect FNA goals endpoints.
+
+## Related Components
+The composition root directory for CustomerService_FNA_MS is closely related to the Controllers layer because it configures application startup and registers all controller dependencies. This directory centralizes middleware configuration, JSON and model-validation behavior, Swagger/OpenAPI setup, and service/repository registrations. Controllers rely on these registrations for their injected services, validation filters, and logging utilities.
+
+The Controllers directory itself is the primary API surface, and readers looking for deeper business logic or persistence details should consult service-layer or repository-layer documentation. This page does not document those layers because the evidence is limited to controllers and the composition root summary.
+
+### Where to Look Next
+- **Composition Root Directory:** Contains startup configuration and dependency wiring for all controller dependencies.
+- **Service Layer:** Implementations of `ICustomerService`, `IProspectService`, `IGoalsServices`, `IProspectGoalsServices`, `ICustomerFNAInfoService`, `IProspectFNAInfoService`, and `IMemoryCacheService` are outside the controller context but are the next logical area for deeper behavior details.
+
+Detailed context not available for service or repository implementation layers in this section.

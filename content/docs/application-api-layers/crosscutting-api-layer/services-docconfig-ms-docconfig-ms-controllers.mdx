@@ -1,0 +1,176 @@
+---
+title: "DocConfig_MS – API Controllers"
+description: "This page documents the ASP.NET Core MVC controllers that expose document-configuration and in-memory cache management endpoints in the DocConfig microservice. It explains the controllers’ roles as thin HTTP adapters, how they delegate to injected services, and how DTO-based requests and GenericAPIResponse<T> results are mapped to IActionResult responses. The plan prioritizes clear endpoint usage, architectural placement in the presentation layer, and integration guidance within the service composition."
+---
+
+## Purpose & Scope
+The controllers directory provides the HTTP-facing presentation layer for the DocConfig microservice. Its primary responsibility is to expose API endpoints that allow external clients to manage document configuration data and to manage and inspect in-memory cache entries. This layer is implemented as ASP.NET Core MVC controllers and is described in the repository context as containing `DocConfigController` for configuration operations and `DocConfigCacheController` for cache management operations.
+
+The controllers act as thin adapters between HTTP requests and the underlying service layer. The context explicitly describes these classes as delegating to injected service interfaces and mapping `GenericAPIResponse<T>` outcomes into `IActionResult` responses. This architectural role matters because it separates HTTP concerns (routing, model binding, response formatting) from business logic, which resides in services. It also indicates that documentation should focus on endpoint usage patterns, request/response shapes, and how HTTP results are constructed rather than on internal business rules.
+
+This documentation covers the controller classes, their structural placement in the microservice, their responsibilities, the observable patterns (MVC, dependency injection, async/await), and the high-level endpoint categories. It also documents how request DTOs and response wrappers are used, and how the controllers interact with injected service interfaces. Since the provided context emphasizes Swagger/Swashbuckle annotations and file response support for PDF generation, those aspects are included as part of the usage and integration guidance.
+
+The scope explicitly does not include detailed business logic, internal service implementations, or database/repository behaviors because those are not part of the controllers and are not present in the supplied context. It also does not include specific request/response payload schemas or exact route templates unless they are visible in the provided context. Endpoint-level specifics are summarized at a conceptual level, and any missing details are explicitly identified as not available.
+
+Architecturally, these controllers sit within the presentation/API layer of the DocConfig microservice. The broader microservice composition and integration code (startup, DI registration, middleware) provides the hosting context for these controllers. Understanding that placement is essential for integrating the controllers in the service composition and for locating the service interfaces and DTOs they depend on.
+
+## Quick Facts
+The following table summarizes metadata about the controllers area based on the repository context. All values come directly from the provided context and file descriptions; no additional assumptions are introduced.
+
+| Item | Value | Description | Source Node |
+|---|---|---|---|
+| Page Title | DocConfig_MS – API Controllers | Documentation page title for the controllers area. | unnamed (Directory): controllers directory context |
+| Category | Presentation/API layer | Controllers are explicitly identified as ASP.NET Core MVC presentation layer. | unnamed (Directory): controllers directory context |
+| Location | Services/DocConfig_MS/DocConfig_MS/Controllers | Physical repository location for controller files. | unnamed (Directory): controllers directory context |
+| Primary Controllers | `DocConfigController`, `DocConfigCacheController` | Two controllers implement document configuration and cache management endpoints. | unnamed (File): DocConfigController; unnamed (File): DocConfigCacheController |
+| Architectural Role | Thin HTTP adapters delegating to services | Controllers perform model binding and response mapping while delegating to services. | unnamed (Directory): controllers directory context |
+| Key Patterns | MVC controller pattern; Dependency Injection; DTO-based requests; async/await | Patterns explicitly listed in context and controller descriptions. | unnamed (Directory): controllers directory context |
+| Response Wrapper | `GenericAPIResponse<T>` mapped to `IActionResult` | Controllers map service responses into HTTP results. | unnamed (Directory): controllers directory context |
+| File Responses | PDF file responses supported in `DocConfigController` | Document generation includes file responses for PDF downloads. | unnamed (File): DocConfigController |
+| Swagger/Swashbuckle | Annotations present on controllers/actions | Controllers include Swagger/Swashbuckle attributes for API docs. | unnamed (Directory): controllers directory context |
+| Service Composition Context | Startup/DI/middleware exist in composition directory | Integration code provides hosting and DI wiring for controllers. | unnamed (Directory): microservice composition context |
+
+## Architecture/Structure
+The controllers are organized under the `Services/DocConfig_MS/DocConfig_MS/Controllers` directory, which the repository context explicitly identifies as the location for ASP.NET Core MVC controllers related to document configuration and in-memory cache management. This placement aligns with the presentation layer in a typical ASP.NET Core microservice architecture, where controllers serve as HTTP adapters and leave business logic to service classes.
+
+The structure is intentionally split into two primary classes: `DocConfigController` for document configuration operations and `DocConfigCacheController` for cache operations. The separation clarifies responsibilities and aligns with RESTful concerns: configuration operations are generally POST-based with DTO payloads, while cache operations use GET and DELETE verbs to retrieve or mutate in-memory cache state. This separation also makes it easier to document endpoint categories and to link each controller to its injected service interface.
+
+The controllers follow a thin-controller pattern. The context indicates that each action accepts DTO-based inputs (for POST operations), delegates processing to injected services, and maps `GenericAPIResponse<T>` results into `IActionResult` responses. The usage of async actions and `CancellationToken` parameters in `DocConfigController` further indicates that I/O-bound service operations are awaited and that cancellation is supported, which is consistent with ASP.NET Core best practices for scalability.
+
+Swagger/Swashbuckle annotations are described as present on the controllers and actions, which means the API surface is designed to be discoverable via OpenAPI documentation. This structural choice affects integration because consumers can rely on generated Swagger UI for available endpoints and request shapes. Additionally, `DocConfigController` supports file responses for PDF generation, which affects response handling in HTTP clients.
+
+### Structural Diagram (Controllers and Composition Context)
+The following class diagram illustrates the controllers’ placement within the controllers directory and their relationship to the microservice composition directory. This is a structural view based on directory metadata and file descriptions, not on inferred class members.
+
+```mermaid
+classDiagram
+    class ControllersDirectory {
+      <<Directory>>
+      ASP.NET Core MVC controllers for document-configuration and cache
+    }
+    class DocConfigControllerFile {
+      <<File>>
+      DocConfigController
+    }
+    class DocConfigCacheControllerFile {
+      <<File>>
+      DocConfigCacheController
+    }
+    class CompositionDirectory {
+      <<Directory>>
+      Startup/DI/middleware for DocConfig microservice
+    }
+
+    ControllersDirectory --> DocConfigControllerFile : contains
+    ControllersDirectory --> DocConfigCacheControllerFile : contains
+    CompositionDirectory ..> ControllersDirectory : hosts/controllers registered
+
+    note for DocConfigControllerFile "Thin HTTP adapter; POST endpoints; DTO-based requests; file responses"
+    note for DocConfigCacheControllerFile "Thin HTTP adapter; GET/DELETE endpoints; cache operations"
+```
+
+## Key Components
+The controllers area consists primarily of two components: `DocConfigController` and `DocConfigCacheController`. Both are ASP.NET Core MVC controllers that provide the public API surface for document configuration and cache operations. The repository context emphasizes that both controllers are thin and delegate to injected service interfaces, which is a common practice to maintain separation of concerns and to keep HTTP-level logic focused on model binding and response mapping.
+
+`DocConfigController` is described as exposing a suite of POST endpoints to create, read, update, query, and generate document configurations, including PDF generation. The controller uses DTO-based requests, delegates to an injected `IDocConfigService`, and maps service responses into HTTP results (`Ok`, `BadRequest`, `StatusCode`, or `File`). It also uses async action methods and supports `CancellationToken` parameters. While the file lists many action method names in the context (e.g., `SaveConfigDocType`, `GenerateDocument`, `GetDocConfigProperties`), exact method signatures and routes are not included in the supplied context, so detailed endpoint documentation is limited to category-level descriptions.
+
+`DocConfigCacheController` is described as an ASP.NET Core MVC controller that provides HTTP endpoints to read, refresh, search, and evict cache entries, as well as report cached value sizes. It delegates to an injected `IMemoryCacheService` and maps `GenericAPIResponse<T>` to `IActionResult`. It includes endpoints for GET by key, GET all keys, GET key infos, GET by pattern, GET value size, DELETE clear all, DELETE by key, and DELETE by pattern. It relies on DTOs such as `CacheKeyInfo` and `GenericAPIResponse<T>` as well as `ApiRoutes` constants, and it uses Swagger attributes for documentation.
+
+### Component Reference Table
+The following table summarizes the two controllers, their responsibilities, and observable patterns. Endpoint specifics such as exact route templates or request DTO names are referenced only when explicitly noted in the context.
+
+| Component | Type | Primary Responsibilities | HTTP Methods | Request DTOs | Response Type | Async Support | Swagger/Annotations | File Path |
+|---|---|---|---|---|---|---|---|---|
+| `DocConfigController` | ASP.NET Core API Controller | Document configuration operations: create/read/update/query/generate; PDF generation | POST | DTO-based requests (specific DTOs not enumerated in context) | `IActionResult` mapped from `GenericAPIResponse<T>`; `File` for PDF | Yes; async action methods with `CancellationToken` | Swashbuckle/Swagger annotations on actions | Services/DocConfig_MS/DocConfig_MS/Controllers/DocConfigController.cs |
+| `DocConfigCacheController` | ASP.NET Core MVC Controller | Cache read/search/refresh/evict and size reporting | GET, DELETE | Route/query inputs; DTOs like `CacheKeyInfo` in responses | `IActionResult` mapped from `GenericAPIResponse<T>` | Yes; async implied by design (explicit async not confirmed for all methods) | Swashbuckle/Swagger annotations | Services/DocConfig_MS/DocConfig_MS/Controllers/DocConfigCacheController.cs |
+
+### Usage Examples and Code Snippets
+Code snippets are available for `DocConfigController.cs` and `DocConfigCacheController.cs`, but the exact code content is not provided in the current context. As a result, detailed line-by-line code examples cannot be included without risking inaccuracy. For precise usage examples, consult the files directly in the repository at the paths listed above.
+
+## Usage/Integration
+The controllers are designed to be used by API consumers that need to manage document configurations or interact with cache state. The `DocConfigController` primarily exposes POST endpoints that accept DTO payloads; these are used for create, update, query, and generate operations. For example, the context indicates that document generation includes PDF outputs and that these are returned using `File` responses from controller actions. The request handling pattern involves model binding the DTO from the request body, delegating to `IDocConfigService`, and mapping the resulting `GenericAPIResponse<T>` to an HTTP response.
+
+The `DocConfigCacheController` provides GET and DELETE endpoints for cache inspection and mutation. GET endpoints retrieve cache entries by key or pattern, enumerate available keys, and report value sizes. DELETE endpoints allow cache invalidation by key, pattern, or complete eviction. These operations are routed through the injected `IMemoryCacheService`, and the results are wrapped in `GenericAPIResponse<T>` and converted to `IActionResult` responses. Because cache operations often need to reflect a service-wide state, this controller is important for operational tooling and monitoring.
+
+Integration within the microservice occurs through the composition and integration directory, which provides DI registration and ASP.NET Core host configuration. Controllers rely on DI for `IDocConfigService` and `IMemoryCacheService`, so those interfaces must be registered in the DI container during startup. The presence of Swagger/Swashbuckle annotations implies that the OpenAPI pipeline is configured in the microservice composition, enabling endpoint discovery via Swagger UI.
+
+### Typical Request Flow
+The following sequence diagram illustrates the conceptual flow of a request through either controller, including model binding, service delegation, and `GenericAPIResponse<T>` mapping. This diagram uses only the entities described in the provided context.
+
+```mermaid
+sequenceDiagram
+    participant Client as API Client
+    participant DocConfigController as DocConfigController
+    participant DocConfigCacheController as DocConfigCacheController
+    participant Service as Injected Service Interface
+
+    Client->>DocConfigController: POST DTO payload (document config operation)
+    DocConfigController->>Service: Delegate to IDocConfigService
+    Service-->>DocConfigController: GenericAPIResponse<T>
+    DocConfigController-->>Client: IActionResult (Ok/BadRequest/StatusCode/File)
+
+    Client->>DocConfigCacheController: GET/DELETE cache operation
+    DocConfigCacheController->>Service: Delegate to IMemoryCacheService
+    Service-->>DocConfigCacheController: GenericAPIResponse<T>
+    DocConfigCacheController-->>Client: IActionResult (status mapping)
+
+    note over DocConfigController,DocConfigCacheController: Both controllers map GenericAPIResponse<T> to HTTP responses
+```
+
+### Endpoint Pattern Table
+The following table enumerates the endpoint categories described in the context. Exact routes and method names are not provided in the current context, so those fields are marked as not specified.
+
+| Controller | Endpoint Name | HTTP Method | Route/Path | Purpose | Request DTO | Response Type | File Response | Notes |
+|---|---|---|---|---|---|---|---|---|
+| `DocConfigController` | Configuration operations (create/read/update/query/generate) | POST | Not specified in provided context | Manage document configuration data and generate outputs | DTO-based request models (specific types not listed) | `IActionResult` mapped from `GenericAPIResponse<T>` | Yes (PDF generation) | Uses async actions and `CancellationToken` parameters |
+| `DocConfigCacheController` | Cache read/search/refresh/evict/size | GET, DELETE | Not specified in provided context | Manage in-memory cache entries and report sizes | Route/query inputs; response DTOs like `CacheKeyInfo` | `IActionResult` mapped from `GenericAPIResponse<T>` | No | Uses Swagger annotations; relies on `ApiRoutes` constants |
+
+## Dependencies/Relationships
+The controllers depend on injected service interfaces to perform their actual business operations. `DocConfigController` delegates to an `IDocConfigService`, while `DocConfigCacheController` delegates to an `IMemoryCacheService`. This separation ensures that the controllers are responsible only for HTTP concerns (routing, model binding, response construction) and that business logic can be tested and maintained independently within service classes.
+
+Both controllers use DTO-based request and response patterns. The context emphasizes that requests are bound to DTOs and responses are represented as `GenericAPIResponse<T>`, which the controller then maps into `IActionResult` outcomes. This pattern standardizes error and success handling and provides a consistent API contract to clients. The cache controller also references `CacheKeyInfo` as a response DTO and `ApiRoutes` constants, indicating that routing or path definitions may be centralized.
+
+The controllers rely on ASP.NET Core MVC infrastructure such as `ControllerBase`, routing attributes (`HttpPost`, `HttpGet`, `HttpDelete`), and action return types (`IActionResult`). The use of async action methods and `CancellationToken` parameters in `DocConfigController` indicates a dependency on the asynchronous execution model and on cancellation support from the ASP.NET Core pipeline.
+
+### Dependency Flow Diagram
+The following flowchart shows the relationships between controllers, service interfaces, DTOs, and response mapping mechanisms as described in the context. It does not introduce additional entities beyond those explicitly referenced.
+
+```mermaid
+flowchart TD
+    A[API Client] --> B[DocConfigController]
+    A --> C[DocConfigCacheController]
+    B --> D[IDocConfigService]
+    C --> E[IMemoryCacheService]
+    B --> F[DTO Model Binding]
+    C --> F
+    D --> G[GenericAPIResponse<T>]
+    E --> G
+    G --> H[IActionResult Mapping]
+    H --> A
+
+    note right of B: POST endpoints for config operations
+    note right of C: GET/DELETE endpoints for cache operations
+    note right of H: Ok/BadRequest/StatusCode/File for PDF
+```
+
+## Error Handling/Edge Cases
+Both controllers map `GenericAPIResponse<T>` outcomes into `IActionResult` responses, which implies a standardized success/error contract managed by the service layer. The context specifies that `DocConfigController` maps service responses into `Ok`, `BadRequest`, `StatusCode`, or `File`, indicating that error conditions are expressed through HTTP status codes and possibly through error payloads contained in the `GenericAPIResponse<T>` object. This is a common pattern for centralized error handling, where the service determines status and the controller translates it into HTTP results.
+
+Potential edge cases include invalid DTO payloads for POST operations, failures in document generation (especially PDF output), and cache operations that attempt to read or delete nonexistent keys. Because the exact validation and error branches are not available in the provided context, this documentation cannot enumerate specific status codes or error messages. However, the presence of `BadRequest` responses suggests that validation errors or invalid inputs are handled and mapped appropriately.
+
+For cache operations, edge cases may include pattern queries that match no keys or size computations for missing entries. The cache controller references `System.Text.Json` for size computation, which implies that serialization issues could surface if cache entries contain unsupported types; however, specific handling is not available in the current context. Users integrating with the API should consult the controller methods and service implementations to understand the exact error payloads and status codes.
+
+Detailed context not available for specific error response schemas or validation rules beyond the existence of `GenericAPIResponse<T>` mapping and standard `IActionResult` types.
+
+## Related Components
+The controllers operate within a broader microservice composition that includes startup and integration code responsible for hosting the ASP.NET Core application, registering dependencies, and configuring middleware and OpenAPI. The repository context identifies a directory containing C# startup and DI registration files, indicating that this is where `IDocConfigService` and `IMemoryCacheService` are wired into the dependency injection container and where Swagger/Swashbuckle is configured.
+
+This composition directory also contains a JavaScript CKEditor integration utility, but that component is orthogonal to the controllers’ responsibilities. The key relationship for the controllers is the backend composition and infrastructure layer that ensures they are discoverable via routing, documented via OpenAPI, and able to resolve their service dependencies at runtime.
+
+When exploring related components, the next logical places to inspect are:
+
+- The microservice composition directory for DI registrations, middleware, and OpenAPI configuration that affect how controllers are hosted and documented.
+- The service layer interfaces (`IDocConfigService` and `IMemoryCacheService`) and their implementations, which contain the business logic invoked by the controllers.
+- DTO definitions used by the controllers and services, especially those wrapped by `GenericAPIResponse<T>` and used in document configuration requests.
+
+Detailed context for these related components is not available in the provided information, so further documentation should be derived directly from the corresponding files in the repository.

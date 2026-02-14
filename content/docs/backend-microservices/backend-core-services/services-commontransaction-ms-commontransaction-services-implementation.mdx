@@ -1,0 +1,265 @@
+---
+title: "CommonTransaction_MS – Batch, Notifications & Core Operations"
+description: "This page documents the service-layer implementation for the CommonTransaction domain, covering orchestration of batch processing, bulk uploads, notifications, Kafka/ksql integration, data migration, and email ingestion. It explains how the services coordinate persistence, file parsing, background jobs, and external system calls while consistently wrapping results. The scope focuses on concrete service components in the Services/Implementation directory and their role in the application/service layer architecture."
+---
+
+## Purpose & Scope
+This documentation covers the service-layer implementations in `Services/CommonTransaction_MS/CommonTransaction/Services/Implementation`, which implement the core orchestration logic for the CommonTransaction domain. The directory exists to coordinate domain workflows that cut across persistence, background processing, and external integrations such as HTTP APIs, Kafka/ksql, and cloud storage. These services act as the central decision and flow-control layer for complex processes such as batch execution, bulk upload pipelines, notifications, and migration tasks.
+
+The services in this directory sit above repositories and adapters and below controllers or entry points, providing a cohesive application/service layer. The directory description explicitly identifies this as the concrete service layer that implements business orchestration, file parsing for Excel/CSV/ZIP, background job enqueuing, and external system calls. Consistent response wrapping through `GenericAPIResponse<T>` is a foundational pattern across the services.
+
+This page covers only the components present in the directory context: `CommonMicroService`, `BulkUploadService`, `KafkaKsqlService`, `NotificationService`, `BatchService`, `DataMigrationService`, `EmailReadService`, and `BulkApiCallService`. The documentation focuses on responsibilities and orchestration flow rather than exhaustive method-level API signatures, because the provided context is descriptive rather than full code extraction.
+
+Out of scope are controller endpoints, UI integration, and any repository or adapter implementations outside this directory. Specific storage schemas, detailed HTTP payloads, and third-party configuration values are also not documented because they are not present in the given evidence. The scope is strictly limited to the service implementations and their orchestration roles as described in the context summary.
+
+Architecturally, these services align with a service-layer façade pattern and coordinate unit-of-work style persistence with adapter-based integration boundaries. Design patterns explicitly referenced include Service Layer/Facade, Repository and Unit-of-Work, Adapter/Client wrappers, DTO/mapper translation, dependency injection, and background job/producer-consumer workflows.
+
+### Business Orchestration Responsibilities
+The service implementations handle domain workflows that require combining multiple concerns: validation, mapping, repository interaction, external API calls, and background scheduling. For example, bulk upload processing involves file parsing, per-record validation, staging data to persistence, and background job dispatch to downstream API calls. Similarly, notifications require templating, channel selection, API invocation, and status persistence.
+
+### Integration Boundaries
+Integration boundaries are explicit: HTTP APIs, Kafka/ksql, cloud storage, Google storage, Firebase, and email/IMAP clients are all part of the external integration surface. The services encapsulate these dependencies through adapters and client wrappers, preserving a centralized orchestration layer that is insulated from infrastructure implementation details.
+
+## Quick Facts
+The directory functions as the CommonTransaction application service layer. It contains concrete service implementations that orchestrate business processes, integrate with external systems, manage batch/background operations, and standardize responses. The following tables summarize metadata and service responsibilities based on the provided context summaries and file descriptions.
+
+| Item | Value | Description | Example |
+| --- | --- | --- | --- |
+| Category | Application/Service Layer | Directory implements the service-layer orchestration for CommonTransaction workflows. | Coordinates repositories, adapters, and external APIs. |
+| Page ID | Services/CommonTransaction_MS/CommonTransaction/Services/Implementation | Documentation target directory path. | `Services/Implementation` service implementations. |
+| Core Responsibility | Orchestration and integration | Services coordinate persistence, external calls, and background jobs. | `BulkUploadService` uses file parsing and Hangfire. |
+| Response Pattern | `GenericAPIResponse<T>` | Consistent response wrapper across services. | `NotificationService` returns wrapped DTOs. |
+| Integration Types | HTTP APIs, Kafka/ksql, cloud storage, Firebase, Google storage, email/IMAP | External systems are accessed through adapters and client wrappers. | `KafkaKsqlService` publishes to Kafka. |
+
+| File | Primary Responsibility | Key Orchestration Tasks | External Integrations | Notes |
+| --- | --- | --- | --- | --- |
+| CommonMicroService.cs | Domain façade for common operations | DTO validation/mapping, repository read/write, external API calls, business rules | HTTP APIs, configuration adapters | Large façade service with multiple async methods and helpers. |
+| BulkUploadService.cs | Bulk upload pipeline | File parsing, record validation, batch staging, background job enqueuing | Hangfire, ExcelDataReader, HTTP APIs | Coordinates end-to-end bulk upload process. |
+| KafkaKsqlService.cs | Kafka/ksql integration & domain ops | Event publishing, ksql execution, domain entity mapping | Kafka, ksqlDB, cloud storage | Centralizes messaging and activity-related operations. |
+| NotificationService.cs | Notification orchestration | Template assembly, channel selection, senders, status persistence | Firebase, HTTP APIs | Push/email/SMS routing and notification scanning. |
+| BatchService.cs | Batch creation/execution | Batch/run persistence, API synchronization, status updates | HTTP APIs | Coordinates batch lifecycle; one method placeholder. |
+| DataMigrationService.cs | Data migration orchestration | Download/read Excel, transform rows, map fields | Google Cloud Storage, EPPlus | Focused on schema/data migration pipelines. |
+| EmailReadService.cs | Email ingestion and parsing | Read mail store, save attachments, extract Excel data | IMAP client, EPPlus, OAuth2 | Heavy I/O and parsing with token acquisition. |
+| BulkApiCallService.cs | Bulk API call orchestration | Validate/map requests, call HTTP APIs, parse responses | HTTP APIs | Wrapper over external API calls with DTO serialization. |
+
+### Design Patterns Evident
+The directory shows explicit use of Service Layer/Facade for orchestration, Repository and Unit-of-Work for persistence coordination, Adapter/Client wrappers for external systems, DTO mapping for input/output shaping, and background job patterns for bulk processing. Dependency injection is pervasive across services to make infrastructure and adapters pluggable.
+
+## Architecture/Structure
+The service implementations are grouped in `Services/Implementation` and represent a cohesive module that implements CommonTransaction use-cases. Each service class encapsulates a specific domain function, but all are aligned with the application layer’s role of orchestration and integration. The services are not repositories themselves; instead, they manage repositories and adapters, enforce business rules, and translate between DTOs and domain entities.
+
+From the directory context, these services sit above repositories and adapters and below external interfaces. The orchestration pattern is visible in how each service coordinates multiple dependencies: for example, `BulkUploadService` manages file parsing, validation, persistence, and background jobs. `KafkaKsqlService` coordinates both persistence and message publishing. This layering enforces a clean separation between data access and business workflows.
+
+### Orchestration Patterns and Cross-Cutting Techniques
+Several patterns are explicitly mentioned and consistently applied. The service layer pattern is visible in the façade-like `CommonMicroService`, which provides a wide set of orchestrated methods for common transactions. Repository and Unit-of-Work patterns appear through `_commonGenericRepository` and read/write repositories. Adapter/Client wrappers encapsulate access to Kafka, ksqlDB, HTTP APIs, cloud storage, and Firebase.
+
+DTO/mapper translation is part of many services, especially `KafkaKsqlService` and `NotificationService`, which map between DTOs and domain entities. Factory usage appears in bulk upload for Excel reader creation, and background job patterns are used in bulk processing and batch workflows. These patterns ensure large operations are broken into staged processes that can be retried and monitored.
+
+### Architecture Diagram
+```mermaid
+classDiagram
+    class ServicesImplementationDirectory {
+      <<module>>
+      Orchestrates CommonTransaction workflows
+    }
+    class CommonMicroService {
+      +Facade for common operations
+    }
+    class BulkUploadService {
+      +Bulk upload pipeline
+    }
+    class KafkaKsqlService {
+      +Kafka/ksql integration
+    }
+    class NotificationService {
+      +Notification orchestration
+    }
+    class BatchService {
+      +Batch lifecycle management
+    }
+    class DataMigrationService {
+      +Migration orchestration
+    }
+    class EmailReadService {
+      +Email ingestion
+    }
+    class BulkApiCallService {
+      +Bulk API execution
+    }
+
+    ServicesImplementationDirectory --> CommonMicroService
+    ServicesImplementationDirectory --> BulkUploadService
+    ServicesImplementationDirectory --> KafkaKsqlService
+    ServicesImplementationDirectory --> NotificationService
+    ServicesImplementationDirectory --> BatchService
+    ServicesImplementationDirectory --> DataMigrationService
+    ServicesImplementationDirectory --> EmailReadService
+    ServicesImplementationDirectory --> BulkApiCallService
+
+    note for ServicesImplementationDirectory "Application/service layer module that orchestrates repositories and external adapters."
+```
+
+## Key Components
+The directory contains multiple specialized services that together cover the CommonTransaction domain. Each service is responsible for orchestrating a particular class of workflows, but all are consistent in returning `GenericAPIResponse<T>` wrappers. The descriptions below are derived from file-level context summaries and explain how each service coordinates its dependencies.
+
+The services include a large façade (`CommonMicroService`), specialized workflow services (`BulkUploadService`, `BatchService`, `NotificationService`), integration-focused services (`KafkaKsqlService`, `BulkApiCallService`), and ingestion/migration services (`EmailReadService`, `DataMigrationService`). These components interact through shared repository abstractions, adapters, and consistent response wrapping, creating a cohesive orchestration layer.
+
+### CommonMicroService
+`CommonMicroService` is the primary façade service that aggregates common transaction operations. It validates and maps incoming DTOs, coordinates repository reads and writes, calls external APIs, and applies business rules. It also exposes various utility helpers such as weighted rating calculations and `GenerateOTP`, and handles CRUD-related routines such as saving comment logs or updating communication history.
+
+The service depends on generic repositories, API and configuration adapters, and message wrappers. It returns `GenericAPIResponse<T>` and relies on mapping and localization helpers. Context notes indicate some methods rethrow exceptions with `throw ex` and `GenerateOTP` creates `Random` instances per iteration, which influences error handling and consistency considerations.
+
+### BulkUploadService
+`BulkUploadService` manages the bulk upload pipeline. It accepts files or streams, parses Excel/CSV rows, validates records, maps valid data into domain payloads, and persists staged batches. It also enqueues and processes background jobs, coordinating batch completion checks and progress reporting.
+
+Key orchestration tasks include building lookup dictionaries, generating unique batch identifiers, validating records against template metadata, and delegating downstream API calls for saving rate-table or target data. Dependencies include ExcelDataReader, Hangfire background job scheduling, and configuration adapters, which collectively support high-volume processing with throttling and batching patterns.
+
+### KafkaKsqlService
+`KafkaKsqlService` centralizes publishing domain events to Kafka and executing ksqlDB statements. It also provides domain-specific operations related to activity schedules, comments, documents, and logs. The service maps DTOs to entities or message payloads, routes them to external clients (Kafka/ksqlDB/cloud storage), and wraps results in `GenericAPIResponse` with centralized error logging.
+
+Its dependencies include repositories, cloud storage adapter, configuration adapters, message wrappers, mapping utilities (Mapster), and Kafka/ksql clients. The service is both an integration façade and a domain-service orchestrator for event-driven workflows.
+
+### NotificationService
+`NotificationService` creates, routes, and delivers notifications. It assembles message content from templates, selects channels (push/email/SMS), invokes channel-specific senders, and persists or publishes delivery statuses. Methods include `CallPUSHNotificationAPIAsync`, `GenerateNotificationAsync`, and `ScanAndTriggerNotificationAsync`, as well as retrieval and status update operations.
+
+The service integrates with adapters for customer, user management, and transaction data, uses Firebase token handling for push notifications, and relies on message wrappers for localization. It also provides a utility to calculate notification expiry dates, supporting time-based trigger logic.
+
+### BatchService
+`BatchService` orchestrates batch and batch-run entities. It creates and runs batches, synchronizes data via external APIs, and updates status fields. It uses a dependency container (`BatchServiceDep`) for injecting collaborators and follows a unit-of-work style persistence approach.
+
+The service references `batchmaster`, `batchrunmaster`, and `batchrunreference` entities. A reference-generation method is explicitly noted as `NotImplemented`, highlighting a known gap in the workflow. Error handling is noted as potentially swallowing exceptions in some flows.
+
+### DataMigrationService
+`DataMigrationService` coordinates read-transform-write migration steps. It downloads an Excel file from Google Cloud Storage, reads the first worksheet into a `DataTable` using EPPlus, and normalizes date formats with a dedicated `GetDateFormats()` helper. It includes mapping helpers to convert Excel values into database-ready fields using DTO-based mappings.
+
+Dependencies include Google Cloud Storage abstraction, configuration adapters, repositories/DAO patterns, and logging. The service is used for schema/version migration workflows rather than transactional operations.
+
+### EmailReadService
+`EmailReadService` connects to an email store, reads and parses transactional emails, saves attachments, extracts data, and parses Excel sheets with EPPlus. It provides helper utilities for file naming, string transformation, URL/password extraction, and ZIP extraction. The service includes an OAuth2 token fetcher using the ROPC flow and performs substantial I/O on disk.
+
+The main method, `ReadEmailsAndParseExcelAsync`, handles IMAP/OAuth2 fetches, attachment persistence, unzip operations, and Excel parsing. It returns `GenericAPIResponse<dynamic>` and uses a dependency container (`EmailReadDep`), configuration, and audit components. Hard-coded credentials and file paths are noted as implementation concerns in the context summary.
+
+### BulkApiCallService
+`BulkApiCallService` orchestrates bulk external API calls. It validates and maps incoming DTOs to JSON payloads, uses an injected API client to call external endpoints, deserializes responses, and wraps results in `GenericAPIResponse<T>`. It also logs outcomes and localizes messages via message wrappers.
+
+Dependencies include a dependency container (`BulkApiCallDep`), `IApiClient`/`HttpClient`, JSON serialization utilities, and repository/unit-of-work interfaces. The service focuses on reliable bulk execution and response normalization.
+
+### Component Reference Table
+| Component | Type | Responsibility | Primary Inputs | Primary Outputs | External Systems/Adapters | Notes/Patterns |
+| --- | --- | --- | --- | --- | --- | --- |
+| CommonMicroService | Service/Facade | Common transaction orchestration | DTOs, entity identifiers | `GenericAPIResponse<T>` | HTTP APIs, config adapters | Facade pattern; uses repositories and helpers. |
+| BulkUploadService | Service | Bulk upload pipeline | File streams, upload DTOs | `GenericAPIResponse<T>`, batch records | Hangfire, ExcelDataReader, HTTP APIs | Background job orchestration and batching. |
+| KafkaKsqlService | Service/Integration | Kafka publish and ksql execution | DTOs, domain entities | `GenericAPIResponse<T>` | Kafka, ksqlDB, cloud storage | Adapter/Facade for messaging. |
+| NotificationService | Service | Notification creation/routing | Notification DTOs | `GenericAPIResponse<T>` | Firebase, HTTP APIs | Channel selection and template assembly. |
+| BatchService | Service | Batch/run lifecycle | Batch DTOs/entities | `GenericAPIResponse<T>` | HTTP APIs | Unit-of-work persistence coordination. |
+| DataMigrationService | Service | Migration read/transform/write | Excel file references, mapping DTOs | `DataTable`, migration results | Google Cloud Storage | EPPlus Excel parsing. |
+| EmailReadService | Service | Email ingestion/parsing | Email credentials, IMAP config | `GenericAPIResponse<dynamic>` | IMAP/OAuth2, EPPlus | Heavy I/O and attachment parsing. |
+| BulkApiCallService | Service | Bulk API execution | Request DTOs | `GenericAPIResponse<T>` | HTTP APIs | Adapter over API client. |
+
+## Usage/Integration
+The services in this directory are designed to be used by higher-level application components such as controllers or job schedulers. Usage generally involves invoking a service method with a DTO or domain identifier, allowing the service to orchestrate the necessary persistence operations, external calls, and background processing. All services return `GenericAPIResponse<T>`, providing a consistent result envelope for success and error states.
+
+Because method signatures are not fully enumerated in the context summaries, exact parameter lists are not documented here. However, each service description provides the type of inputs and outputs used in orchestration. Consumers should use dependency injection to obtain service instances and avoid direct use of repositories or adapters, ensuring business logic remains centralized.
+
+### Typical Workflows
+- **Initiating a batch run**: A consumer calls a `BatchService` method such as `CreateGIBatchAsync` or `RunGIBatchAsync`, which persists batch entities, synchronizes with external APIs, and updates status fields.
+- **Handling bulk uploads**: The consumer invokes `BulkUploadService` methods such as `ProcessFileAndCallApi`, which parses files, validates rows, persists staged batches, and enqueues background jobs for downstream processing.
+- **Publishing to Kafka/ksql**: Domain workflows route through `KafkaKsqlService`, which serializes and publishes messages or executes ksql statements, returning a standardized response.
+- **Triggering notifications**: `NotificationService` assembles templates, selects channels, calls push/email/SMS senders, and updates notification state.
+- **Running data migrations**: `DataMigrationService` downloads Excel files, normalizes cell values, and maps records to target fields for migration workflows.
+- **Email ingestion**: `EmailReadService` connects to the mail store, saves attachments, unzips and parses Excel content, and returns aggregated results.
+
+### Example Usage Narrative
+A bulk upload flow typically starts when a file is submitted to `BulkUploadService`. The service validates the upload request, parses rows using ExcelDataReader, validates each record against template metadata, and persists a staged batch. It then uses Hangfire to enqueue background jobs. As the background jobs execute, `BulkApiCallService` or other integrations may be used to send batches to external APIs. Throughout the flow, the service returns `GenericAPIResponse<T>` for each stage, making error reporting and status tracking consistent.
+
+### Sequence Diagram
+```mermaid
+sequenceDiagram
+    participant CommonMicroService
+    participant BulkUploadService
+    participant BatchService
+    participant NotificationService
+    participant KafkaKsqlService
+    participant BulkApiCallService
+
+    CommonMicroService->>BulkUploadService: ProcessFileAndCallApi (bulk upload orchestration)
+    BulkUploadService->>BulkApiCallService: CallApiAndSaveAsync (external API batch)
+    BulkUploadService->>BatchService: SaveRunAsync / update batch status
+    BatchService->>KafkaKsqlService: Publish batch events / logs
+    NotificationService->>KafkaKsqlService: Publish notification events
+    CommonMicroService-->>CommonMicroService: Wrap result in GenericAPIResponse<T>
+
+    Note over BulkUploadService,BulkApiCallService: Background jobs and external API calls are coordinated through service layer.
+```
+
+### Code Examples
+Detailed code examples are not included because the snippet content is not provided in the context summary. When the code snippets are accessible, documenters should include method-level usage examples from `CommonMicroService.cs`, `BulkUploadService.cs`, and related files, and explain parameter handling and response wrapping in detail.
+
+## Dependencies/Relationships
+The services coordinate several categories of dependencies: persistence repositories, adapter/client wrappers for external systems, and background job infrastructure. The context explicitly identifies Kafka/ksql, HTTP APIs, cloud storage, Google storage, Firebase, and email/IMAP clients as integration targets. These dependencies are injected via constructors or dependency containers, reinforcing the adapter-based integration boundary pattern.
+
+Repository and Unit-of-Work patterns are used through `_commonGenericRepository` and associated read/write repositories. Adapters encapsulate API clients, configuration providers, and message localization. These dependencies allow the services to remain focused on orchestration while delegating infrastructure concerns to lower layers.
+
+### Dependency Categories
+- **Persistence**: Repositories and unit-of-work abstractions for reading and writing domain entities.
+- **Messaging/Streaming**: Kafka and ksqlDB integration through `KafkaKsqlService`.
+- **External APIs**: HTTP API callers encapsulated in `BulkApiCallService` and other services using `_apiConfigAdapter` and `aPICalling`.
+- **Cloud Storage**: Cloud storage adapters for Firebase and Google Cloud Storage.
+- **Email/IMAP**: Mail client integrations for email ingestion.
+- **Background Jobs**: Hangfire background job enqueuing for bulk processing.
+
+### Dependency Diagram
+```mermaid
+flowchart TD
+    CommonMicroService --> Persistence[Repositories / Unit-of-Work]
+    CommonMicroService --> HttpApis[HTTP APIs via adapters]
+
+    BulkUploadService --> Persistence
+    BulkUploadService --> BackgroundJobs[Hangfire background jobs]
+    BulkUploadService --> FileParsing[Excel/CSV/ZIP parsing]
+    BulkUploadService --> HttpApis
+
+    KafkaKsqlService --> Kafka[Kafka / ksqlDB]
+    KafkaKsqlService --> Persistence
+    KafkaKsqlService --> CloudStorage[Cloud storage]
+
+    NotificationService --> Firebase[Firebase push]
+    NotificationService --> HttpApis
+    NotificationService --> Persistence
+
+    DataMigrationService --> GoogleStorage[Google Cloud Storage]
+    DataMigrationService --> FileParsing
+
+    EmailReadService --> MailStore[IMAP / Mail server]
+    EmailReadService --> FileParsing
+    EmailReadService --> DiskIO[Local disk I/O]
+
+    BulkApiCallService --> HttpApis
+    BulkApiCallService --> Persistence
+```
+
+## Error Handling/Edge Cases
+The service layer consistently wraps results in `GenericAPIResponse<T>`, which forms the backbone of error handling and response normalization. This pattern ensures that both success and failure states are communicated in a standardized structure across the application. The context mentions centralized error logging in several services, particularly `KafkaKsqlService` and `BulkApiCallService`.
+
+Potential failure points are implied by the orchestration tasks: file parsing failures (Excel/CSV/ZIP), external API failures, Kafka/ksql publish errors, background job execution failures, and cloud storage access errors. Validation failures are explicitly part of `BulkUploadService` and `BulkApiCallService` workflows, while `NotificationService` and `EmailReadService` involve network I/O that can fail due to connectivity or authentication issues.
+
+### Known Concerns and Edge Cases
+- `CommonMicroService` and `KafkaKsqlService` include rethrowing exceptions with `throw ex`, which can lose stack trace context. This affects debugging and should be documented for maintainers.
+- `BatchService` has at least one method marked as not implemented, which creates a known functional gap in batch reference generation.
+- `EmailReadService` includes hard-coded credentials and file paths, and heavy disk I/O, which creates potential security and deployment risks.
+
+### Documentation Guidance
+Where detailed error handling is not explicitly visible, documenters should note that specific exception types and retry logic are not enumerated in the current evidence. Error response patterns should be derived from actual code when available, with particular attention to `GenericAPIResponse<T>` fields and message localization patterns. If retries or timeout strategies exist in the API client adapters, they should be documented in those adapter layers rather than inferred here.
+
+## Related Components
+These service implementations depend on repositories, adapters, DTOs, and background job infrastructure that are not directly enumerated in the provided evidence. The repository layer (e.g., `_commonGenericRepository`) and adapter layers (e.g., configuration adapters, API clients, message wrappers) are critical to service operation and should be cross-referenced in broader documentation.
+
+Related directories likely include repositories, adapters, DTO definitions, and infrastructure components such as Kafka clients, Hangfire configuration, and cloud storage adapters. While these components are not listed in the current evidence, the services reference them by name and dependency injection. Documentation should explicitly link to these components when available.
+
+### Cross-Reference Guidance
+- Link to Kafka/ksql integration documentation for event publishing and ksql execution.
+- Link to cloud storage documentation for Google Cloud Storage and Firebase integration.
+- Link to background job infrastructure documentation for Hangfire scheduling and execution.
+- Maintain dependency maps that show which services depend on which adapters and repositories, updating them as new integrations are introduced.
+
+Detailed context not available for this section beyond the directory-level architectural description.

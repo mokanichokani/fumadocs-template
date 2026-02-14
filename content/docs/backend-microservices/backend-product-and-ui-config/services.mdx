@@ -1,0 +1,150 @@
+---
+title: "Services Monorepo – Service Landscape Overview"
+description: "This page documents the service layer landscape within the monorepo, describing how business services, orchestration logic, and microservice composition roots are organized. It clarifies the scope of the services directory, the role of each composition root, and how these pieces form the application-layer boundary between presentation and persistence or external systems. The overview is important for understanding service responsibilities, integration points, and how to navigate the startup wiring across microservices."
+---
+
+## Purpose & Scope
+The Services area groups the application’s business services and the composition roots for multiple microservices. It provides the service/application layer that implements and orchestrates domain operations, coordinates data access, and encapsulates application-specific workflows and validations. This area forms the boundary between presentation/controllers and persistence or external APIs, serving as the orchestration and infrastructure boundary for the system’s business workflows. Patterns called out at this layer include Service Layer and Facade for coarse-grained operations, Adapter/Client wrappers for external integrations, and collaboration with Repository and Dependency Injection patterns.
+
+This documentation explains how the Services area is organized and how its composition roots centralize application startup and dependency registration. The scope includes the central business services grouping and a set of microservice startup/bootstrapping directories. These composition roots are described as responsible for bootstrapping `WebApplication` or host builders, registering DbContexts, repositories, services, and configuring middleware, Swagger/OpenAPI, JSON settings, and environment-based overrides. The aim is to clarify the service landscape and make it clear where startup wiring and application composition occurs for each microservice.
+
+The page focuses on the service layer’s role as an application boundary and on the composition root responsibilities across microservices such as PASTransaction_MS, CustomerService_FNA_MS, UIConfig_MS, ApiConfig_MS, ProductConfig_MS, UserManagement_MS, Common_MS, BuySellTransaction, TransactionConfig_MS, and WorkflowTransaction_MS. It also acknowledges that additional microservice directories exist (for example, BuySellConfig, WorkflowConfig_MS, DocConfig_MS, and a shared transaction microservice) but are not listed in the plan’s required evidence; those are referenced only as high-level related areas.
+
+Out of scope are internal domain workflows, controller behavior, repository implementations, and detailed endpoint contracts, because no code snippets or entity manifests are available. Specific method signatures, parameter types, return values, and validation rules cannot be documented without direct code evidence. This page also does not cover non-Services directories such as presentation layer source code or persistence layer schema definitions beyond describing their roles relative to the service layer.
+
+Architecturally, the Services area provides a service/application layer boundary and a set of composition roots that establish DI wiring and startup configuration. The evidence indicates that composition roots are primarily infrastructure concerns: they assemble the middleware pipeline, configure Swagger/OpenAPI, initialize DbContexts, register repositories and service implementations, and apply environment-specific overrides. This allows controllers and higher-level presentation logic to depend on a well-defined service layer that encapsulates orchestration logic and integration responsibilities.
+
+## Quick Facts
+The Services area is structured around a central business services grouping and multiple microservice composition roots. Each composition root centralizes application startup, dependency injection, and middleware configuration for its microservice. The evidence indicates consistent use of ASP.NET Core hosting, WebApplication builders, DI registration through ServiceCollection extensions, and integration with EF Core and repositories. The quick facts table captures the documented metadata.
+
+The responsibilities listed here are drawn from directory descriptions and are limited to bootstrapping, registration, and orchestration functions. No concrete controller or domain class details are available, so the facts emphasize infrastructure wiring and architectural roles.
+
+| Item | Value | Description | Scope | Example/Notes |
+|---|---|---|---|---|
+| Page Category | Services Monorepo Overview | Documentation of the service layer landscape and composition roots | Services directory | Focuses on orchestration boundary between presentation and persistence/external APIs |
+| Primary Responsibility | Service layer orchestration and microservice startup wiring | Business services implement and orchestrate domain operations; composition roots bootstrap services | Services area | Patterns: Service Layer, Facade, Adapter/Client wrappers, Repository, Dependency Injection |
+| Business Services Grouping | Present | Directory groups business services and orchestration logic | Central Services directory | Implements workflows and validation across domain operations |
+| Composition Roots Count | 11 (listed) | Startup/bootstrapping for microservices | Services area | PASTransaction_MS, CustomerService_FNA_MS, UIConfig_MS, ApiConfig_MS, ProductConfig_MS, UserManagement_MS, Common_MS, BuySellTransaction, TransactionConfig_MS, WorkflowTransaction_MS, plus business services grouping |
+| Entry Points | Program/Host builders and ServiceCollection extensions | WebApplication/host creation and middleware pipeline configuration | Each microservice | Explicitly called out in PASTransaction_MS, UserManagement_MS, TransactionConfig_MS, WorkflowTransaction_MS, and others |
+| Common Infrastructure Concerns | DI, middleware, Swagger/OpenAPI, configuration | Centralized registration and startup wiring | Composition roots | EF Core DbContexts, repositories, services, JSON options, validators, logging, health checks |
+
+## Architecture/Structure
+The Services area is structured as a service/application boundary that contains a central directory of business services and multiple composition root directories. The business services directory is described as grouping orchestration logic, domain operations, workflow validations, and integration coordination. This central grouping encapsulates application-specific logic and coordinates data access and external integrations in a consistent, layered manner.
+
+The composition roots are sibling directories that boot the respective microservices and define the wiring of services, repositories, DbContexts, and middleware. Each microservice’s composition root is explicitly described as owning startup responsibilities rather than domain logic, indicating a clean separation between application initialization and business behavior. This structural approach enables each microservice to have a clear entry point and a consistent DI configuration mechanism.
+
+Architecturally, the services directory acts as a hub for application-level orchestration and host configuration. The Service Layer and Facade patterns are emphasized at the service level, while Dependency Injection and Builder patterns are emphasized at the composition root level. The microservice composition roots register infrastructure components and cross-cutting concerns such as Swagger/OpenAPI, validation, logging, and environment-based configuration. This reinforces the design where composition roots keep startup concerns centralized and free of domain logic.
+
+### Structural Overview Diagram
+The following diagram visualizes the Services area as a parent grouping containing the business services directory and the microservice composition roots. It emphasizes that these are siblings under the Services umbrella and that the composition roots are infrastructure-focused.
+
+```mermaid
+flowchart TD
+  ServicesRoot[Services Area] --> BusinessServices[Business Services Directory\nService/Application Layer]
+  ServicesRoot --> PASTransactionMS[PASTransaction_MS Composition Root]
+  ServicesRoot --> CustomerServiceFNA[CustomerService_FNA_MS Composition Root]
+  ServicesRoot --> UIConfigMS[UIConfig_MS Composition Root]
+  ServicesRoot --> ApiConfigMS[ApiConfig_MS Composition Root]
+  ServicesRoot --> ProductConfigMS[ProductConfig_MS Composition Root]
+  ServicesRoot --> UserManagementMS[UserManagement_MS Composition Root]
+  ServicesRoot --> CommonMS[Common_MS Composition Root]
+  ServicesRoot --> BuySellTransactionMS[BuySellTransaction Composition Root]
+  ServicesRoot --> TransactionConfigMS[TransactionConfig_MS Composition Root]
+  ServicesRoot --> WorkflowTransactionMS[WorkflowTransaction_MS Composition Root]
+  note right of BusinessServices: Orchestration boundary between controllers and persistence/external APIs
+  note right of PASTransactionMS: Program/WebApplication bootstrap and DI registration
+```
+
+## Key Components
+The Services area includes two main types of components: the business services grouping and multiple composition roots for microservices. The business services grouping is described as implementing and orchestrating domain operations, coordinating data access and external integrations, and encapsulating application-specific workflows and validations. This makes it the primary application layer that controllers or presentation layers invoke.
+
+Composition roots are responsible for application startup and dependency registration. They configure WebApplication or host builders, set up middleware, bind configuration, register DbContexts, repositories, and domain services, and configure cross-cutting concerns such as Swagger/OpenAPI, logging, health checks, and validation. Each microservice has its own composition root that tailors these concerns to its domain, while still sharing common patterns and responsibilities.
+
+Because detailed code entities are not available, the component descriptions emphasize roles rather than method signatures. The table below catalogs each directory as listed in the evidence and summarizes its responsibility with exact terminology from the context. Where the context specifies specific patterns, those are included explicitly.
+
+### Component Catalog
+| Name | Type | Description | Primary Responsibility | Entry Point/Startup Role | Patterns Highlighted | Notes |
+|---|---|---|---|---|---|---|
+| Business Services Directory | Directory | Groups business services that implement and orchestrate domain operations, coordinate data access and external integrations, and encapsulate application-specific workflows and validations | Service/application layer boundary between presentation and persistence/external APIs | Not a startup layer; invoked by controllers or other application entry points | Service Layer, Facade, Adapter/Client wrappers, Repository, Dependency Injection | Central orchestration boundary for workflows and validations |
+| PASTransaction_MS Composition Root | Directory | Startup and composition root for PASTransaction_MS ASP.NET Core microservice; Program class bootstraps WebApplication and ServiceCollection extension centralizes DI | Application bootstrap, DI configuration, middleware pipeline | Program and ServiceCollection extension | Dependency Injection, Builder, Repository, Service layer abstractions, Middleware pipeline | Focused on wiring and configuration, not domain logic |
+| CustomerService_FNA_MS Composition Root | Directory | Centralizes startup and runtime plumbing; configures WebApplication, middleware, JSON/model validation, Swagger/OpenAPI with JWT, host lifecycle; registers DbContexts, repositories, services, validation | Bootstrap, DI, cross-cutting configuration | WebApplication configuration and DI wiring | Builder, Dependency Injection, Middleware pipeline, Repository/Service layers, FluentValidation MVC integration | Contains no domain business logic |
+| UIConfig_MS Composition Root | Directory | Centralizes configuration reading, DbContext registration, repositories, services, JSON serializer config, hosted listeners, WebApplication bootstrap, Swagger and middleware | Host construction and DI wiring | WebApplication bootstrap and DI | Dependency Injection, Options, Repository, Builder, Middleware pipeline, hosted/background observer | Environment-based overrides for DB credentials |
+| ApiConfig_MS Composition Root | Directory | Bootstrapping with Program/Main, service-registration extensions, EF Core DbContexts, repositories, services, validators, optional background listeners, Swagger/OpenAPI | DI wiring and startup configuration | Program/Main and service-registration extensions | Dependency Injection, Repository, Hosted Service/Listener, Builder, Middleware, Service/Validator patterns | Includes a small UI-focused product-master test helper |
+| ProductConfig_MS Composition Root | Directory | IServiceCollection extension binds configuration, configures JSON, registers DbContexts, repositories, services, mappers, validators; startup builds WebApplication, configures middleware | Application wiring and bootstrapping | Program and ServiceCollection extension | Dependency Injection, Options, Repository, Service Layer, Middleware, Builder/Factory, Mapper/validator patterns | Focus on ProductConfig domain wiring |
+| UserManagement_MS Composition Root | Directory | ProgramUser bootstrap builds ASP.NET Core host; registers DbContexts, FluentValidation, JSON converters, repositories and services; configures Swagger/JWT, logging, APM | Host composition and DI registration | ProgramUser and ServiceCollection extension | Dependency Injection, Builder, Repository, Unit-of-Work via DbContext, MVC validation pipeline | Focused on startup and middleware configuration |
+| Common_MS Composition Root | Directory | Centralizes bootstrapping, configuration, DI, middleware, OpenAPI, EF Core/Postgres wiring, MassTransit consumers, Serilog, APM, hosted listeners | Startup/infrastructure wiring and cross-cutting concerns | WebApplication/WebApplicationBuilder and modular registration | Dependency Injection, Options, Builder, Repository, Service Layer, Hosted Service, Singleton, extension-method composition | Registers conditional cache listeners and shared services |
+| BuySellTransaction Composition Root | Directory | Startup/bootstrap code; registers controllers, middleware, Swagger, EF Core DbContexts, repositories, services, mapping, hosted services, APM | Host configuration and DI | Program and registrar/extension module | Dependency Injection, Builder, Middleware Chain of Responsibility, Repository/Service layers | Emphasizes transaction persistence and service wiring |
+| TransactionConfig_MS Composition Root | Directory | Configures web host, registers DbContexts, repositories, services, AutoMapper, controllers, middleware, Swagger, health endpoints | Application hosting and dependency registration | Program and DI registration | Dependency Injection, Composition Root/Builder, Repository, Service layer, AutoMapper | Presentation entry point for the microservice |
+| WorkflowTransaction_MS Composition Root | Directory | Application entry point and DI registration; registers DbContexts, repositories, services; Program builds IHost with logging and configuration | Host/bootstrap and dependency registration | Program and ServiceCollection extension | Composition Root, Dependency Injection, Repository, Service layer, Host/Builder | Registers CommonRepository and workflow-specific services |
+
+## Usage/Integration
+The Services area is used by developers to implement orchestration logic in the business services directory and to manage microservice startup and dependency wiring in the composition roots. The business services directory encapsulates workflows and validations, which enables controllers and API surfaces to remain thin and delegate orchestration to the service layer. This aligns with the Service Layer and Facade patterns described in the context, where coarse-grained operations provide clear entry points for domain behavior.
+
+Composition roots provide the location where dependency injection and startup behaviors are centralized. When adding or modifying a microservice, developers update the relevant composition root to register new repositories, domain services, validators, or external integration clients. Because these directories are focused on bootstrapping, they typically avoid domain logic and instead coordinate application configuration, middleware, and service registration using WebApplication builders and DI extension methods.
+
+### Navigating the Service Layer
+Developers should navigate to the business services directory to locate orchestration logic, validations, and workflows. This directory is positioned between presentation and persistence/external APIs, so it is the place to implement or extend business flows that coordinate multiple repositories and external integrations. Patterns used here include Facade-style service operations and Adapter/Client wrappers for external systems, as specified in the context.
+
+### Composition Roots and Dependency Wiring
+Each microservice has a composition root that centralizes the configuration of host builders, middleware pipelines, repositories, DbContexts, and service registrations. For example, the PASTransaction_MS and UserManagement_MS composition roots explicitly describe Program classes and ServiceCollection extensions for DI registration. The CustomerService_FNA_MS root adds Swagger/OpenAPI with JWT and integrates FluentValidation. These are the locations where developers add new DI registrations or adjust configuration for environment-specific behavior.
+
+### Conceptual Interaction Sequence
+The sequence diagram below provides a conceptual interaction between a controller/presentation layer, the service layer, and composition roots that provide DI wiring. This diagram is conceptual and limited to the architecture described in the directory summaries; it does not imply concrete method calls.
+
+```mermaid
+sequenceDiagram
+  participant Controller as Presentation/Controller Layer
+  participant ServiceLayer as Business Services Directory
+  participant CompositionRoot as Microservice Composition Root
+  participant Persistence as Repositories/DbContexts
+  participant External as External Integrations
+
+  Controller->>ServiceLayer: Invoke service operation (coarse-grained)
+  note right of ServiceLayer: Orchestrates domain operations and validations
+  ServiceLayer->>Persistence: Coordinate data access via repositories/DbContexts
+  ServiceLayer->>External: Call external systems via Adapter/Client wrappers
+  CompositionRoot->>ServiceLayer: Provides DI wiring for services
+  CompositionRoot->>Persistence: Registers DbContexts and repositories
+```
+
+### Usage Examples
+No code snippets are available in the provided context. Detailed usage examples, method signatures, and parameter explanations cannot be provided without code evidence. Detailed context not available for this subsection.
+
+## Dependencies/Relationships
+The Services area sits between the presentation layer and persistence or external APIs. The business services directory orchestrates domain operations and coordinates data access and external integrations, indicating a clear dependency on repositories, DbContexts, and external client adapters. Composition roots define the wiring that connects these dependencies, registering the data access abstractions, service implementations, and configuration that the service layer relies upon.
+
+Each composition root centralizes dependency injection and middleware configuration for its microservice. This creates a top-level dependency path where host/Program classes configure the application, build the service container, and make the service layer and repository layer available. The relationship is a structural dependency rather than a direct code-level dependency in this documentation, because the exact service interfaces and repository implementations are not listed.
+
+### Conceptual Dependency Map
+The following flowchart highlights the conceptual relationships between the business services grouping and the composition roots. It emphasizes that composition roots provide wiring that enables the service layer to interact with persistence and integrations.
+
+```mermaid
+flowchart LR
+  BusinessServices[Business Services Directory] --> Persistence[Repositories/DbContexts]
+  BusinessServices --> External[External Integrations]
+  PASTransactionMS[PASTransaction_MS Composition Root] --> BusinessServices
+  CustomerServiceFNA[CustomerService_FNA_MS Composition Root] --> BusinessServices
+  UIConfigMS[UIConfig_MS Composition Root] --> BusinessServices
+  ApiConfigMS[ApiConfig_MS Composition Root] --> BusinessServices
+  ProductConfigMS[ProductConfig_MS Composition Root] --> BusinessServices
+  UserManagementMS[UserManagement_MS Composition Root] --> BusinessServices
+  CommonMS[Common_MS Composition Root] --> BusinessServices
+  BuySellTransactionMS[BuySellTransaction Composition Root] --> BusinessServices
+  TransactionConfigMS[TransactionConfig_MS Composition Root] --> BusinessServices
+  WorkflowTransactionMS[WorkflowTransaction_MS Composition Root] --> BusinessServices
+  note right of BusinessServices: Orchestration boundary between controllers and persistence/external APIs
+```
+
+## Error Handling/Edge Cases
+The service layer and composition roots operate across integration boundaries, where common edge cases include validation failures, external system errors, and startup misconfiguration. The context indicates that service operations orchestrate domain workflows and validations, while composition roots set up validation pipelines (such as FluentValidation integration in CustomerService_FNA_MS and UserManagement_MS). This implies that validation errors may surface at the application layer, likely via middleware or controller-level handling configured in the composition roots.
+
+Composition roots configure middleware pipelines and cross-cutting concerns, so startup misconfiguration is an expected class of errors. Examples include missing connection strings, invalid configuration values, or failures in hosted/background listener registration. Several composition roots also include environment-based credential overrides, which can introduce edge cases if environment variables are absent or malformed. These concerns are handled at the startup layer rather than inside domain services, consistent with the architectural role described.
+
+Detailed error-handling logic, exception types, logging behavior, and retry strategies are not available. Detailed context not available for this section. For deeper documentation, review Program classes and ServiceCollection extensions to identify middleware for exception handling, logging configuration, and validation registration, then document how errors are surfaced to API clients.
+
+## Related Components
+The services directory is positioned between presentation and persistence or external systems, so related components include controllers or API surfaces, repositories/DbContexts, external integration clients, and configuration modules. The composition roots register these dependencies, indicating a structured relationship where services depend on repositories and external adapters that are resolved through DI.
+
+While this page focuses on the Services area, related microservices such as WorkflowConfig_MS and DocConfig_MS are described in the broader context as backend services with service and repository layers, APIs, and DI wiring. These are adjacent areas that also follow the same layered architecture and can be linked in future documentation. A shared transaction microservice is also mentioned as containing domain logic, controllers, service layer, and repositories/adapters.
+
+Detailed context not available for concrete module names, file paths, or class-level relationships outside the Services area. When expanding documentation, link to specific controller or repository modules that invoke the service layer, and to persistence modules (DbContexts, repositories) that are registered by composition roots.

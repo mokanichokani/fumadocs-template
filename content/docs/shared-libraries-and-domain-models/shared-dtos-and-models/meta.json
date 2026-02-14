@@ -1,0 +1,9 @@
+{
+  "title": "Shared DTOs, Models and Contracts",
+  "pages": [
+    "common-nvest-common-coreapp-dtos-customer",
+    "common-nvest-common-coreapp-dtos-productconfig-ms-dtos",
+    "common-nvest-common-coreapp-models",
+    "services-pastransaction-ms-models"
+  ]
+}

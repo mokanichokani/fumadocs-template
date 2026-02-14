@@ -1,0 +1,298 @@
+---
+title: "Middlewares & Interceptors"
+description: "Overview of the NestJS middleware and interceptor implementations that centralize request-level cross-cutting concerns for the Gilfoyle application, including payload-size enforcement, request metadata enrichment, streaming-response plumbing, and the middleware aggregation entry point."
+---
+
+## Purpose & Scope
+
+This directory contains NestJS middleware and interceptor implementations for the Gilfoyle application. It sits between the transport layers and controllers and centralizes request-level cross-cutting concerns.
+
+The middlewares and interceptors here handle header and correlation-id normalization, request metadata enrichment, per-request logging and tracing, client IP extraction, payload-size enforcement with GraphQL-aware logic, and stream-response plumbing. The directory also exposes an aggregation entry point that composes and re-exports these components.
+
+This page covers the responsibilities of each middleware and interceptor, their architectural role, and how they integrate with shared utilities from `apps/gilfoyle/src/common`. Internal implementation details not present in the context or code snippets stay out of scope.
+
+## Quick Facts
+
+| Item | Value | Notes |
+| --- | --- | --- |
+| Directory path | `apps/gilfoyle/src/common/middlewares` | Middleware/interceptor layer between transport and controllers |
+| Architectural role | Infrastructure / cross-cutting middleware layer | Handles preprocessing, validation, streaming, and side-effect concerns |
+| Key patterns | Middleware, Interceptor, Adapter, Barrel/Facade, Dependency Injection | Described in directory context summary |
+| Request metadata middleware | `request.middleware.ts` (`RequestMiddleware`) | Normalizes headers, correlation-id, metadata, logging/tracing, client IP extraction |
+| Payload size enforcement | `payload-size.interceptor.ts` (`PayloadSizeInterceptor`) | Enforces max request payload size with GraphQL-aware logic and RxJS flow control |
+| Streaming responses | `stream-response.middleware.ts` (`StreamResponseMiddleware`) | Adapts controller streaming outputs to HTTP response semantics |
+| Aggregation entry point | `index.ts` | Centralizes exports and composition of middleware/interceptors |
+| Shared utilities dependency | `apps/gilfoyle/src/common` directory | Provides reusable infrastructure, clients, and helpers used across the app |
+
+## Purpose & Scope of the Middleware Layer
+
+This directory acts as the transport-to-controller middleware layer for the Gilfoyle application. It centralizes logic that should run for many or all requests instead of scattering it across controllers.
+
+The layer focuses on:
+
+- Request normalization and metadata enrichment
+- Payload-size enforcement for HTTP and GraphQL
+- Streaming-response detection and plumbing
+- Aggregation and composition of middleware for application bootstrap
+
+Out of scope for this layer are feature-specific business rules and domain logic. Controllers and services handle those concerns, while this directory concentrates on infrastructure and cross-cutting behavior.
+
+```mermaid
+flowchart TD
+  transport[Transport: HTTP / GraphQL / Streams]
+  middlewaresDir[common/middlewares directory]
+  requestMiddleware[RequestMiddleware\nrequest.middleware.ts]
+  payloadInterceptor[PayloadSizeInterceptor\npayload-size.interceptor.ts]
+  streamMiddleware[StreamResponseMiddleware\nstream-response.middleware.ts]
+  controllers[Application controllers]
+
+  transport --> middlewaresDir
+  middlewaresDir --> requestMiddleware
+  requestMiddleware --> payloadInterceptor
+  payloadInterceptor --> streamMiddleware
+  streamMiddleware --> controllers
+```
+
+## Payload Size Enforcement
+
+The file `apps/gilfoyle/src/common/middlewares/payload-size.interceptor.ts` defines a NestJS interceptor that enforces maximum request payload size.
+
+Documented responsibilities:
+
+- Expose `PayloadSizeInterceptor` that implements `NestInterceptor`
+- Inspect incoming HTTP and GraphQL requests
+- Measure or read `content-length` or body size
+- Forward valid calls via `next.handle()`
+- Reject calls that exceed the configured limit by throwing an HTTP error
+- Handle GraphQL-specific context using a DTO-like adapter `GraphQLContextResult`
+- Use RxJS Observable flow control
+
+### Types and adapters
+
+- `PayloadSizeInterceptor`: interceptor in the middleware/cross-cutting concerns layer
+- `GraphQLContextResult`: DTO-like type that carries request, response, and payload metadata into size-check logic
+
+### Class-level relationships
+
+```mermaid
+classDiagram
+  class PayloadSizeInterceptor {
+    <<NestInterceptor>>
+    // Signature not available
+  }
+
+  class GraphQLContextResult {
+    <<DTO-like adapter>>
+    // Fields not available
+  }
+
+  PayloadSizeInterceptor --> GraphQLContextResult : adapts GraphQL context
+```
+
+### Request flow and enforcement
+
+```mermaid
+flowchart TD
+  client[Client]
+  transport[HTTP / GraphQL transport]
+  interceptor[PayloadSizeInterceptor\npayload-size.interceptor.ts]
+  sizeOk[Payload within limit]
+  sizeExceeded[Payload exceeds limit]
+  nextHandler[next.handle()]
+  httpError[HTTP error thrown]
+  controllers[Controllers]
+
+  client --> transport --> interceptor
+
+  interceptor -->|check size| sizeOk
+  interceptor -->|check size| sizeExceeded
+
+  sizeOk --> nextHandler --> controllers
+  sizeExceeded --> httpError
+```
+
+The interceptor sits in the middleware layer and participates in the Chain of Responsibility through the NestJS interceptor pipeline. It uses RxJS for Observable-based flow control when forwarding calls or handling errors.
+
+## Request Metadata, Correlation & Enrichment
+
+The file `apps/gilfoyle/src/common/middlewares/request.middleware.ts` defines the request-level middleware.
+
+Documented responsibilities:
+
+- Export `RequestMiddleware` that implements `NestMiddleware`
+- Provide a `use(req, res, next)` entry point
+- Read and normalize incoming HTTP headers
+- Attach metadata such as correlation or `requestId` and start time
+- Extract basic context or user information
+- Start per-request logging and tracing
+- Optionally set response headers
+- Mutate the Express `Request` object
+- Call `next()` to continue the pipeline
+
+Dependencies and patterns:
+
+- Uses Node `crypto` for correlation-id generation or related tasks
+- Uses `@nestjs/common` for `NestMiddleware`, `Injectable`, and DI
+- Uses Express `Request`, `Response`, `NextFunction` types
+- Uses `request-ip` for client IP extraction
+- Uses injected logger, tracer, config, and JWT/user context services
+- Follows Middleware / Chain of Responsibility and Dependency Injection patterns
+
+### Request processing sequence
+
+```mermaid
+sequenceDiagram
+  participant client as Client
+  participant http as HTTP server / Express
+  participant reqMw as RequestMiddleware
+  participant controller as Controller
+  participant logger as Logger/Tracer
+
+  client->>http: HTTP request
+  http->>reqMw: use(req, res, next)
+  reqMw->>reqMw: Normalize headers
+  reqMw->>reqMw: Generate/attach correlationId & start time
+  reqMw->>reqMw: Extract client IP (request-ip)
+  reqMw->>logger: Start per-request logging/tracing
+  reqMw->>http: next()
+  http->>controller: Enriched request
+``
+
+## Streaming Responses & Stream Plumbing
+
+The file `apps/gilfoyle/src/common/middlewares/stream-response.middleware.ts` defines middleware for streaming responses.
+
+Documented responsibilities:
+
+- Export `StreamResponseMiddleware` that implements `NestMiddleware`
+- Inspect controller handler results
+- Detect streaming responses such as Node `Readable` streams or Nest `StreamableFile`-like wrappers
+- Set appropriate response headers (for example, content-type, disposition, and length when available)
+- Pipe the stream into the Express `Response`
+- Handle stream errors and finish events
+- Forward non-stream results to `next()` so Nest can produce a normal response
+
+Dependencies and patterns:
+
+- Uses `@nestjs/common` for middleware infrastructure
+- Uses Express `Request`, `Response`, `NextFunction` types
+- Uses Node.js stream primitives (`Readable`)
+- Optionally uses Nest stream helpers such as `StreamableFile`-like types
+- Follows Middleware / Chain-of-Responsibility and Adapter patterns to adapt controller outputs to HTTP streaming semantics
+
+### Streaming detection and plumbing flow
+
+```mermaid
+flowchart TD
+  controller[Controller handler]
+  middleware[StreamResponseMiddleware\nstream-response.middleware.ts]
+  nonStream[Non-stream result]
+  streamResult[Stream or wrapper]
+  expressRes[Express Response]
+  nextMiddleware[next()]
+
+  controller --> middleware
+  middleware -->|inspect result| nonStream
+  middleware -->|inspect result| streamResult
+
+  nonStream --> nextMiddleware
+  streamResult -->|set headers & pipe| expressRes
+```
+
+## Middleware Aggregation & Entry Point
+
+The file `apps/gilfoyle/src/common/middlewares/index.ts` acts as the aggregation and entry point for middleware.
+
+Documented responsibilities:
+
+- Centralize and re-export middleware implementations for the Gilfoyle application
+- Compose a default middleware chain for the HTTP server
+- Export middleware functions or objects such as authentication, error handling, logging, and validation (details not in snippets)
+- Provide arrays or factories that compose these middlewares
+- Define small constants or types for middleware shape when needed
+
+Architectural role and patterns:
+
+- Belongs to the cross-cutting/infrastructure middleware layer
+- Acts as a barrel and composition root for request-processing concerns
+- Depends on internal middleware modules and framework HTTP middleware types
+- Integrates typical third-party middleware (for example, `cors`, `helmet`, rate-limiting) according to the context summary
+- Uses Barrel/Facade and Composition patterns
+
+### Aggregation and registration flow
+
+```mermaid
+flowchart TD
+  middlewaresDir[common/middlewares directory]
+  requestMwFile[request.middleware.ts]
+  payloadFile[payload-size.interceptor.ts]
+  streamFile[stream-response.middleware.ts]
+  indexFile[index.ts]
+  appBootstrap[Application bootstrap]
+
+  middlewaresDir --> requestMwFile
+  middlewaresDir --> payloadFile
+  middlewaresDir --> streamFile
+
+  requestMwFile --> indexFile
+  payloadFile --> indexFile
+  streamFile --> indexFile
+
+  indexFile --> appBootstrap
+```
+
+## Implementation Notes & Adapters (brief)
+
+The middleware and interceptor implementations use adapters and DTO-like types to align transport-level details with application expectations.
+
+Key points from the context:
+
+- The `common/middlewares` directory includes small adapters and DTOs to adapt HTTP, GraphQL, and stream transports
+- `payload-size.interceptor.ts` defines `GraphQLContextResult` as a DTO-like adapter for GraphQL context data
+- The directory uses RxJS for reactive flow control in payload validation logic
+- Middleware implementations rely on Dependency Injection to obtain collaborators such as loggers, tracers, configuration, and user-context services
+- The directory sits on top of shared utilities and clients from `apps/gilfoyle/src/common`, which provide networking clients, error handling, configuration helpers, and shared abstractions
+
+```mermaid
+classDiagram
+  class CommonDirectory {
+    <<Directory>>
+    +utilities
+    +types
+    +constants
+    +clients/adapters
+  }
+
+  class MiddlewaresDirectory {
+    <<Directory>>
+    +request.middleware.ts
+    +payload-size.interceptor.ts
+    +stream-response.middleware.ts
+    +index.ts
+  }
+
+  class GraphQLContextResult {
+    <<DTO-like adapter>>
+  }
+
+  CommonDirectory <|-- MiddlewaresDirectory : uses shared utilities
+  MiddlewaresDirectory --> GraphQLContextResult : GraphQL context adaptation
+```
+
+## Troubleshooting & Observability (brief)
+
+Observability for request processing in this layer relies on the request metadata middleware and its collaborators.
+
+Relevant points:
+
+- `RequestMiddleware` starts per-request logging and tracing, using injected logger and tracer services
+- It attaches correlation ids or `requestId` values to the request, which downstream code can use for log correlation
+- Client IP extraction uses `request-ip`, so logs can include normalized client IP information
+- Payload-size failures in `PayloadSizeInterceptor` manifest as HTTP errors at the interceptor boundary, which the logging infrastructure can capture
+
+When troubleshooting request-level issues:
+
+- Inspect logic and logs around `apps/gilfoyle/src/common/middlewares/request.middleware.ts` for correlation-id, timing, and metadata
+- Inspect `apps/gilfoyle/src/common/middlewares/payload-size.interceptor.ts` for payload-limit configuration and GraphQL-aware enforcement
+- Inspect `apps/gilfoyle/src/common/middlewares/stream-response.middleware.ts` for behavior around stream detection and header/pipe handling
+- Use the aggregation behavior in `apps/gilfoyle/src/common/middlewares/index.ts` to confirm middleware registration order and composition

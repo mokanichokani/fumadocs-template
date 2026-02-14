@@ -1,0 +1,192 @@
+---
+title: "Validation Decorators & Rules"
+description: "Catalog and design notes for reusable class-validator constraints, decorator factories, and validation utilities in apps/gilfoyle/src/common/validators."
+---
+
+## Purpose & Scope
+
+The directory `apps/gilfoyle/src/common/validators` provides reusable `class-validator` constraints, decorator factories, and small validation utilities. Controllers and services use these validators to enforce input and domain rules during request processing and DTO transformation.
+
+This page describes each validator file, its intent, and how the validators integrate with the Nest / `class-validator` pipeline. It focuses on DTO and domain model validation concerns and does not cover unrelated infrastructure or feature-specific logic.
+
+The scope includes cross-field validators, input validators for common patterns, helper decorators for conditional validation, and the barrel module that centralizes exports.
+
+## Quick Facts
+
+| Validator File | Validator Purpose | Notes / Where to Look |
+| --- | --- | --- |
+| `apps/gilfoyle/src/common/validators/file-size.validator.ts` | Validates numeric file size against a configured maximum and formats error messages with human-readable byte units. | Use on DTO properties that represent file size. Provides `IsValidFileSize` and `formatFileSize` utilities. |
+| `apps/gilfoyle/src/common/validators/atleast-one-of.validator.ts` | Ensures at least one of a set of properties on a target object is present (not `null` or `undefined`). | Use in DTOs that accept multiple alternative fields. Provides `atLeastOneOf` decorator factory. |
+| `apps/gilfoyle/src/common/validators/is-public-url.validator.ts` | Validates that a DTO property contains a safe, publicly reachable URL. | Use for URLs that must be public and safe. Provides `IsSafePublicUrlConstraint` and `IsSafePublicUrl`. |
+| `apps/gilfoyle/src/common/validators/unique-in-array.validator.ts` | Enforces uniqueness of array values or a property of objects within an array. | Use for array DTO properties that must not contain duplicates. Provides `IsUniqueInArrayConstraint` and `IsUniqueInArray`. |
+| `apps/gilfoyle/src/common/validators/if-defined.validator.ts` | Activates validation rules only when a property is not `undefined`. | Wrap other validators with `ValidateIfDefined` for optional-but-validated fields. |
+| `apps/gilfoyle/src/common/validators/block-email-aliases.validator.ts` | Blocks email aliases using a `class-validator` constraint and decorator factory. | Use on email DTO fields where alias blocking depends on injected services or repositories. |
+| `apps/gilfoyle/src/common/validators/cannot-use-with.validator.ts` | Enforces mutual exclusion rules between DTO properties. | Use when one property cannot appear together with others. Provides `CannotUseWith` constraint class. |
+| `apps/gilfoyle/src/common/validators/cannot-use-without.validator.ts` | Enforces that a property cannot be used unless another sibling property exists. | Use when a property depends on another property’s presence. Provides `CannotUseWithout` constraint class. |
+| `apps/gilfoyle/src/common/validators/index.ts` | Barrel module aggregating and re-exporting validators, utilities, and related types. | Import from this file to access the validator subsystem’s public API. |
+
+## Purpose & Scope (Detailed Flow)
+
+### Role of the validators directory
+
+- Location: `apps/gilfoyle/src/common/validators`.
+- Provides reusable `class-validator` constraints and decorator factories.
+- Covers:
+  - Cross-field validation rules such as mutual exclusion, dependency checks, and at-least-one-of semantics.
+  - Input validation rules such as safe public URLs, file size constraints, uniqueness in arrays, and blocked email aliases.
+  - Helper decorators that control when validation runs.
+- Serves as a shared validation/utility layer within the broader `apps/gilfoyle/src/common` shared infrastructure.
+
+### High-level validation flow
+
+```mermaid
+flowchart TD
+  dir_validators["validators directory\napps/gilfoyle/src/common/validators"] --> file_index["index.ts\nbarrel module"]
+  dir_validators --> file_ifDefined["if-defined.validator.ts\nValidateIfDefined helper"]
+  file_index --> dto_files["DTO classes in controllers/services"]
+  dto_files --> class_validator_runtime["class-validator runtime\nNest validation pipeline"]
+```
+
+- The validators directory defines constraints and decorators.
+- `index.ts` re-exports these as a centralized API.
+- DTOs import decorator factories from `index.ts` (or individual files) to annotate properties.
+- The Nest / `class-validator` pipeline invokes the registered constraints during validation.
+
+## Architecture & Integration
+
+### Control flow from DTO to validator
+
+```mermaid
+flowchart TD
+  dto_definition["DTO definition\n(using decorators)"] --> helper_ifDefined["if-defined.validator.ts\nValidateIfDefined"]
+  dto_definition --> file_size_validator["file-size.validator.ts\nIsValidFileSize"]
+  dto_definition --> public_url_validator["is-public-url.validator.ts\nIsSafePublicUrl"]
+  dto_definition --> unique_array_validator["unique-in-array.validator.ts\nIsUniqueInArray"]
+  helper_ifDefined --> class_validator_pipeline["class-validator / Nest pipeline"]
+  file_size_validator --> class_validator_pipeline
+  public_url_validator --> class_validator_pipeline
+  unique_array_validator --> class_validator_pipeline
+  class_validator_pipeline --> index_barrel["index.ts\nbarrel exports and helpers"]
+```
+
+- DTOs apply decorator factories like `IsValidFileSize`, `IsSafePublicUrl`, `IsUniqueInArray`, and `ValidateIfDefined`.
+- Each decorator factory uses `class-validator` registration (`registerDecorator` or `ValidatorConstraint`) as described in the context.
+- The `class-validator` runtime calls the corresponding constraint implementations when validating DTO instances.
+- The `index.ts` barrel aggregates these validators and related utilities for consistent imports.
+
+### Relationship between decorator factories and constraints
+
+```mermaid
+classDiagram
+  class AtLeastOneOfValidatorFile {
+    +validate(args) bool
+    +atLeastOneOf(keys, options)
+  }
+
+  class CannotUseWithFile {
+    +CannotUseWith.validate(value, args) bool
+    +CannotUseWith.defaultMessage(args) string
+  }
+
+  class CannotUseWithoutFile {
+    +CannotUseWithout.validate(value, args) bool
+    +CannotUseWithout.defaultMessage(args) string
+  }
+
+  class BlockEmailAliasesFile {
+    +BlockEmailAliasesValidator.validate(value, args)
+    +BlockEmailAliases(options)
+  }
+
+  AtLeastOneOfValidatorFile ..> CannotUseWithFile : cross-field rules
+  CannotUseWithFile ..> CannotUseWithoutFile : dependency-style rule
+  BlockEmailAliasesFile ..> AtLeastOneOfValidatorFile : same validation layer
+```
+
+- `atleast-one-of.validator.ts` combines a validate function with the `atLeastOneOf` decorator factory.
+- `cannot-use-with.validator.ts` defines the `CannotUseWith` constraint class.
+- `cannot-use-without.validator.ts` defines the `CannotUseWithout` constraint class.
+- `block-email-aliases.validator.ts` defines the `BlockEmailAliasesValidator` constraint class and the `BlockEmailAliases` decorator factory.
+
+### Integration mapping
+
+| Decorator Factory File | Constraint Implementation File | Barrel Export |
+| --- | --- | --- |
+| `apps/gilfoyle/src/common/validators/file-size.validator.ts` (`IsValidFileSize`) | Same file (`IsValidFileSize` uses an internal validate predicate) | Re-exported from `apps/gilfoyle/src/common/validators/index.ts` (barrel/facade). |
+| `apps/gilfoyle/src/common/validators/atleast-one-of.validator.ts` (`atLeastOneOf`) | Same file (validate function using `ValidationArguments`) | Re-exported from `index.ts` to expose cross-field validation. |
+| `apps/gilfoyle/src/common/validators/is-public-url.validator.ts` (`IsSafePublicUrl`) | Same file (`IsSafePublicUrlConstraint`) | Aggregated in `index.ts` as public URL validation API. |
+| `apps/gilfoyle/src/common/validators/unique-in-array.validator.ts` (`IsUniqueInArray`) | Same file (`IsUniqueInArrayConstraint`) | Re-exported from `index.ts` for array uniqueness rules. |
+| `apps/gilfoyle/src/common/validators/if-defined.validator.ts` (`ValidateIfDefined`) | Uses `class-validator` `ValidateIf` internally, no separate constraint class. | Re-exported from `index.ts` as a helper decorator. |
+| `apps/gilfoyle/src/common/validators/block-email-aliases.validator.ts` (`BlockEmailAliases`) | Same file (`BlockEmailAliasesValidator`) | Re-exported from `index.ts` for email alias blocking. |
+| `apps/gilfoyle/src/common/validators/cannot-use-with.validator.ts` (decorator wiring not described in detail) | Same file (`CannotUseWith` constraint class) | Exposed through `index.ts` for mutual exclusion rules. |
+| `apps/gilfoyle/src/common/validators/cannot-use-without.validator.ts` (decorator wiring not described in detail) | Same file (`CannotUseWithout` constraint class) | Exposed through `index.ts` for dependency rules. |
+
+## Validator Catalog
+
+### Catalog table
+
+| File | Capability (as in manifest) | Primary Use Case |
+| --- | --- | --- |
+| `apps/gilfoyle/src/common/validators/file-size.validator.ts` | Provides a reusable file-size validator and utilities like `formatFileSize`. | Validate integer-like file size values against a maximum and present readable error messages. |
+| `apps/gilfoyle/src/common/validators/atleast-one-of.validator.ts` | Custom `class-validator` to ensure at least one specified property exists on the target object. | Model DTOs where multiple alternative input fields are acceptable but at least one must be present. |
+| `apps/gilfoyle/src/common/validators/is-public-url.validator.ts` | Custom validator enforcing safe, publicly reachable URLs. | Validate external URLs that must not point to internal or disallowed hosts. |
+| `apps/gilfoyle/src/common/validators/unique-in-array.validator.ts` | Custom validator enforcing uniqueness of values or object properties within an array. | Enforce uniqueness in lists, such as IDs or key properties in array DTO fields. |
+| `apps/gilfoyle/src/common/validators/block-email-aliases.validator.ts` | Validator and decorator factory that block email aliases using injected collaborators. | Enforce email alias policies on incoming DTO email fields. |
+| `apps/gilfoyle/src/common/validators/cannot-use-with.validator.ts` | Constraint that enforces mutual exclusion between DTO properties. | Reject payloads where one property appears together with disallowed siblings. |
+| `apps/gilfoyle/src/common/validators/cannot-use-without.validator.ts` | Constraint enforcing a cross-field rule: one property requires another property. | Enforce property dependencies, such as requiring a base field when an advanced option is present. |
+
+## Usage Patterns & Helper Decorators
+
+### Typical validation flow
+
+```mermaid
+flowchart TD
+  dto_property["DTO property with decorators"] --> helper_ifDefined["ValidateIfDefined\n(if-defined.validator.ts)"]
+  dto_property --> dec_fileSize["IsValidFileSize\n(file-size.validator.ts)"]
+  dto_property --> dec_atLeastOne["atLeastOneOf\n(atleast-one-of.validator.ts)"]
+  helper_ifDefined --> cv_runtime["class-validator runtime"]
+  dec_fileSize --> cv_runtime
+  dec_atLeastOne --> cv_runtime
+  cv_runtime --> validation_result["Validation result / DTO errors"]
+```
+
+- `ValidateIfDefined` wraps other validators so they run only when the property is not `undefined`.
+- `IsValidFileSize` validates numeric values based on `maxFileSize` configuration and a numeric validity predicate.
+- `atLeastOneOf` reads properties from `args.object` and enforces at-least-one-present semantics.
+
+### Helper decorator: `ValidateIfDefined`
+
+- File: `apps/gilfoyle/src/common/validators/if-defined.validator.ts`.
+- Exports a single decorator factory: `ValidateIfDefined`.
+- Behavior:
+  - Captures the property name.
+  - Uses `class-validator` `ValidateIf` with the predicate `o => o[property] !== undefined`.
+  - Ensures that standard validators on that property run only when the property has a defined value.
+
+## Barrel & Exports
+
+### Barrel aggregation flow
+
+```mermaid
+flowchart TD
+  file_fileSize["file-size.validator.ts"] --> index_barrel["index.ts\nbarrel module"]
+  file_uniqueArray["unique-in-array.validator.ts"] --> index_barrel
+  index_barrel --> consumer_imports["Consumers (controllers/services/DTO definitions)"]
+```
+
+- `index.ts` imports and re-exports validators and utilities from sibling files.
+- Consumers import from `apps/gilfoyle/src/common/validators` instead of addressing each file path directly.
+- The barrel behaves as a facade over the validation subsystem.
+
+### Barrel reference table
+
+| Barrel File | Contains Exports For | Why Use the Barrel |
+| --- | --- | --- |
+| `apps/gilfoyle/src/common/validators/index.ts` | Validators and utilities from files like `file-size.validator.ts`, `unique-in-array.validator.ts`, `atleast-one-of.validator.ts`, `is-public-url.validator.ts`, `if-defined.validator.ts`, `block-email-aliases.validator.ts`, `cannot-use-with.validator.ts`, and `cannot-use-without.validator.ts`. | Centralizes the public API, simplifies imports for consumers, and presents a facade over the validator subsystem. |
+
+## Testing & Extensibility (brief)
+
+- Files like `cannot-use-with.validator.ts`, `cannot-use-without.validator.ts`, and `block-email-aliases.validator.ts` define `ValidatorConstraint` classes with `validate` and `defaultMessage` methods or equivalent.
+- These constraint classes follow the `ValidatorConstraintInterface` pattern, which makes them suitable unit test targets.
+- The validators rely on `class-validator` registration and, where relevant, Nest dependency injection for collaborators (for example, in `BlockEmailAliasesValidator`).
+- The design described in the context uses pluggable constraint classes and decorator factories, which supports extension by adding new files that follow the same patterns.

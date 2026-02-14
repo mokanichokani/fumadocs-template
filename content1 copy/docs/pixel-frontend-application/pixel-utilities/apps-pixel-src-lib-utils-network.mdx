@@ -1,0 +1,296 @@
+---
+title: "Waitlist and S3 Upload Network Helpers"
+description: "Network adapters and UI-focused utilities for the Pixel app: waitlist email POST, S3 file upload, and shared format/validation helpers."
+---
+
+## Purpose & Scope
+
+This documentation covers the utilities in `apps/pixel/src/lib/utils` that support the Pixel app with lightweight network adapters and shared UI helpers.
+
+It explains how the waitlist email POST utility and the S3 file upload helper wrap browser networking APIs, normalize errors, and expose Promise-based flows with progress and timeout behavior. It also summarizes the pure helper functions for formatting, validation, class-name composition, and random string generation.
+
+This page stays within the behavior described in the provided context. It does not document other infrastructure utilities in neighboring directories beyond where they relate to integration boundaries.
+
+## Quick Facts
+
+| Entity | Kind | Short Description |
+| --- | --- | --- |
+| `apps/pixel/src/lib/utils` | Directory | Small client-side utilities: network adapters for email waitlist POST and S3 file upload, plus pure UI helpers such as byte/time formatters, UUID validation, class-name composer, and random string generator. |
+| `apps/pixel/src/lib/utils/index.ts` | File | Utilities module that exports small, pure helper functions for byte size and timestamp formatting, relative time, UUID validation, Tailwind/clsx class-name composition, numeric formatting, and runtime-aware random string generation. |
+| `apps/pixel/src/lib/utils/s3-file-upload.ts` | File | S3 upload utility that wraps an `XMLHttpRequest` PUT of a `File` into a Promise with progress callbacks, timeout handling, and descriptive error reporting. |
+| `apps/pixel/src/lib/utils/join-waitlist.ts` | File | Waitlist email submission utility that POSTs `{ email }` to a backend endpoint, parses JSON errors, and returns a normalized `SubmitEmailResponse` DTO. |
+| `apps/pixel/src/lib` | Directory | Application-level infrastructure and utilities such as typed localStorage wrappers, authentication service and fetch helper, Markdown import, message transformers, and chat transport factory; `utils` sits under this layer as shared utility/service code. |
+
+## Network Adapters: Waitlist POST & S3 Upload
+
+### Waitlist email submission (`apps/pixel/src/lib/utils/join-waitlist.ts`)
+
+Key elements:
+
+- Type `SubmitEmailResponse`
+  - Models the backend reply.
+  - Contains a `success` flag and optional error information (per context description).
+- Async waitlist function
+  - Sends a POST request with JSON body `{ email }`.
+  - Uses `BACKEND_URL` plus a provided endpoint to build the request URL.
+  - Uses `fetch` to perform the HTTP request.
+  - Checks `response.ok` and treats non-OK responses as errors.
+  - Attempts to parse JSON error payloads, including when messages arrive as an Array.
+  - Joins array messages into a single error representation before returning.
+  - Throws on non-OK responses, then catches and logs errors via `console.error`.
+  - Returns a standardized `SubmitEmailResponse` that higher-level code uses instead of raw `Response` objects.
+
+Behavior and role:
+
+- Centralizes `fetch` usage for the waitlist flow.
+- Normalizes both success and failure responses into one DTO shape.
+- Shields callers from direct handling of HTTP status codes and low-level error parsing.
+
+#### Sequence: waitlist email submission
+
+```mermaid
+sequenceDiagram
+    participant Caller
+    participant WaitlistUtil as join-waitlist.ts
+    participant FetchAPI as fetch
+    Caller->>WaitlistUtil: call async waitlist function(email, endpoint)
+    WaitlistUtil->>FetchAPI: POST BACKEND_URL + endpoint with JSON { email }
+    FetchAPI-->>WaitlistUtil: Response
+    alt response.ok is true
+        WaitlistUtil-->>Caller: SubmitEmailResponse { success: true, ... }
+    else response.ok is false
+        WaitlistUtil->>FetchAPI: response.json() for error payload
+        FetchAPI-->>WaitlistUtil: error JSON (string or Array messages)
+        WaitlistUtil-->>WaitlistUtil: normalize/merge error messages
+        WaitlistUtil->>WaitlistUtil: throw error
+        WaitlistUtil-->>Caller: SubmitEmailResponse { success: false, error... }
+    end
+```
+
+### S3 file upload (`apps/pixel/src/lib/utils/s3-file-upload.ts`)
+
+Key elements:
+
+- Function `uploadFileToS3`
+  - Single exported function.
+  - Accepts a browser `File` and an S3 presigned URL.
+  - Uses `XMLHttpRequest` with HTTP `PUT` to upload the `File`.
+  - Streams the `File` as the request body.
+  - Sets `Content-Type` from `file.type`, with a fallback to `application/octet-stream`.
+  - Wraps the `XMLHttpRequest` lifecycle in a `Promise`.
+  - Uses a caller-provided `onProgress` callback to report upload progress based on XHR upload progress events.
+  - Applies a 5-minute timeout to the request.
+  - Resolves on successful HTTP status.
+  - Rejects with descriptive errors for network failures, timeout, or non-success HTTP status codes.
+
+Behavior and role:
+
+- Provides a focused client-side upload service.
+- Encapsulates XHR complexity (progress, timeout, error mapping) behind a Promise API.
+- Keeps external dependencies limited to browser APIs and the `onProgress` callback.
+
+#### Sequence: S3 upload with progress
+
+```mermaid
+sequenceDiagram
+    participant Caller
+    participant S3Upload as s3-file-upload.ts
+    participant XHR as XMLHttpRequest
+    Caller->>S3Upload: uploadFileToS3(file, presignedUrl, onProgress)
+    S3Upload->>XHR: new XMLHttpRequest(), open("PUT", presignedUrl)
+    S3Upload->>XHR: setRequestHeader("Content-Type", file.type or application/octet-stream)
+    S3Upload->>XHR: configure timeout (5 minutes)
+    S3Upload->>XHR: register upload progress listener -> onProgress
+    S3Upload->>XHR: send(file)
+    XHR-->>S3Upload: progress events
+    S3Upload-->>Caller: onProgress(loaded, total)
+    alt upload success
+        XHR-->>S3Upload: load with successful status
+        S3Upload-->>Caller: Promise resolved
+    else HTTP error
+        XHR-->>S3Upload: load with error status
+        S3Upload-->>Caller: Promise rejected (status-based error)
+    else timeout or network error
+        XHR-->>S3Upload: timeout / error event
+        S3Upload-->>Caller: Promise rejected (timeout/network error)
+    end
+```
+
+### Network adapter API surface summary
+
+> Signature details are not fully available; table reflects only contextual descriptions.
+
+| Adapter/File | Primary Inputs | Primary Outputs / Callbacks |
+| --- | --- | --- |
+| `apps/pixel/src/lib/utils/join-waitlist.ts` (waitlist utility) | `email` string, endpoint string derived with `BACKEND_URL` | Returns a `Promise<SubmitEmailResponse>` with `success` and error information; logs errors via `console.error`. |
+| `apps/pixel/src/lib/utils/s3-file-upload.ts` (`uploadFileToS3`) | `File` instance, S3 presigned URL, `onProgress` callback | Returns a `Promise` that resolves on successful upload or rejects with descriptive errors; calls `onProgress` during upload with XHR progress data. |
+
+## DTOs & Error Normalization
+
+### Waitlist DTO `SubmitEmailResponse`
+
+Context summary:
+
+- `SubmitEmailResponse` models the server reply for the waitlist POST.
+- It includes:
+  - A `success` flag.
+  - Optional error fields derived from parsed error JSON.
+- The async waitlist function:
+  - Calls `fetch` with POST and body `{ email }`.
+  - Uses `response.ok` to choose success vs error path.
+  - On error:
+    - Calls `response.json()` to parse the error payload.
+    - Handles error messages supplied as an Array by joining them into one message.
+    - Throws, then catches the error.
+    - Logs using `console.error`.
+    - Returns a normalized `SubmitEmailResponse` representing failure.
+
+### S3 upload error normalization
+
+Context summary:
+
+- `uploadFileToS3`:
+  - Wraps XHR events into a Promise.
+  - Distinguishes different failure modes:
+    - Network errors.
+    - Timeout (based on 5-minute limit).
+    - HTTP status errors from the S3 endpoint.
+  - Rejects the Promise with descriptive error information so callers receive a single, normalized error channel.
+
+### DTO and adapter relationships
+
+```mermaid
+classDiagram
+    class JoinWaitlistUtil {
+      +async waitlist function(email, endpoint)
+    }
+
+    class SubmitEmailResponse {
+      +success: boolean
+      +error fields (per parsed server payload)
+    }
+
+    class S3UploadUtil {
+      +uploadFileToS3(file, presignedUrl, onProgress)
+    }
+
+    JoinWaitlistUtil --> SubmitEmailResponse : returns
+    S3UploadUtil --> "Promise result" : resolves/rejects with normalized outcome
+```
+
+### Error handling flow
+
+```mermaid
+flowchart TD
+    waitlistCall[Waitlist function call]
+    s3Call[S3 upload function call]
+    waitlistResp[HTTP response via fetch]
+    s3Resp[HTTP/XHR response]
+    dtoWaitlist[Create SubmitEmailResponse]
+    errWaitlist[Log error and normalize]
+    errS3[Normalize upload error]
+
+    waitlistCall --> waitlistResp
+    waitlistResp -->|ok| dtoWaitlist
+    waitlistResp -->|non-ok| errWaitlist
+    errWaitlist --> dtoWaitlist
+
+    s3Call --> s3Resp
+    s3Resp -->|success status| S3Success[Promise resolve]
+    s3Resp -->|HTTP error / timeout / network| errS3
+    errS3 --> S3Failure[Promise reject]
+```
+
+## UI Helpers (formatters, validators, utilities)
+
+File: `apps/pixel/src/lib/utils/index.ts`
+
+This module exposes a set of small, pure helper functions for UI components. All functions are deterministic and target presentation or validation logic.
+
+### Helper catalog
+
+| Helper Category | What it does | Where to use |
+| --- | --- | --- |
+| Byte size formatting (`formatByteSize`) | Converts binary byte sizes into human-readable strings. | Display file or data sizes in UI components. |
+| Numeric formatting (`format`) | Formats numbers according to lightweight rules (per context description). | Present numeric values in labels, stats, or summaries. |
+| Class-name composition (`cn`) | Wraps `clsx` and `twMerge` into a single facade for Tailwind class-name normalization and deduplication. | Build dynamic `className` values in components such as `DocumentCard` or `UserMessage`. |
+| UUID validation (`isValidUuid`) | Delegates to `uuidValidate` from the uuid ecosystem to check if a string is a valid UUID. | Validate identifiers that must conform to UUID format before use in logic or rendering. |
+| Timestamp formatting (`formatTimeStamp`) | Produces human-friendly chat-style timestamps from `Date` or timestamp inputs. | Render message or event timestamps in chat and activity components. |
+| Relative time formatting (`timeAgo`) | Creates relative time strings (e.g. “time ago” style, per context description). | Show how recent an event occurred in timelines or message lists. |
+| Random string generation (`generateRandomString`) | Generates random alphanumeric strings; chooses between Web Crypto and `Math.random` at runtime. | Create random identifiers or tokens for UI-only scenarios such as keys or non-security-critical IDs. |
+
+### Design and dependencies
+
+- Design:
+  - Small, pure functions with no side effects.
+  - Simple functional decomposition without formal patterns.
+  - A facade around class composition (`cn`).
+- Dependencies:
+  - `tailwind-merge` (`twMerge`) and `clsx` for class names.
+  - `uuid` validator (`uuidValidate`).
+  - Standard JS/TS APIs, including `Date`, `Intl` formatting, `Math`, and Web Crypto when available.
+
+## Usage Patterns & Integration (brief)
+
+> Signatures beyond names and roles are not available; this section describes only the integration roles mentioned in the context.
+
+### Position in the app stack
+
+- `apps/pixel/src/lib`:
+  - Hosts infrastructure and utilities such as localStorage wrappers, auth services, Markdown import, message transformers, and chat transport factory.
+- `apps/pixel/src/lib/utils`:
+  - Sits beneath presentation components as a shared utility/service layer.
+  - Provides:
+    - HTTP adapters around `fetch` and `XMLHttpRequest` for waitlist and S3 upload.
+    - Pure helpers for formatting, validation, and class handling.
+
+### Typical integration flows
+
+- UI components or higher-level services:
+  - Call the waitlist utility, `await` the `Promise<SubmitEmailResponse>`, and branch on the normalized `success` and error fields instead of examining `Response` objects.
+  - Call `uploadFileToS3` with a `File`, URL, and `onProgress` callback, then:
+    - Use the progress events to update UI indicators.
+    - Handle Promise resolution as success and rejection as failure.
+  - Use helpers from `index.ts` directly inside render or view-model logic for:
+    - Formatting bytes, timestamps, and relative times.
+    - Validating UUIDs before further processing.
+    - Composing Tailwind class names via `cn`.
+    - Generating random strings for runtime-only identifiers.
+
+#### Integration flowchart
+
+```mermaid
+flowchart TD
+    ui[UI components]
+    appInfra[apps/pixel/src/lib infrastructure]
+    utilsDir[apps/pixel/src/lib/utils]
+    netAdapters[Waitlist + S3 upload adapters]
+    uiHelpers[Formatters, validators, cn, random]
+    backend[Backend services]
+
+    ui --> uiHelpers
+    ui --> netAdapters
+    ui --> appInfra
+    appInfra --> backend
+    netAdapters --> backend
+    utilsDir --> netAdapters
+    utilsDir --> uiHelpers
+```
+
+## Security & Feature Detection (brief)
+
+### `generateRandomString` feature detection
+
+Context summary for `apps/pixel/src/lib/utils/index.ts`:
+
+- `generateRandomString`:
+  - Acts as a runtime-aware random string generator.
+  - Uses feature detection to choose between:
+    - Secure Web Crypto APIs when available.
+    - `Math.random` when secure APIs are not available.
+- Implications:
+  - The function adapts to the runtime environment’s capabilities.
+  - Callers receive random alphanumeric strings without needing to check for Web Crypto support themselves.
+- Scope:
+  - Intended for UI-level randomization such as keys or lightweight identifiers.
+  - The context does not provide additional guarantees beyond this behavior.

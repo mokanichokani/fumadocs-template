@@ -1,0 +1,185 @@
+---
+title: "BuySellTransaction_MS – Orchestration & Journey Services"
+description: "This page documents the service-layer implementations that orchestrate buy/sell transaction workflows in the BuySellTransaction_MS domain. It explains the scope of TransactionDetailService, EndorsementService, and BuySellTransactionService, their responsibilities around DTO↔entity mapping, repository and adapter interactions, and standardized response handling. The goal is to provide a comprehensive guide for understanding structure, usage patterns, and integration considerations within the application/service layer."
+---
+
+## Purpose & Scope
+This directory contains the concrete service-layer implementations that orchestrate buy/sell transaction workflows for the BuySellTransaction_MS domain. The services encapsulate business orchestration responsibilities such as handling transactions, quotations, proposals, endorsements, product-suggestion logs, journey steps, and OTP/ID generation, while coordinating persistence and adapter interactions. These responsibilities are explicitly described in the context and are concentrated in three service classes: `BuySellTransactionService`, `EndorsementService`, and `TransactionDetailService`.
+
+These services sit in the application/service layer and mediate between controllers or higher orchestration layers and the underlying repositories/adapters. The context indicates they coordinate DTO↔entity mapping using Mapster, serialize and deserialize payloads, and standardize responses via `GenericAPIResponse` or `GenericAPIResponce`. The service implementations apply validation, handle exceptions, and centralize logging so that higher layers can focus on request/response handling rather than business orchestration details.
+
+This documentation covers the overall purpose of the service implementation directory, the architectural role of the service layer, and the responsibilities of each service class. It documents observed patterns such as the Service layer pattern, Repository pattern with read/write separation, Adapter/Facade usage for external integration, and response envelope standardization. It also describes the integration boundaries between services, repositories, adapters, DTOs, and logging based on the provided context.
+
+Out of scope are controller-level routes, HTTP-specific concerns, and internal implementations of adapters or repositories. The details of external systems and their APIs are not covered, because the context only indicates that adapters exist and are invoked from the service layer. Method-level signatures, parameters, and return types are referenced only where explicitly provided in the context; otherwise, this documentation avoids inventing details.
+
+Architecturally, this directory is part of the core application services of the microservice and sits between presentation layers and infrastructure/persistence components. It enforces business orchestration and standardizes the flow of data between DTOs and domain entities, returning response envelopes to upstream callers for consistent error and success handling.
+
+## Quick Facts
+The service implementation directory is part of the application/service layer and contains three primary orchestration services. These services focus on business workflows and mediating between adapters and repositories. Patterns observed include the Service layer pattern for orchestration, Repository pattern for data access, Adapter/Facade for external integration, DTO/Mapper transformations using Mapster, and standardized response envelopes (`GenericAPIResponse`/`GenericAPIResponce`).
+
+The table below summarizes the core metadata and placement of the directory and its key service files. It draws strictly from the context and does not infer additional implementation details.
+
+| name | type | path | purpose | layer | patterns | notes | default | example |
+|---|---|---|---|---|---|---|---|---|
+| Implementations | Directory | Services/BuySellTransaction_MS/Services/Implementations | Contains service-layer implementations for buy/sell transaction orchestration | Application/Service layer | Service, Repository, Adapter/Facade, DTO/Mapper, Response envelope | Houses `BuySellTransactionService`, `EndorsementService`, `TransactionDetailService` | N/A | N/A |
+| Services | Directory | Services/BuySellTransaction_MS/Services | Core application services directory mediating business logic | Application/Service layer | Service, Repository, Adapter/Facade, Dependency Injection | Parent directory for service implementations | N/A | N/A |
+| buyselltransactionservice.cs | File | Services/BuySellTransaction_MS/Services/Implementations/buyselltransactionservice.cs | Implements `BuySellTransactionService` for transaction orchestration, lookups, and persistence coordination | Application/Service layer | Service, Repository, Adapter, DTO/Mapper, Response envelope, Async | Injects repositories, adapters, logger, config | N/A | Methods like `GetQuotationInfoAsync`, `IssuePolicyAsync` |
+| EndorsementService.cs | File | Services/BuySellTransaction_MS/Services/Implementations/EndorsementService.cs | Implements `EndorsementService` for endorsement workflows and integrations | Application/Service layer | Service, Repository, Adapter, DTO/Mapper, Response envelope, Async | Uses adapters for config/workflow/transactions | N/A | Methods like `HandleExecuteEndorsement`, `UpdateEndorsementRequest` |
+| TransactionDetailService.cs | File | Services/BuySellTransaction_MS/Services/Implementations/TransactionDetailService.cs | Implements `TransactionDetailService` for transaction detail workflows and persistence | Application/Service layer | Service, Repository (read/write), Adapter, DTO/Mapper, Response envelope, Async | Uses Mapster `.Adapt` and RandomNumberGenerator | N/A | Methods like `SaveQuotationDetailAsync`, `GenerateSummitQuoteId` |
+
+## Architecture/Structure
+The service implementations are organized under `Services/BuySellTransaction_MS/Services/Implementations` and act as the business orchestration layer for BuySellTransaction_MS. This placement indicates that these classes provide business logic and coordination, rather than handling HTTP-level concerns or raw data persistence. Each service coordinates workflows that require mapping between DTOs and entities, invoking repositories for data access, and calling adapters for external or cross-service integration.
+
+`BuySellTransactionService`, `EndorsementService`, and `TransactionDetailService` are peer components that focus on different parts of the domain. The context notes that they are responsible for transactions, quotations, proposals, endorsements, journey steps, OTP/ID generation, and related persistence. They share patterns such as standardized response envelopes (`GenericAPIResponse`/`GenericAPIResponce`), logging and error handling via logger dependencies, and consistent use of async/await for scalability.
+
+The service layer mediates between controllers (not described here) and repository/adapters. Adapters provide integration with external systems (product config, PAS transactions, workflow), while repositories manage read/write persistence. DTO↔entity mapping occurs in the service layer, often using Mapster `.Adapt`. Serialization and deserialization of payloads are also performed in these services, which is critical for interacting with adapters and repository payloads.
+
+The diagram below places the service implementations in the application layer and shows their conceptual relationships to adapters and repositories based on the context.
+
+```mermaid
+classDiagram
+  class Services_Implementations_Directory {
+    <<Directory>>
+    Services/BuySellTransaction_MS/Services/Implementations
+  }
+  class Services_Directory {
+    <<Directory>>
+    Services/BuySellTransaction_MS/Services
+  }
+  class BuySellTransactionService {
+    <<Service>>
+    Orchestrates buy/sell transactions
+  }
+  class EndorsementService {
+    <<Service>>
+    Orchestrates endorsement workflows
+  }
+  class TransactionDetailService {
+    <<Service>>
+    Orchestrates transaction detail workflows
+  }
+  class Adapters {
+    <<Adapter/Facade>>
+    External integrations
+  }
+  class Repositories {
+    <<Repository>>
+    Read/Write persistence
+  }
+
+  Services_Directory --> Services_Implementations_Directory : contains
+  Services_Implementations_Directory --> BuySellTransactionService
+  Services_Implementations_Directory --> EndorsementService
+  Services_Implementations_Directory --> TransactionDetailService
+  BuySellTransactionService --> Adapters : calls
+  BuySellTransactionService --> Repositories : reads/writes
+  EndorsementService --> Adapters : calls
+  EndorsementService --> Repositories : reads/writes
+  TransactionDetailService --> Adapters : calls
+  TransactionDetailService --> Repositories : reads/writes
+```
+
+## Key Components
+Each service implementation file concentrates orchestration logic for a specific set of domain concerns. Although the full method signatures are not provided in the context, the listed method names and behaviors indicate broad responsibilities that span validation, mapping, repository interaction, adapter calls, and response envelope handling. These services are asynchronous, and they standardize error handling and logging for consistent behavior across workflows.
+
+`BuySellTransactionService` focuses on transaction orchestration and related lookups, including quotations, proposals, journeys, and lead details. It validates input, maps DTOs to domain entities, enriches data via adapter calls, and persists or retrieves data via `_commonRepository` and `_buySellTransactionRepository`. It uses JSON parsing and mapping and resolves localized messages via `_messageWrapper` while logging errors.
+
+`EndorsementService` focuses on endorsement workflows, including executing endorsements, saving calculation output values, resubmission, updating requests, and workflow application persistence. It orchestrates adapters such as product config and workflow adapters, deserializes JSON payloads, validates input DTOs, and returns `GenericAPIResponse<T>` envelopes. It uses consistent async/await patterns and centralized logging with helper utilities.
+
+`TransactionDetailService` manages transaction details such as quotation details, proposal forms, product-suggestion logs, journey steps, OTP verification, and ID generation. It depends on repositories for read/write operations, adapters for external calls, and utility helpers like `RandomNumberGenerator` and `DateTimeHelper`. It uses Mapster `.Adapt` for DTO↔entity mapping and returns `GenericAPIResponce` envelopes with centralized error handling.
+
+### Component Summary Table
+| component | type | responsibilities | primary domain concerns | mapping/serialization | repositories/adapters used | response envelope | logging/error handling | example usage |
+|---|---|---|---|---|---|---|---|---|
+| BuySellTransactionService | Class | Validates requests, maps DTOs to entities, coordinates repository reads/writes, adapter enrichment, localized message resolution | Transactions, quotations, proposals, journeys, leads, issuance, delete operations | JSON parsing/mapping; DTO↔entity mapping; uses `JsonNode`/`JObject` | `_commonRepository`, `_buySellTransactionRepository`, multiple adapters, `_messageWrapper`, configuration, logger | `GenericAPIResponse` | Try/catch and centralized logging via `_logger` and message wrapper | Methods such as `GetQuotationInfoAsync`, `IssuePolicyAsync`, `SaveUpdateProposalAsync` |
+| EndorsementService | Class | Validates input dictionaries/DTOs, orchestrates endorsement operations, persists workflow data, merges output parameters | Endorsements, STP validation, workflow applications, execution/rollback | JSON serialization/deserialization via `JObject` and `JsonConvert` | Adapters for product config, PAS, workflow; repositories/unit-of-work | `GenericAPIResponse<T>` | Logging with `_logger.LogAsyncFireAndForget` and try/catch | Methods such as `HandleExecuteEndorsement`, `UpdateEndorsementRequest` |
+| TransactionDetailService | Class | Creates/updates domain records, handles OTP verification and ID generation, orchestrates journey steps | Quotation mappings, proposal forms, product-suggestion logs, journey status | Mapster `.Adapt` DTO↔entity mapping; serialization utilities | Read/write repositories via `GetReadRepository`/`GetWriteRepository`; adapters | `GenericAPIResponce` | Try/catch with logging helpers | Methods such as `SaveQuotationDetailAsync`, `GenerateSummitQuoteId` |
+
+### Code Examples
+Code snippets are available for the service files, but the snippet contents are not included in the provided context. As a result, detailed code examples cannot be reproduced here without risking inaccuracies. When referencing these files directly, use the paths listed in the manifest:
+
+- `Services/BuySellTransaction_MS/Services/Implementations/buyselltransactionservice.cs`
+- `Services/BuySellTransaction_MS/Services/Implementations/EndorsementService.cs`
+- `Services/BuySellTransaction_MS/Services/Implementations/TransactionDetailService.cs`
+
+## Usage/Integration
+The service-layer implementations are intended to be called by controllers or higher-level orchestrators that manage request/response handling. Callers typically pass DTOs or request models into the services, which then validate and map the data, coordinate persistence, and return standardized response envelopes. The context emphasizes asynchronous method usage (`async`/`await`), ensuring that service calls remain non-blocking and suitable for high-throughput application scenarios.
+
+Integration with adapters and repositories is a central aspect of these services. The service layer maps DTOs to entities, performs JSON serialization/deserialization for adapter payloads, and invokes repositories for persistence. Adapters are used for external integrations such as product configuration or transaction workflows, while repositories handle read/write operations. This structure allows controllers to receive a unified `GenericAPIResponse` or `GenericAPIResponce` rather than having to assemble responses themselves.
+
+Consuming layers should interpret `GenericAPIResponse` or `GenericAPIResponce` as a standardized envelope that includes success/failure status and payload content. Since method signatures are not fully available, the guidance remains conceptual: pass validated DTOs to the service, await the response, and inspect the envelope status and message to determine the outcome. Logging and error handling occur within the service layer, which streamlines controller logic and centralizes error reporting.
+
+### Conceptual Sequence Diagram
+```mermaid
+sequenceDiagram
+  participant Controller as Controller/Higher Layer
+  participant BuySellTransactionService as BuySellTransactionService
+  participant EndorsementService as EndorsementService
+  participant TransactionDetailService as TransactionDetailService
+  participant Repositories as Read/Write Repositories
+  participant Adapters as External Adapters
+
+  Controller->>BuySellTransactionService: Call async method with DTO
+  BuySellTransactionService->>Repositories: Read/Write data
+  BuySellTransactionService->>Adapters: Enrich or validate via adapter
+  BuySellTransactionService-->>Controller: GenericAPIResponse
+
+  Controller->>EndorsementService: Call async method with DTO
+  EndorsementService->>Adapters: Workflow/transaction adapters
+  EndorsementService->>Repositories: Persist endorsement data
+  EndorsementService-->>Controller: GenericAPIResponse<T>
+
+  Controller->>TransactionDetailService: Call async method with DTO
+  TransactionDetailService->>Repositories: Persist/read details
+  TransactionDetailService->>Adapters: External helper calls
+  TransactionDetailService-->>Controller: GenericAPIResponce
+```
+
+## Dependencies/Relationships
+The service implementations depend on repositories for persistence, adapters for external integration, DTOs/entities for data transport, and response envelopes for standardized outputs. These dependencies are resolved via dependency injection as indicated by constructor injection in the context. The services also rely on logging frameworks and configuration providers to support error handling and operational observability.
+
+Mapping and serialization occur within the service layer. DTO↔entity mapping is performed using Mapster (`.Adapt`) in `TransactionDetailService`, and JSON serialization/deserialization is performed across services using `System.Text.Json` and `Newtonsoft.Json`. These mappings ensure that external adapters and repositories receive correctly structured data, while callers receive consistent response envelopes.
+
+The service layer acts as a mediator, ensuring that repositories and adapters are not called directly by controllers. This mediator pattern supports consistent validation, error handling, and logging practices across workflows. The dependency flow is unidirectional: controllers call services; services call repositories and adapters; services return response envelopes to controllers.
+
+```mermaid
+flowchart TD
+  Controller[Controller/Higher Layer]
+  ServiceLayer[Service Implementations]
+  BuySell[BuySellTransactionService]
+  Endorsement[EndorsementService]
+  TransactionDetail[TransactionDetailService]
+  Repos[Read/Write Repositories]
+  Adapters[External Adapters]
+  DTOs[DTOs/Entities]
+  Response[GenericAPIResponse/GenericAPIResponce]
+
+  Controller --> ServiceLayer
+  ServiceLayer --> BuySell
+  ServiceLayer --> Endorsement
+  ServiceLayer --> TransactionDetail
+  BuySell --> Repos
+  Endorsement --> Repos
+  TransactionDetail --> Repos
+  BuySell --> Adapters
+  Endorsement --> Adapters
+  TransactionDetail --> Adapters
+  BuySell --> DTOs
+  Endorsement --> DTOs
+  TransactionDetail --> DTOs
+  BuySell --> Response
+  Endorsement --> Response
+  TransactionDetail --> Response
+```
+
+## Error Handling/Edge Cases
+Error handling is centralized within the service implementations. The context indicates that try/catch blocks are used consistently, and logging helpers (`_logger`, `LogAsyncFireAndForget`, and related logging utilities) are invoked to capture errors. Responses are returned through standardized `GenericAPIResponse` or `GenericAPIResponce` envelopes, which encapsulate success or failure results in a consistent structure.
+
+The services validate inputs before performing repository or adapter operations. When validation fails, the response envelope can be used to communicate error messages to the calling layer. Additionally, errors related to JSON parsing/serialization or adapter failures are handled in the service layer, allowing the controller to remain thin and focused on HTTP concerns.
+
+Consumers should interpret failure envelopes as authoritative indicators of operation outcome. Since the context does not provide explicit error types or codes, the guidance remains conceptual: check the envelope status and message before assuming success, and use logging output to trace operational issues. If a consumer intends to implement retries, it should do so based on the envelope status and on awareness of adapter and repository idempotency constraints, which are not described in this context.
+
+## Related Components
+The service implementation directory is part of the broader `Services/BuySellTransaction_MS/Services` directory, which functions as the core application services layer for the microservice. This parent directory contains business logic components and likely includes other service-related classes and interfaces not described in the provided context.
+
+Controllers and infrastructure components are adjacent in the overall architecture but not detailed here. Controllers typically call into these services, while repositories and adapters are injected into the service layer. For more details about request/response models, persistence schemas, or external system integrations, readers should consult the repository and adapter directories associated with this microservice, as well as any controller layers that invoke these services. Detailed context for those components is not available in the provided evidence and is therefore not documented here.

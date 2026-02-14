@@ -1,0 +1,9 @@
+{
+  "title": "Backend Shared Infrastructure",
+  "pages": [
+    "src-modules-global",
+    "src-modules-extra-license",
+    "src-modules-extra-license-entity",
+    "apps-kotler-src"
+  ]
+}

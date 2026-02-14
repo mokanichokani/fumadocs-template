@@ -1,0 +1,224 @@
+---
+title: "Common_MS – DB Scripts, Bulk Operations & Notifications"
+description: "This page documents the service and repository implementations that coordinate database scripting/deployment, bulk and batch operations, upload/validation flows, common microservice utilities, and notification orchestration in Common_MS. It explains how the application/service layer facades and the shared repository work together, what components exist in this directory, and how they integrate with data access helpers and external adapters. The goal is to provide a comprehensive understanding of responsibilities, structure, and integration points for developers maintaining or extending these services."
+---
+
+## Purpose & Scope
+
+The Common_MS implementation directory contains application/service-layer facades that centralize business orchestration for database scripts and deployment, bulk and batch processing, upload and validation workflows, outbound API bulk calls, and notifications. The services in this directory exist to consolidate cross-cutting responsibilities such as validation, mapping, logging, and standardized response shaping so that controllers can invoke a consistent set of operations without directly coupling to persistence or external integrations.
+
+These components play a mediator role between higher-level entry points (such as controllers or API endpoints) and infrastructure concerns like Entity Framework Core, DBHelper/Npgsql operations, and HTTP-based adapters. The code here is structured as service classes that aggregate dependencies, define asynchronous orchestration flows, and produce DTO or wrapper results (for example, `GenericAPIResponse<T>`). The single repository component in this directory, `CommonSharedRepository`, encapsulates shared configuration persistence and provides generic async querying over EF Core `DbSet<T>`.
+
+This documentation covers the service/facade classes and the shared repository implementation available in `Services/Common_MS/Services/Implementation`. It describes the architectural patterns, responsibilities, dependencies, and expected integration flows based strictly on the provided context. It includes `CommonMicroService`, `DBScriptService`, `BulkUploadService`, `NotificationService`, `BatchService`, `BulkApiCallService`, and `CommonSharedRepository`.
+
+Out of scope are controller layer implementations, DTO definitions located in other directories, and concrete external systems. The service layer depends on adapters (for example, API clients and configuration adapters), but those adapters are not defined here and thus are only referenced at the interface or dependency level. Behavior that is not explicit in the provided context is intentionally described at an architectural level, and concrete method signatures are not expanded beyond what is present in the evidence.
+
+## Quick Facts
+
+The following table summarizes core metadata and architectural characteristics for the Common_MS implementation directory. When a class or method inventory is not explicitly provided in the context, the limitation is noted.
+
+| Attribute | Value | Description | Evidence Source | Notes/Limitations |
+| --- | --- | --- | --- | --- |
+| Page Category | Application/Service Implementation | Service-layer façade and repository implementations for Common_MS | Directory context | Applies to this directory only |
+| Architectural Layer | Service/Application Layer | Service facades mediate between controllers and data access helpers | Directory context | One repository component is included |
+| Dominant Domains | DB scripts, bulk/batch, uploads/validation, notifications, common utilities | Core responsibilities across the services | Directory context | Detailed workflows depend on external DTOs/adapters |
+| Design Patterns | Service/Facade, Repository, Dependency Injection, Adapter | Patterns explicitly described in context | Directory context, file contexts | Patterns inferred from dependency injection and repository usage |
+| Data Access Helpers | EF Core, DBHelper, Npgsql | Services use EF Core and Npgsql/DBHelper utilities | `CommonMicroService`, `DBScriptService`, `CommonSharedRepository` contexts | Implementation details for helpers not in this directory |
+| Response Conventions | `GenericAPIResponse<T>` | Standardized wrapper for service responses | Multiple file contexts | Exact structure of `GenericAPIResponse<T>` not shown |
+| Mapping/Projection | Mapster (`Adapt`) | DTO/entity mapping in service methods | `CommonMicroService`, `BulkUploadService` contexts | Mapster configuration not shown |
+| Async Orchestration | `async/await` | Service methods are asynchronous and return `Task` results | All service file contexts | Full method signatures not provided |
+| External Integrations | Adapters and HTTP clients | API/config adapters and HTTP client usage in services | `DBScriptService`, `BulkApiCallService`, `NotificationService` contexts | Adapter definitions not in this directory |
+
+## Architecture/Structure
+
+The implementation layer is organized around service/facade classes that coordinate domain workflows, with a single shared repository for configuration persistence. Each service class follows a constructor-injection model, accepting a dependency container or configuration adapters, and exposes asynchronous public methods that orchestrate calls to repositories or external adapters. This design encapsulates business logic and cross-cutting concerns (logging, validation, mapping, and response shaping) into reusable application-level units.
+
+The architectural boundary here is the application/service layer. Controllers or API entry points invoke these services, and the services in turn interact with data access helpers such as EF Core (via repositories), DBHelper/Npgsql (for direct SQL/script operations), or external HTTP clients. The `CommonSharedRepository` provides a persistence abstraction for shared configuration entities so that service layer code does not directly manipulate EF Core `DbContext` instances.
+
+The directory aligns with multiple domains: database scripting and deployment (`DBScriptService`), common cross-cutting CRUD/lookup and validation (`CommonMicroService`), upload and eligibility workflows (`BulkUploadService`), batch orchestration (`BatchService`), outbound HTTP bulk operations (`BulkApiCallService`), and notification coordination (`NotificationService`). These domains are cohesive because they all represent common infrastructure or orchestration services used across the microservice.
+
+### Structural Diagram
+
+```mermaid
+classDiagram
+class CommonMicroService {
+  <<Service>>
+}
+class DBScriptService {
+  <<Service>>
+}
+class BulkUploadService {
+  <<Service>>
+}
+class NotificationService {
+  <<Service>>
+}
+class BatchService {
+  <<Service>>
+}
+class BulkApiCallService {
+  <<Service>>
+}
+class CommonSharedRepository {
+  <<Repository>>
+}
+
+CommonMicroService --> CommonSharedRepository : uses shared persistence
+DBScriptService --> CommonSharedRepository : config lookups
+BulkUploadService --> CommonSharedRepository : read operations
+NotificationService --> CommonSharedRepository : filtered queries
+BatchService --> CommonSharedRepository : lookup data
+BulkApiCallService --> CommonSharedRepository : configuration access
+```
+
+The diagram emphasizes the service/facade classes as primary entry points. The concrete dependencies shown are conceptual based on repository usage patterns in the context. Exact method-level interactions are not enumerated because signatures are not fully provided.
+
+## Key Components
+
+The key components in this directory are the service/facade classes and a single repository implementation. Each service is responsible for a specific orchestration domain and returns standardized response wrappers. These services typically accept DTOs or primitives, build predicates or parameter sets, perform repository or helper calls, and map entities into DTOs before returning results. All services follow asynchronous patterns (`async/await`), and most include structured logging and error handling, ensuring consistent operational behavior across the microservice.
+
+A shared theme across components is the use of `GenericAPIResponse<T>` as a response wrapper. This indicates that services aim to standardize status, message, and payload formatting for downstream consumers. Mapping and filtering are implemented using Mapster and predicate builders (such as `PredicateBuilder`), showing a layered approach that separates query composition from persistence execution.
+
+### Component Reference Table
+
+| Component Name | Type (Service/Repository) | Primary Responsibility | Key Domains | Dependencies/Integrations | Outputs/Responses | Notes/Limitations |
+| --- | --- | --- | --- | --- | --- | --- |
+| `CommonMicroService` | Service | Centralized cross-cutting orchestration for CRUD, lookup, bulk operations, validation, mapping, and logging | Common utilities, bulk operations | Repositories, adapters, Mapster, EF Core, Npgsql COPY | `GenericAPIResponse<T>` | Extensive method set; full signatures not in context |
+| `DBScriptService` | Service | Locate, prepare, validate, and execute DB scripts; build ZIP/base64 payloads; direct deployment | DB scripts, deployment | DBHelper, Npgsql, config adapters, ZipArchive | DTO responses (e.g., `dbscriptresp`) | Specific DTOs listed; method details summarized |
+| `BulkUploadService` | Service | Retrieve upload templates, columns, validation rules, and eligibility rules | Upload/validation, batch metadata | Repositories, Mapster, DBHelper | `GenericAPIResponse<T>` | Eligibility SQL execution mentioned without full signature |
+| `NotificationService` | Service | Retrieve notification type master data; orchestrate notification dependencies | Notifications | Repositories, adapters, API calling, logging | `GenericAPIResponse<List<notificationtypemaster>>` | Only two methods described in context |
+| `BatchService` | Service | Orchestrate batch eligibility, batch type retrieval, reference ID selection | Batch processing | Repositories, BatchRepository | DTOs/operation results | Thin orchestration; minimal method set provided |
+| `BulkApiCallService` | Service | Send bulk/grouped HTTP requests and map responses | Bulk API calls | HttpClient/API client, JSON serializers | `GenericAPIResponse<T>` | Two main methods described in context |
+| `CommonSharedRepository` | Repository | Shared configuration persistence with generic async query methods | Shared configuration | EF Core `WriteDbContext` | `Task<List<T>>`, `Task<T>` | Generic repository methods only |
+
+### CommonMicroService
+
+`CommonMicroService` acts as a centralized service/facade for cross-cutting functions in Common_MS. The context explicitly lists numerous asynchronous methods, including `DeleteMasterKeywordValuesAsync`, `GetMasterKeywordValuesAsync`, `GetConfigDataSourceAsync`, `GetFieldValueCodeMastersAsync`, `BulkCopyAsync`, and several others. These methods accept DTOs or primitive inputs, construct filters (including EF Core `EF.Functions.JsonContains` and `PredicateBuilder`-style predicates), and invoke collaborators such as `_commonGenericRepository`, `_messageWrapper`, and `_productAdapter`.
+
+This service uses Mapster for DTO mapping and returns standardized `GenericAPIResponse<T>` results. It includes bulk operations via Npgsql COPY (`BeginTextImport`), indicating that it directly handles streaming bulk inserts for performance. Logging and error handling are centralized, suggesting a consistent approach to diagnostics across many asynchronous operations.
+
+### DBScriptService
+
+`DBScriptService` orchestrates database script execution and deployment, including SQL/DDL generation and synchronization operations. The service creates Npgsql parameters, calls `DBHelper` for query execution, and packages generated SQL into in-memory ZIP archives which are returned as base64 payloads. It also supports direct deployment flows where generated archives are sent to external endpoints via adapters.
+
+Public methods include `CopyProduct`, `DeleteProduct`, `RunArchiveJob`, `DownloadScript`, `DownloadFullScriptV1`, `DirectDeployment`, `GenerateAuditLogScript`, `GenerateDDLChangeLogScript`, `GetAllSchema`, and `GetSchemaTable`. Responses are mapped into DTOs such as `dbscriptresp` and `dbmodifiedtableresp`, and structured logging is applied to track errors and audit/deployment events.
+
+### BulkUploadService
+
+`BulkUploadService` coordinates upload template retrieval, validation rule acquisition, batch metadata queries, and eligibility rule execution. The service constructs predicates to filter records, invokes repository read methods like `GetFilteredRecordsAsync` and `GetAllFilteredDataNewAsync`, and maps entities to DTOs (e.g., `uploadtemplatedto`, `uploadtemplatecolumndto`, `batcheligibilityruledto`) using Mapster.
+
+The service also executes eligibility SQL (as referenced by `ExecuteEligibilityRuleAsync`), which returns reference IDs or eligibility results via `GenericAPIResponse<T>`. It reads contextual headers such as `RegCode` and `claimUserId` through `IHttpContextAccessor`, indicating reliance on request-scoped metadata for filtering or auditing.
+
+### NotificationService
+
+`NotificationService` is responsible for retrieving notification type master data and coordinating notification dependencies through injected adapters. It exposes `GetNotificationTypeMaster` as a public asynchronous method, which wraps results in `GenericAPIResponse<List<notificationtypemaster>>`. Internally, it uses a helper method `GetNotificationMasterAsync` to query the generic repository for active, non-deleted records and optionally filters by `loginType`.
+
+The class applies logging through `_logger.LogAsyncFireAndForget` and structures error responses with metadata and message identifiers. The context notes a redundant try/catch that rethrows and an unused `CancellationToken`, which indicates that error handling exists but may include minor redundancies.
+
+### BatchService
+
+`BatchService` orchestrates batch domain operations and is described as a thin service layer over repository calls. It retrieves batch eligibility rules (`GetBatchEligibilityRulesAsync`), fetches batch type masters (`GetAllBatchTypeMastersAsync`), and obtains reference IDs from eligibility rules (`GetReferenceIdsFromEligibilityRuleAsync`). The service relies on repository abstractions and returns DTOs or operation results, maintaining consistency with async orchestration patterns.
+
+The dependencies include a `BatchServiceDep` container and repositories such as `_repository`, `_commonGenericRepository`, and `BatchRepository`. This indicates a unit-of-work or repository pattern collaboration, with minimal business logic embedded in the service methods themselves.
+
+### BulkApiCallService
+
+`BulkApiCallService` implements outbound HTTP orchestration for bulk/grouped operations. It serializes request payloads to JSON, posts them via an injected API client, checks HTTP status codes, deserializes successful responses into DTOs, and wraps results in `GenericAPIResponse<T>`. It exposes methods for generic record payload posting and for rate-table upload/validation flows (`ratetabledatainput` to `ratetableuploadresponsedto`).
+
+Dependencies include `HttpClient`, `CommonConfigAdapter`, `messageWrapper`, and JSON serialization utilities (`JsonConvert` and `JsonSerializer` with `CommonUtils` options). Error handling includes mapping errors into `messagedto` objects when HTTP responses are unsuccessful.
+
+### CommonSharedRepository
+
+`CommonSharedRepository` is the single repository implementation in this directory. It encapsulates EF Core access via a `WriteDbContext` and provides generic async query methods such as `GetAllAsync<T>()`, `GetSingleAsync<T>(Expression<Func<T,bool>>)` and `GetAllByAsync<T>(Expression<Func<T,bool>>)`. These methods query `DbSet<T>` and return results via `ToListAsync` or `FirstOrDefaultAsync`.
+
+The repository follows the Repository and Dependency Injection patterns, providing a consistent interface for the service layer to retrieve shared configuration entities without directly referencing EF Core in the service classes.
+
+## Usage/Integration
+
+Service-layer components in this directory are designed to be invoked by controllers or other application entry points. Each service is built around constructor injection of dependencies, so typical usage involves registering these services and their dependencies with the dependency injection container and invoking asynchronous methods within controller actions. The services accept DTOs or primitive parameters, build internal filters, and return standardized response wrappers to facilitate consistent API responses.
+
+Integration patterns are domain-specific. For example, a controller handling bulk uploads would call `BulkUploadService` to retrieve templates and validation rules, then call `BulkApiCallService` or `CommonMicroService` for bulk operations. A controller performing database script operations would invoke `DBScriptService` to generate scripts or execute deployment flows. Notification dispatch logic would call `NotificationService` to retrieve notification types before handing off to adapters for actual dispatching.
+
+### Representative Orchestration Sequence
+
+```mermaid
+sequenceDiagram
+participant Controller
+participant BulkUploadService
+participant CommonMicroService
+participant BulkApiCallService
+participant DBHelper
+participant Adapter
+participant NotificationService
+
+Controller->>BulkUploadService: GetUploadTemplateAsync / GetUploadTemplateValidationRulesAsync
+BulkUploadService->>DBHelper: ExecuteQuery / filtered read
+BulkUploadService-->>Controller: GenericAPIResponse<T>
+Controller->>CommonMicroService: BulkCopyAsync / lookup methods
+CommonMicroService->>DBHelper: Npgsql COPY / repository calls
+CommonMicroService-->>Controller: GenericAPIResponse<T>
+Controller->>BulkApiCallService: POST bulk payload
+BulkApiCallService->>Adapter: HttpClient POST
+BulkApiCallService-->>Controller: GenericAPIResponse<T>
+Controller->>NotificationService: GetNotificationTypeMaster
+NotificationService-->>Controller: GenericAPIResponse<List<notificationtypemaster>>
+```
+
+This sequence illustrates the layering: controllers invoke services, services rely on DB helpers or external adapters, and results are standardized through `GenericAPIResponse<T>`. The specific parameters and payload structures are defined by DTOs referenced in the service implementations.
+
+### Integration Scenarios
+
+| Scenario | Trigger/Entry Point | Primary Service(s) | Supporting Components | Data Access/External Integration | Expected Outcome | Notes/Limitations |
+| --- | --- | --- | --- | --- | --- | --- |
+| DB script generation | Controller request to download scripts | `DBScriptService` | `DBHelper`, config adapters | Npgsql, ZIP/base64 generation | Script archive returned in DTO | Actual DTO fields not shown |
+| Bulk upload template retrieval | Controller request to fetch templates | `BulkUploadService` | `CommonGenericRepository`, Mapster | EF Core repositories | Template DTOs wrapped in `GenericAPIResponse` | Full DTO definitions not present |
+| Batch eligibility lookup | Controller request for batch rules | `BatchService` | `BatchRepository` | Repository queries | Eligibility rules list | Exact query filters not shown |
+| Bulk API validation | Controller invokes bulk API integration | `BulkApiCallService` | API client, JSON serializers | HTTP POST | Response DTO mapped or error message | URL/config values in adapters not shown |
+| Notification type list | Controller for notification metadata | `NotificationService` | `CommonGenericRepository` | EF Core query | List of `notificationtypemaster` | Actual dispatch logic outside this directory |
+
+### Usage Examples
+
+Detailed code examples are not available in the provided context. The presence of code snippets is acknowledged by file paths, but the snippet content is not included in the evidence. Therefore, concrete method signatures and parameter lists are not reproduced here. When using these services, consult the service class files listed in the context and follow their asynchronous patterns and `GenericAPIResponse<T>` return structures.
+
+## Dependencies/Relationships
+
+The service layer components are tightly coupled to a set of shared dependencies: repositories (`CommonGenericRepository`, `CommonSharedRepository`), adapters for configuration and API calls, and data access helpers like EF Core, Npgsql, and DBHelper. The common pattern is that services compose these dependencies to implement workflows, while keeping persistence logic encapsulated in repositories and external integration details encapsulated in adapters.
+
+Dependency injection is central to these classes. Each service exposes a constructor that accepts a dependency container (e.g., `DBScriptDep`, `BulkUploadServiceDep`, `BatchServiceDep`, `BulkApiCallDep`, `NotificationDep`), which aggregates repositories, configuration, logging, and adapters. This allows higher-level composition and testing without directly instantiating dependencies inside the service classes.
+
+The shared repository (`CommonSharedRepository`) provides generic async retrieval methods and is used conceptually by services that need shared configuration. This abstraction keeps EF Core usage out of service logic and maintains a clean separation between orchestration and persistence. External adapters (API clients, configuration adapters) further isolate integrations from the core service logic.
+
+### Dependency Flow Diagram
+
+```mermaid
+flowchart TD
+  A[Controller/API Endpoint] --> B[Service Facades]
+  B --> C[CommonSharedRepository]
+  B --> D[CommonGenericRepository]
+  B --> E[DBHelper/Npgsql]
+  B --> F[Adapters/HttpClient]
+  C --> G[WriteDbContext / EF Core]
+  D --> G
+  E --> H[Database]
+  F --> I[External APIs]
+```
+
+This flowchart summarizes the architectural roles observed in the context: controllers call services, services delegate to repositories and helpers, and integrations are handled via adapters or DB helpers. Exact method-level dependencies are not enumerated due to limited evidence.
+
+## Error Handling/Edge Cases
+
+The services consistently wrap results in `GenericAPIResponse<T>`, which implies a standardized approach to error reporting and status signaling. Error handling is implemented through try/catch blocks and logging (for example, `_logger.LogAsyncFireAndForget` in multiple services). This indicates a central approach to logging errors while still returning structured responses to the caller.
+
+For bulk and batch operations, potential error scenarios include invalid input templates, eligibility rule execution failures, partial processing results, or database exceptions during Npgsql COPY operations. `CommonMicroService` specifically references Npgsql COPY and predicate building, which can produce errors when invalid data types or schema mismatches occur. `DBScriptService` can encounter issues with script generation or deployment, including Npgsql errors, ZIP generation failures, or remote deployment errors.
+
+Notification workflows can fail if template or notification type master records are missing or if adapters fail. `NotificationService` explicitly handles exceptions by wrapping them into structured responses with logging. Bulk API calls can fail due to HTTP errors, in which case `BulkApiCallService` maps errors into `messagedto` structures. The exact retry policies or idempotency logic are not specified in the provided context, so those behaviors should be verified directly in code if they exist.
+
+Because concrete exception types, retry strategies, and validation rules are not fully described in the available evidence, developers should review the service method implementations for specific edge-case handling. Where those details are not present, this documentation intentionally refrains from inferring additional behavior.
+
+## Related Components
+
+This implementation directory is part of a broader Common_MS service layer, which interacts with controllers and infrastructure layers. The related components include controller-level entry points (not shown here), DTOs and entity models used by service methods, repository implementations and adapters used to access databases and external APIs, and configuration systems used for endpoints and feature toggles.
+
+The context explicitly mentions that the overall `Services/Common_MS/Services` directory hosts other shared application/service components and helpers, including external integration orchestration, caching, and DTO transformation utilities. Readers looking for DTO definitions, repository implementations beyond `CommonSharedRepository`, or adapter implementations should navigate to adjacent directories in the codebase where those artifacts are defined.
+
+Only components present in the provided context are named in this documentation. For dependencies like `CommonGenericRepository`, `ApiConfigAdapter`, or `ProductConfigAdapter`, consult their respective directories and documentation to understand configuration and integration details.

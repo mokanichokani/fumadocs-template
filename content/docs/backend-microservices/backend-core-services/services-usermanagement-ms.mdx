@@ -1,0 +1,217 @@
+---
+title: "UserManagement_MS – Overview, Controllers & Services"
+description: "This page documents the UserManagement microservice’s controllers and service-layer implementations, covering how HTTP endpoints are orchestrated and how business logic for users and partners is coordinated. It explains component responsibilities, architectural placement in the presentation and application layers, and the main interaction patterns such as DTO mapping, authentication flows, and cache inspection endpoints. The scope focuses on the controllers and core services in this microservice and how they integrate with repositories, adapters, and utilities."
+---
+
+## Purpose & Scope
+The UserManagement microservice provides the API surface and service-layer orchestration for user and partner domains, including authentication and token lifecycle handling, user CRUD and operational actions, partner lifecycle management, and in-memory cache inspection endpoints. The controllers in this microservice implement the HTTP boundary by accepting requests, managing routing and model binding, and returning DTO-wrapped responses. The service layer implements the core orchestration logic, coordinating repositories, external API integrations, token utilities, and mapping between DTOs and internal entities.
+
+The documentation focuses on the presentation/API layer (ASP.NET Core MVC controllers) and the application/service layer. The controller directory is explicitly described as the location for thin orchestration layers that forward requests to injected services and return GenericAPIResponse-wrapped payloads. The service-layer directory is described as the primary façade for user and partner business logic, coordinating persistence, validation, and external integrations such as external authentication providers and learning portal APIs.
+
+Coverage includes authentication flows, token refresh orchestration, user CRUD and attribute upsert logic, partner CRUD and activation semantics, and cache inspection and administration endpoints. The architecture emphasizes dependency injection, async action methods, DTO mapping, and response wrappers for consistent API responses. The presence of a base authentication controller implies shared authentication logic and template-method style reuse across derived controllers.
+
+Out of scope items include detailed repository implementations, actual DTO definitions, and full configuration details of the infrastructure layer. The composition root is referenced only to explain how DI wiring and host configuration relate to the controllers and services. If additional repository, DTO, or adapter files are required for deeper behavior descriptions, they must be consulted directly because they are not provided in the available context.
+
+## Quick Facts
+The following table captures the primary metadata and architectural highlights visible from the provided context. It summarizes layer placement, main domains, and cross-cutting patterns such as response wrapping and token management.
+
+| Attribute | Value | Description | Evidence Source |
+| --- | --- | --- | --- |
+| Microservice | UserManagement_MS | Microservice focused on user and partner management, authentication, and cache operations | Controller directory description; service directory description |
+| Presentation/API Layer | ASP.NET Core MVC Controllers | Controllers manage HTTP input, routing, model binding, and return DTO-wrapped responses | Controller directory description; ManageUsersController.cs; AuthController; PartnerManagementController; CustomerCacheController |
+| Application/Service Layer | Service/Facade Implementations | Orchestrates business logic, repositories, external API integrations, DTO mapping, and standardized responses | Service directory description; UserService; PartnerManagementService |
+| Primary Domains | Authentication, User Management, Partner Management, Cache Inspection | Explicitly listed in controller directory summary | Controller directory description |
+| Common Patterns | MVC Controller, Dependency Injection, Service Layer, Repository/Unit of Work, DTO Mapping, Response Wrapping | Patterns are explicitly noted in directory and file summaries | Controller directory; service directory; UserService; PartnerManagementService |
+| Token Handling | JWT/Refresh Token orchestration | Controllers and services reference token flows and JWT handling | Controller directory summary; AuthBaseController; UserService |
+| Response Wrapping | `GenericAPIResponse<T>` | Controllers and services return standardized responses | ManageUsersController; PartnerManagementController; CustomerCacheController; UserService; PartnerManagementService |
+| Composition Root | ProgramUser + ServiceCollection extensions | DI and middleware configuration for the microservice | Composition root directory description |
+
+## Architecture/Structure
+The UserManagement microservice is structured around a clear separation of responsibilities: controllers handle HTTP-level concerns, while service-layer implementations orchestrate domain logic and integrations. The controller directory is described as the presentation/API layer and explicitly acts as a thin delegation layer. Controllers accept HTTP inputs, apply routing and validation attributes, and pass DTOs to services. Services perform the heavy orchestration: persistence via repositories, DTO-to-entity mapping, and external API invocations for authentication and related workflows.
+
+A base authentication controller (`AuthBaseController`) centralizes shared authentication operations such as credential/claim validation, JWT generation, token refresh, and standardized error handling. Controllers that handle authentication and token workflows can inherit this base behavior, reducing duplication and enforcing consistent auth response patterns. The architecture thus leverages a template-method style pattern for auth workflows while keeping presentation controllers focused on HTTP orchestration.
+
+Service classes such as `UserService` and `PartnerManagementService` are application-layer facades that coordinate multiple dependencies. The `UserService` is explicitly described as comprehensive, coordinating CRUD operations, token flows, external API calls, and utility helpers. `PartnerManagementService` focuses on partner lifecycle management, including activation, soft-delete semantics, and attribute management, and it standardizes response creation through `GenericAPIResponse<T>`.
+
+The composition root (ProgramUser and related ServiceCollection extension) wires controllers, services, repositories, and middleware. This wiring enforces dependency injection and allows controllers and services to remain focused on their responsibilities without manual instantiation of dependencies.
+
+### Structural Relationships (Class Diagram)
+```mermaid
+classDiagram
+  class AuthBaseController {
+    <<Controller>>
+    +auth helper methods
+  }
+  class AuthController {
+    <<Controller>>
+    +authentication endpoints
+  }
+  class ManageUsersController {
+    <<Controller>>
+    +user management endpoints
+  }
+  class PartnerManagementController {
+    <<Controller>>
+    +partner endpoints
+  }
+  class CustomerCacheController {
+    <<Controller>>
+    +cache inspection endpoints
+  }
+  class UserService {
+    <<Service>>
+    +user CRUD/auth/token orchestration
+  }
+  class PartnerManagementService {
+    <<Service>>
+    +partner lifecycle orchestration
+  }
+  class ProgramUser {
+    <<CompositionRoot>>
+    +DI wiring and host configuration
+  }
+
+  AuthController --|> AuthBaseController : inherits common auth behavior
+  ManageUsersController --> UserService : delegates business logic
+  AuthController --> UserService : delegates auth workflows
+  PartnerManagementController --> PartnerManagementService : delegates partner logic
+  CustomerCacheController --> IMemoryCacheService : delegates cache operations
+  ProgramUser --> AuthController : DI registration
+  ProgramUser --> ManageUsersController : DI registration
+  ProgramUser --> PartnerManagementController : DI registration
+  ProgramUser --> CustomerCacheController : DI registration
+  ProgramUser --> UserService : DI registration
+  ProgramUser --> PartnerManagementService : DI registration
+
+  note for AuthBaseController "Centralizes auth validation, JWT/refresh handling, and standardized responses"
+  note for UserService "Orchestrates repositories, adapters, external APIs, and DTO mapping"
+```
+
+## Key Components
+The primary components are organized into controllers and services. Controllers include `AuthController`, `AuthBaseController`, `ManageUsersController`, `PartnerManagementController`, and `CustomerCacheController`. Each is described as a thin orchestrator that performs validation, delegates to injected services, and maps results to HTTP responses. For example, `ManageUsersController` contains many async action methods and returns `GenericAPIResponse<T>` results to the caller, reflecting a standardized response wrapper pattern.
+
+Service-layer components provide the orchestration logic. `UserService` is described as comprehensive, coordinating user CRUD, authentication and token flows, external API integration (including learning portal link generation and external auth mapping), attribute upsert logic, and utility helper methods. `PartnerManagementService` manages partner lifecycle events, including create/update/delete, activation, setup completion, and attribute handling, and it applies soft-delete semantics while producing standardized responses.
+
+The component list below captures each visible controller and service, along with its responsibilities and domain focus. This table is derived strictly from the file descriptions and does not include endpoints or methods that are not explicitly listed.
+
+| Component | Type | Layer | Primary Responsibilities | Related Domains | Notes/Patterns |
+| --- | --- | --- | --- | --- | --- |
+| `AuthBaseController` | Base Controller | Presentation/API | Centralizes shared auth logic: credential/claim validation, JWT creation/refresh, standardized auth responses | Authentication, Token lifecycle | Template Method/base-class reuse, DTO-based responses |
+| `AuthController` | Controller | Presentation/API | Authentication endpoints (login, logout, register, refresh) and orchestration of auth workflows | Authentication, Token lifecycle | Thin controller; uses injected services and validators |
+| `ManageUsersController` | Controller | Presentation/API | User management HTTP endpoints, validation, delegates to services for CRUD and related operations | User management, operational actions | Uses `GenericAPIResponse<T>` and routing attributes |
+| `CustomerCacheController` | Controller | Presentation/API | Cache inspection and administration endpoints such as read, clear, invalidate | Cache inspection, cache-aside operations | Delegates to `IMemoryCacheService` |
+| `PartnerManagementController` | Controller | Presentation/API | Partner CRUD and management endpoints; maps service status to HTTP responses | Partner management | Delegates to `IPartnerManagementService` |
+| `UserService` | Service | Application/Service | User CRUD, authentication/token flows, external API integration, DTO mapping, attribute upsert | User management, authentication | Repository + adapter + utility orchestration; async methods |
+| `PartnerManagementService` | Service | Application/Service | Partner lifecycle management, attribute handling, activation/setup flags, soft delete | Partner management | Repository pattern, Mapster mapping, standardized responses |
+
+### Additional Notes on Component Roles
+- Controllers are explicitly described as thin orchestration layers. They handle model binding, HTTP context, and response shaping but delegate business rules to services.
+- Services are described as facades that coordinate repositories, adapters, external APIs, utilities, and response wrappers. This keeps domain logic centralized and testable.
+- The `ProgramUser` composition root provides DI wiring and middleware configuration, tying controllers to their service implementations.
+
+## Usage/Integration
+HTTP requests are first received by controllers, which validate inputs (through attributes or validation filters) and then delegate execution to services. The returned `GenericAPIResponse<T>` results are mapped to `IActionResult` responses, typically based on a status code in the response wrapper. This approach keeps HTTP concerns isolated while allowing services to return consistent response structures across domains.
+
+Authentication workflows are orchestrated by `AuthController` and the `AuthBaseController`. The base controller handles shared tasks like credential validation and token creation, while derived controllers expose concrete endpoints. The `UserService` is responsible for user-facing authentication operations, token/refresh workflows, and external authentication integration. This division emphasizes a thin-controller, rich-service architecture.
+
+Partner management follows a similar pattern: `PartnerManagementController` accepts partner-related requests and delegates them to `PartnerManagementService`. The service handles business rules such as creation, updates, attribute upserts, activation, setup completion flags, and soft-delete semantics. Responses are wrapped in `GenericAPIResponse<T>` with status codes, which the controller maps to HTTP results.
+
+### High-Level Request Flow (Sequence Diagram)
+```mermaid
+sequenceDiagram
+  participant Client as HTTP Client
+  participant AuthCtrl as AuthController
+  participant UserSvc as UserService
+  participant PartnerCtrl as PartnerManagementController
+  participant PartnerSvc as PartnerManagementService
+  participant CacheCtrl as CustomerCacheController
+
+  Client->>AuthCtrl: POST /auth (login/refresh)
+  AuthCtrl->>UserSvc: validate/login/token orchestration
+  UserSvc-->>AuthCtrl: GenericAPIResponse<TokenResponse>
+  AuthCtrl-->>Client: IActionResult (DTO-wrapped response)
+
+  Client->>PartnerCtrl: POST /partner
+  PartnerCtrl->>PartnerSvc: CreatePartnerAsync
+  PartnerSvc-->>PartnerCtrl: GenericAPIResponse<partnermasterdto>
+  PartnerCtrl-->>Client: IActionResult with status mapped from response
+
+  Client->>CacheCtrl: GET /cache/keys
+  CacheCtrl-->>Client: IActionResult with cache metadata
+
+  note over AuthCtrl,UserSvc: AuthBaseController centralizes token creation and validation logic
+  note over PartnerCtrl,PartnerSvc: Service handles mapping and soft-delete semantics
+```
+
+### Controller Operation Categories
+The table below summarizes the known controller categories and the kinds of operations they orchestrate. Endpoint routes and payloads are not enumerated because detailed route definitions are not provided in the available context.
+
+| Controller | Operation Category | Typical Actions | Inputs/Models | Outputs/Responses | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `AuthController` | Authentication | Login, logout, registration, token refresh | Authentication request DTOs | Token/validation DTOs via `GenericAPIResponse<T>` | Uses services and possibly inherits `AuthBaseController` functionality |
+| `ManageUsersController` | User Management | CRUD and operational actions | User DTOs, operational request DTOs | `GenericAPIResponse<T>` with user-related payloads | Many async actions; thin orchestration pattern |
+| `PartnerManagementController` | Partner Management | Create/update/delete partners, attributes, activation | Partner request DTOs, query params | `GenericAPIResponse<T>` with partner DTOs | Maps response status codes to HTTP status |
+| `CustomerCacheController` | Cache Inspection | Read keys, get values, clear cache | Cache keys/patterns | `GenericAPIResponse<T>` or raw values | Cache-aside inspection endpoints |
+
+### Usage Examples
+Detailed context not available for this section. The code snippets for specific action methods are listed as available, but their exact contents are not provided here. When inspecting `Services/UserManagement_MS/Controller/*.cs` and `Services/UserManagement_MS/Services/Implementation/*.cs`, examples can be documented with method-level request/response models and actual route attributes.
+
+## Dependencies/Relationships
+Controllers depend on injected services to perform business logic. This is evident across all controller files: `ManageUsersController` delegates to injected user-related services, `PartnerManagementController` delegates to `IPartnerManagementService`, and `CustomerCacheController` delegates to `IMemoryCacheService`. The use of dependency injection is emphasized in the composition root directory, where DI and host configuration are performed.
+
+The `UserService` coordinates a wide range of dependencies: repositories and unit of work abstractions for persistence, token utilities like a `_jwtManager`, message/response wrapping through `_messageWrapper`, external API calling adapters, mapping utilities, and various helper utilities for JSON, dates, encryption, and validation. This design keeps complex business workflows centralized and makes the service layer a façade over multiple subsystems.
+
+`PartnerManagementService` similarly depends on repositories, message wrappers, logging, and HTTP context accessors. It extracts request-scoped header values such as `RegCode` and `claimUserId`, ensuring that service operations can enforce tenant or user context. It also uses Mapster for DTO mapping and utilities for key generation and date handling, and it applies soft-delete semantics in lifecycle operations.
+
+### Dependency Flow (Flowchart)
+```mermaid
+flowchart TD
+  A[ProgramUser Composition Root] --> B[AuthBaseController]
+  A --> C[AuthController]
+  A --> D[ManageUsersController]
+  A --> E[PartnerManagementController]
+  A --> F[CustomerCacheController]
+  A --> G[UserService]
+  A --> H[PartnerManagementService]
+
+  C --> G
+  D --> G
+  E --> H
+  F --> I[IMemoryCacheService]
+
+  G --> J[Repositories/UnitOfWork]
+  G --> K[JWT Manager]
+  G --> L[External API Adapters]
+  G --> M[Message Wrapper]
+  G --> N[Utilities: JSON/Date/Encryption]
+
+  H --> J
+  H --> M
+  H --> O[IHttpContextAccessor]
+  H --> P[Mapster Mapping]
+
+  note right of A "Registers controllers, services, repositories, middleware"
+  note right of G "Central user orchestration and external integration"
+  note right of H "Partner lifecycle orchestration with soft-delete semantics"
+```
+
+## Error Handling/Edge Cases
+Error handling is primarily inferred from the standardized `GenericAPIResponse<T>` wrapper and the use of message wrappers and status code mapping in controllers. Controllers such as `ManageUsersController`, `PartnerManagementController`, and `CustomerCacheController` explicitly inspect response status codes from service calls and map them to appropriate HTTP results. This suggests a consistent error mapping strategy where services return a structured response and controllers translate it into HTTP semantics.
+
+`PartnerManagementService` is described as using standard try/catch logging for error handling, indicating that service methods likely catch exceptions, log details, and wrap error messages using the message wrapper and `GenericAPIResponse<T>`. It also incorporates soft-delete semantics and activation flags, which can introduce edge cases such as attempting to update or activate a soft-deleted partner.
+
+`UserService` contains extensive orchestration for authentication and external API integration, including token generation, external auth validation, and DTO mapping. Edge cases in such flows include external API validation failures, token refresh failures, and failures in mapping or persistence operations. The service uses standardized response wrapping and various utilities for validation and formatting to mitigate inconsistent responses.
+
+Detailed context not available for method-level error handling logic or specific exception types. For a complete analysis, inspect the methods in `Services/UserManagement_MS/Services/Implementation/UserService.cs` and `Services/UserManagement_MS/Services/Implementation/PartnerManagementService.cs` to identify explicit exception handling, message codes, and validation patterns.
+
+## Related Components
+The microservice relies on supporting directories and configuration files that complement the controllers and services. The composition root directory hosts the `ProgramUser` bootstrap and service registrations, configuring middleware such as Swagger, JWT authentication, logging, and validation pipelines. This layer ensures that controllers and services are wired correctly and that cross-cutting concerns are applied consistently.
+
+The core business services directory represents a broader service layer that includes user lifecycle operations such as authentication and role management. This directory provides the architectural context for the service layer and indicates the presence of additional service classes beyond those explicitly documented here.
+
+Related components and their roles include:
+- `Services/UserManagement_MS/Controller/`: Presentation layer controllers for authentication, user management, partner management, and cache inspection.
+- `Services/UserManagement_MS/Services/Implementation/`: Application/service-layer implementations like `UserService` and `PartnerManagementService`.
+- Composition root directory (ProgramUser and service registration extensions): DI wiring, middleware configuration, and host setup.
+
+Detailed context not available for repository implementations, DTO definitions, or adapter configurations. Those components should be cross-referenced once their files are inspected to fully document persistence schemas, request/response shapes, and external API contracts.

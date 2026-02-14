@@ -1,0 +1,406 @@
+---
+title: "UI Primitives & Components Library"
+description: "Reusable presentational React UI primitives, wrappers, and utilities for the frontend presentation layer, including Radix/Tailwind-based components, accessibility helpers, and responsive image utilities."
+---
+
+## Purpose & Scope
+
+This directory provides reusable, presentational React UI primitives and small utilities that standardize styling, accessibility, and composition across the frontend.
+
+Modules wrap Radix or similar primitives and native elements to centralize Tailwind-style classes, ARIA/id wiring, and consistent `data-slot` attributes. Components stay lightweight and stateless, and page or view components consume them as the frontend presentation/UI layer.
+
+The documentation covers component roles, composition patterns, accessibility conventions, and how application code composes these primitives. Business logic, data fetching, and non-UI services stay out of scope.
+
+## Quick Facts
+
+| Module/Area | Files referenced | Architectural role / Notes |
+| --- | --- | --- |
+| UI primitives root | `apps/kotler/src/frontend/components/ui` (directory) | Frontend presentation/UI layer. Holds presentational React components and helpers that standardize styling, accessibility, and composition. Uses Radix-based wrappers, Tailwind classes, and small utilities. |
+| Drawer | `apps/kotler/src/frontend/components/ui/drawer.tsx` | Thin presentational wrapper components around `DrawerPrimitive/vaul` primitives. Forwards props, merges `className`, sets `data-slot` attributes. Stateless UI surface for drawers. |
+| Dialog | `apps/kotler/src/frontend/components/ui/dialog.tsx` | Wrapper components around `@radix-ui/react-dialog` primitives. Centralizes styling, slots, overlay/portal usage, and close button composition. Props-forwarding and decoration only. |
+| Responsive image | `apps/kotler/src/frontend/components/ui/responsive-image.tsx` | Responsive image utility and components. Measures parent size, selects `SizeOption` variant, builds CDN/S3 URLs, and renders `NextImage`. Uses `ResizeObserver` and render-prop composition. |
+| Form helpers | `apps/kotler/src/frontend/components/ui/form.tsx` | React Context + `react-hook-form` building blocks. Provides `FormField`, `FormItem`, `FormLabel`, `FormControl`, `FormMessage`, `FormDescription`, and `useFormField` for id/ARIA wiring and field-level state exposure. |
+| Tooltip | `apps/kotler/src/frontend/components/ui/tooltip.tsx` | Radix tooltip wrappers and a high-level Tooltip component. Standardizes provider, trigger, content, portal behavior, and styling via props-forwarding. |
+| Popover | `apps/kotler/src/frontend/components/ui/popover.tsx` | Thin wrappers around `@radix-ui/react-popover`. Adds `data-slot` attributes, default alignment/offset, and merged classes for content, anchor, and trigger. |
+| Accordion | `apps/kotler/src/frontend/components/ui/accordion.tsx` | Wrappers around `@radix-ui/react-accordion`. Adds layout/animation classes, `ChevronDownIcon` in triggers, and consistent border/spacing. Props-forwarding only. |
+| BlurGradient | `apps/kotler/src/frontend/components/ui/blur-gradient.tsx` | Visual utility for stacked blurred gradient backgrounds. Uses `generateGradientLayers` factory and a `BlurGradient` component to render styled `div` layers. |
+| Button | `apps/kotler/src/frontend/components/ui/button.tsx` | Polymorphic `Button` component using Radix `Slot` and `buttonVariants` (CVA) for variant/size styling. Forwards props to `button` or child element. |
+| Icons | `apps/kotler/src/frontend/components/ui/icons.tsx` | Icon primitives and `IconProps` interface. Typed SVG components for consistent sizing, color, and ARIA attributes across the UI. |
+| Input | `apps/kotler/src/frontend/components/ui/input.tsx` | Styled `input` primitive. Forwards native props, merges Tailwind-style classes, and sets `data-slot="input"`. |
+| Label | `apps/kotler/src/frontend/components/ui/label.tsx` | Wrapper around `@radix-ui/react-label`. Adds standard classes and `data-slot` while forwarding props to `LabelPrimitive.Root`. |
+| Checkbox | `apps/kotler/src/frontend/components/ui/checkbox.tsx` | Styled wrapper around `@radix-ui/react-checkbox`. Uses `CheckboxPrimitive.Root` and `CheckboxPrimitive.Indicator` with `CheckIcon`. Driven by `data-state` attributes. |
+| Animated underline | `apps/kotler/src/frontend/components/ui/animated-underline.tsx` | `AnimatedUnderline` presentational component for text with an animated underline. Uses `AnimatedUnderlineProps` and conditional classes/data attributes. |
+| Animation & loaders subdirectory | `apps/kotler/src/frontend/components/ui` (animations/loaders directory) | Animated visual primitives (text split/reveal, SVG hover, fade-in, loaders). Uses framer-motion, SVG/CSS animations, and Tailwind utilities. Focuses on animation strategies and spinner selection patterns. |
+
+## Component Catalog (presentational primitives)
+
+### Component overview
+
+| Component | File(s) | Role / Notes |
+| --- | --- | --- |
+| `Drawer`, `DrawerFooter`, `DrawerTitle`, `DrawerClose`, `DrawerTrigger`, `DrawerContent`, `DrawerOverlay`, `DrawerPortal`, `DrawerHeader`, `DrawerDescription` | `apps/kotler/src/frontend/components/ui/drawer.tsx` | Stateless wrappers around `DrawerPrimitive/vaul` primitives or `div` elements. Forward props, merge `className` via `cn`, and set `data-slot` attributes for consistent styling and targeting. |
+| `Dialog`, `DialogTitle`, `DialogTrigger`, `DialogDescription`, `DialogHeader`, `DialogContent`, `DialogOverlay`, `DialogFooter`, `DialogPortal`, `DialogClose` | `apps/kotler/src/frontend/components/ui/dialog.tsx` | Wrap `@radix-ui/react-dialog` primitives. Add `data-slot`, default Tailwind classes, and composed portal/overlay/close button around `DialogContent`. Stateless functional components with props-forwarding. |
+| `ResponsiveImage`, `ParentSize`, `Wrapper` and helpers (`SizeOption`, `selectBestVariant`, `getImageUrl`, `updateSize`, `ResponsiveImageProps`) | `apps/kotler/src/frontend/components/ui/responsive-image.tsx` | Responsive image utilities. `ParentSize` observes container size and passes width/height to children via render prop. `ResponsiveImage` memoizes variants, selects `SizeOption` via `selectBestVariant`, composes CDN/S3 URLs, and renders `NextImage` with optional blur placeholder. |
+| `FormField`, `FormItem`, `FormLabel`, `FormControl`, `FormMessage`, `FormDescription`, `useFormField` | `apps/kotler/src/frontend/components/ui/form.tsx` | Form presentation layer on top of `react-hook-form`. Uses React Context and `Controller` to expose per-field metadata, handlers, and ARIA/id wiring. Wraps Radix primitives and slots for labels, descriptions, messages, and controls. |
+| `TooltipProvider`, `TooltipTrigger`, `TooltipContent`, `ShadcnTooltip`, `Tooltip` | `apps/kotler/src/frontend/components/ui/tooltip.tsx` | Tooltip wrappers built on Radix tooltip primitives. Provide provider/context, triggers, content with merged classes, and a high-level Tooltip configuration interface defined by `TooltipProps`. |
+| `Popover`, `PopoverContent`, `PopoverAnchor`, `PopoverTrigger` | `apps/kotler/src/frontend/components/ui/popover.tsx` | Radix popover wrappers with `data-slot` attributes and default align/offset on `PopoverContent`. Wrap content in `PopoverPrimitive.Portal`. Stateless UI shell. |
+| `Accordion`, `AccordionItem`, `AccordionTrigger`, `AccordionContent` | `apps/kotler/src/frontend/components/ui/accordion.tsx` | Accordions built from `@radix-ui/react-accordion`. Add border and spacing, animate content with Tailwind classes, and render `ChevronDownIcon` in triggers. Components forward props and merge classes via `cn`. |
+| `BlurGradient`, `generateGradientLayers` | `apps/kotler/src/frontend/components/ui/blur-gradient.tsx` | Visual helper for blurred gradient backgrounds. `generateGradientLayers` returns CSS style objects; `BlurGradient` maps them into absolutely positioned `div` elements with masking/backdrop filters. |
+| `Button`, `ButtonProps` | `apps/kotler/src/frontend/components/ui/button.tsx` | Polymorphic button. Uses `Slot` when `asChild` is `true` or renders `button`. Uses `buttonVariants` (CVA) plus `cn` for variant/size classes. Forwards native button props. |
+| `IconProps` and SVG icon components | `apps/kotler/src/frontend/components/ui/icons.tsx` | Icon primitives that accept `IconProps` and forward attributes to `svg`. Provide consistent sizing, stroke/fill, `className`, and ARIA attributes. |
+| `Input` | `apps/kotler/src/frontend/components/ui/input.tsx` | Styled `input` primitive. Merges default Tailwind classes with `className` and sets `data-slot="input"`. Forwards all other native `input` props. |
+| `Label` | `apps/kotler/src/frontend/components/ui/label.tsx` | Radix label wrapper. Uses `LabelPrimitive.Root`, merges classes with `cn`, and adds `data-slot`. |
+| `Checkbox` | `apps/kotler/src/frontend/components/ui/checkbox.tsx` | Radix checkbox wrapper. Uses `CheckboxPrimitive.Root` and `CheckboxPrimitive.Indicator` with `CheckIcon`. Merges classes, forwards props, and relies on `data-state` driven styling. |
+| `AnimatedUnderline`, `AnimatedUnderlineProps` | `apps/kotler/src/frontend/components/ui/animated-underline.tsx` | Text underline primitive. Uses conditional classes and a `data-active` attribute to control underline animation around children. |
+| Animation and loader primitives | animations/loaders subdirectory in `apps/kotler/src/frontend/components/ui` | Components for text reveal/splitting, SVG hover/reveal, `FadeIn`, and spinners/loaders. Use framer-motion, SVG/CSS animations, and Tailwind utilities, plus strategy/factory-like selection of animation or spinner variants. |
+
+### Type/interface relationships
+
+```mermaid
+classDiagram
+    class SizeOption {
+      <<value object>>
+      %%% exact fields not documented
+    }
+
+    class ResponsiveImageProps
+
+    class ResponsiveImage
+    ResponsiveImage --> ResponsiveImageProps
+    ResponsiveImage --> SizeOption : uses
+
+    class ButtonProps
+    class Button
+    Button --> ButtonProps
+
+    class IconProps
+    class IconComponent
+    IconComponent --> IconProps
+
+    class AnimatedUnderlineProps
+    class AnimatedUnderline
+    AnimatedUnderline --> AnimatedUnderlineProps
+```
+
+## Composition & Patterns
+
+The UI primitives use consistent composition patterns.
+
+Key patterns:
+
+- Thin wrapper / adapter
+  - Drawer, Dialog, Popover, Accordion, Tooltip, Checkbox, Label, Input, Button, BlurGradient, AnimatedUnderline, and icon components wrap Radix primitives or DOM elements.
+  - They forward props and add Tailwind-style classes, `data-slot` attributes, and minor layout structure.
+- Props-forwarding
+  - Components typically accept `React.ComponentProps` of their underlying element or primitive.
+  - They destructure `className`, merge it via `cn`, then spread remaining props.
+- React Context and custom hooks
+  - `apps/kotler/src/frontend/components/ui/form.tsx` defines `FormFieldContextValue`, `FormItemContextValue`, and `useFormField`.
+  - `FormField` and `FormItem` wrap children with providers so descendants read per-field metadata and handlers.
+- Polymorphic Slot pattern
+  - `apps/kotler/src/frontend/components/ui/button.tsx` uses `@radix-ui/react-slot`.
+  - `Button` selects `Slot` or `button` based on an `asChild` prop and forwards props accordingly.
+- CVA-based variant styling
+  - `button.tsx` imports `buttonVariants` and `VariantProps` from a class-variance-authority style utility.
+  - `Button` passes `variant` and `size` to `buttonVariants` to compute classes.
+- Render-prop + observer
+  - `ParentSize` in `responsive-image.tsx` uses a render prop to give `width`/`height` to children.
+  - It relies on `ResizeObserver` (or fallback) to track size changes.
+
+```mermaid
+flowchart TD
+  propsIn[Consumer props] --> wrapper[Wrapper component (e.g. DialogContent)]
+  wrapper --> classMerge[cn + default Tailwind classes]
+  classMerge --> primitive[Radix or DOM primitive]
+  wrapper --> dataSlot[Add data-slot / ARIA attributes]
+  dataSlot --> primitive
+  primitive --> rendered[Rendered UI element]
+```
+
+## Accessibility & ARIA / id management
+
+### Form-related accessibility
+
+`apps/kotler/src/frontend/components/ui/form.tsx` centralizes id and ARIA handling for fields.
+
+- Context types
+  - `FormFieldContextValue` and `FormItemContextValue` store per-field metadata (exact fields not documented in the summary).
+- `useFormField`
+  - Custom hook that reads the contexts.
+  - Exposes data such as error state and generated ids to `FormLabel`, `FormControl`, `FormDescription`, and `FormMessage`.
+- Components
+  - `FormField` composes `react-hook-form` `Controller` with field primitives and provides context values.
+  - `FormItem` scopes contexts for a single form control group.
+  - `FormLabel` and `FormControl` rely on `useFormField` to connect labels and controls via ids and ARIA attributes.
+  - `FormMessage` maps validation state into error messaging and ARIA attributes.
+
+Overlay components (Dialog, Tooltip, Popover, Drawer, Accordion, Checkbox, Label) rely on Radix primitives for structural ARIA behavior. Wrappers add consistent `data-slot` attributes and classes but do not alter underlying ARIA logic.
+
+```mermaid
+flowchart LR
+  consumerField[Consumer uses FormField + FormItem] --> controller[react-hook-form Controller]
+  controller --> formFieldContext[FormFieldContextValue]
+  formFieldContext --> useFormFieldHook[useFormField]
+  useFormFieldHook --> labelComp[FormLabel]
+  useFormFieldHook --> controlComp[FormControl]
+  useFormFieldHook --> descComp[FormDescription]
+  useFormFieldHook --> msgComp[FormMessage]
+  msgComp --> ariaAttrs[ids + aria-* on DOM elements]
+```
+
+## Responsive Image utility
+
+`apps/kotler/src/frontend/components/ui/responsive-image.tsx` contains the responsive image utilities.
+
+Main pieces:
+
+- `SizeOption`
+  - Value-object style type that encapsulates a responsive size entry.
+  - Produces `src`, `srcSet`, and `sizes` strings.
+- `ParentSize`
+  - React component using a render prop pattern.
+  - Uses `ResizeObserver` (or fallback) to measure parent dimensions.
+  - Calls children with `width` and `height` values.
+- `selectBestVariant`
+  - Function that receives available `SizeOption` variants and required pixel dimensions.
+  - Returns the best variant with a sensible fallback.
+- `getImageUrl`
+  - Constructs an S3 URL from `s3BucketUrl` and `filePrefix`.
+- `ResponsiveImage`
+  - Memoizes variants.
+  - Observes parent size.
+  - Selects a variant through `selectBestVariant`.
+  - Builds URLs with `process.env.CDN_URL` + `getImageUrl`.
+  - Renders `NextImage` and supports a blur placeholder.
+
+```mermaid
+sequenceDiagram
+  participant Consumer as Consumer component
+  participant ParentSize as ParentSize
+  participant ResizeObs as ResizeObserver
+  participant ResponsiveImage as ResponsiveImage
+  participant CDN as CDN/S3
+
+  Consumer->>ParentSize: Render with render-prop child
+  ParentSize->>ResizeObs: Observe parent element size
+  ResizeObs-->>ParentSize: width, height updates
+  ParentSize-->>ResponsiveImage: Render-prop call with width/height
+  ResponsiveImage->>ResponsiveImage: useMemo variants
+  ResponsiveImage->>ResponsiveImage: selectBestVariant(width,height)
+  ResponsiveImage->>CDN: Build URL via process.env.CDN_URL + getImageUrl
+  CDN-->>ResponsiveImage: Resolved image URL
+  ResponsiveImage-->>Consumer: Render NextImage with src/srcSet/sizes
+```
+
+## Form field helpers & react-hook-form integration
+
+`apps/kotler/src/frontend/components/ui/form.tsx` wires `react-hook-form` into presentational primitives.
+
+Key elements:
+
+- Context values
+  - `FormFieldContextValue` and `FormItemContextValue` track the active field and item.
+- Hook
+  - `useFormField` consumes both contexts.
+  - Returns combined field metadata, including id and error/validation state.
+- Components
+  - `FormField`
+    - Wraps `react-hook-form` `Controller` and binds it to children.
+    - Provides `FormFieldContextValue` so descendants know the field name and state.
+  - `FormItem`
+    - Wraps field UI and exposes `FormItemContextValue`.
+  - `FormLabel`, `FormControl`, `FormDescription`, `FormMessage`
+    - Use `useFormField` to connect label, control, helper text, and error messages.
+    - Apply ids and ARIA attributes according to the data from the hook.
+
+```mermaid
+flowchart TD
+  formComponent[Form component using react-hook-form] --> useFormContext[useFormContext / useFormState]
+  useFormContext --> FormField[FormField]
+  FormField --> Controller[react-hook-form Controller]
+  Controller --> fieldContext[FormFieldContext Provider]
+  fieldContext --> FormItem[FormItem]
+  FormItem --> itemContext[FormItemContext Provider]
+  itemContext --> useFormFieldHook[useFormField]
+  useFormFieldHook --> label[FormLabel]
+  useFormFieldHook --> control[FormControl]
+  useFormFieldHook --> description[FormDescription]
+  useFormFieldHook --> message[FormMessage]
+```
+
+## Overlay primitives: Dialog, Popover, Tooltip, Accordion, Drawer
+
+### Dialog wrappers
+
+`apps/kotler/src/frontend/components/ui/dialog.tsx`:
+
+- Wraps `@radix-ui/react-dialog` primitives.
+- Components include `Dialog`, `DialogTitle`, `DialogTrigger`, `DialogDescription`, `DialogHeader`, `DialogContent`, `DialogOverlay`, `DialogFooter`, `DialogPortal`, `DialogClose`.
+- Behavior:
+  - Forward props to Radix primitives.
+  - Inject `data-slot` attributes.
+  - Merge Tailwind-style classes with `cn`.
+  - Compose portal, overlay, and close button inside `DialogContent`.
+
+### Drawer wrappers
+
+`apps/kotler/src/frontend/components/ui/drawer.tsx`:
+
+- Wraps `DrawerPrimitive/vaul` primitives.
+- Components: `Drawer`, `DrawerFooter`, `DrawerTitle`, `DrawerClose`, `DrawerTrigger`, `DrawerContent`, `DrawerOverlay`, `DrawerPortal`, `DrawerHeader`, `DrawerDescription`.
+- Behavior:
+  - Forward props to primitives or `div` elements.
+  - Merge an incoming `className` with defaults via `cn`.
+  - Add `data-slot` attributes for styling and targeting.
+
+### Popover wrappers
+
+`apps/kotler/src/frontend/components/ui/popover.tsx`:
+
+- Uses `@radix-ui/react-popover` primitives.
+- Components: `Popover`, `PopoverContent`, `PopoverAnchor`, `PopoverTrigger`.
+- Behavior:
+  - `Popover` wraps `PopoverPrimitive.Root` and adds `data-slot`.
+  - `PopoverContent` renders `PopoverPrimitive.Content` inside `PopoverPrimitive.Portal` with default `align` and `sideOffset` plus merged classes.
+  - `PopoverAnchor` and `PopoverTrigger` add `data-slot` and forward props.
+
+### Tooltip wrappers
+
+`apps/kotler/src/frontend/components/ui/tooltip.tsx`:
+
+- Uses Radix tooltip primitives.
+- Exports `TooltipProvider`, `TooltipTrigger`, `TooltipContent`, `ShadcnTooltip`, and a `Tooltip` wrapper that takes `TooltipProps`.
+- Behavior:
+  - Provider/context setup for consistent tooltip behavior.
+  - Content with merged classes and portal behavior.
+  - High-level wrapper that encapsulates configuration and styling.
+
+### Accordion wrappers
+
+`apps/kotler/src/frontend/components/ui/accordion.tsx`:
+
+- Uses `@radix-ui/react-accordion` primitives and `ChevronDownIcon`.
+- Components: `Accordion`, `AccordionItem`, `AccordionTrigger`, `AccordionContent`.
+- Behavior:
+  - `Accordion` sets `data-slot` and forwards props to `AccordionPrimitive.Root`.
+  - `AccordionItem` adds border and layout classes.
+  - `AccordionTrigger` composes `AccordionPrimitive.Header` and `AccordionPrimitive.Trigger`, merges classes, and appends `ChevronDownIcon`.
+  - `AccordionContent` wraps `AccordionPrimitive.Content` with animation/overflow classes and inner padding.
+
+```mermaid
+sequenceDiagram
+  participant User as User
+  participant Trigger as Overlay Trigger
+  participant Wrapper as Wrapper component
+  participant Radix as Radix primitive
+  participant DOM as DOM
+
+  User->>Trigger: Click / Hover / Focus
+  Trigger->>Wrapper: onOpenChange / onPointer events
+  Wrapper->>Radix: Forward props + data-slot + classes
+  Radix->>DOM: Update focus, aria-expanded, visibility
+  DOM-->>User: Updated overlay (dialog, drawer, popover, tooltip, accordion panel)
+```
+
+## Button component & polymorphism
+
+`apps/kotler/src/frontend/components/ui/button.tsx` defines a polymorphic button.
+
+Key elements:
+
+- `Button`
+  - Functional React component.
+  - Uses `asChild` to decide whether to render Radix `Slot` or a native `button` element.
+  - Forwards props to the chosen underlying component.
+- `ButtonProps`
+  - Type that combines `variant` and `size` props with native button props via `VariantProps` and `React.ButtonHTMLAttributes`.
+- Styling
+  - `buttonVariants` from a CVA-style utility computes classes based on `variant` and `size`.
+  - `cn` merges computed classes with `className`.
+
+```mermaid
+classDiagram
+  class ButtonProps {
+    +variant
+    +size
+    +button attributes
+  }
+
+  class Button {
+    +asChild
+    +render(props: ButtonProps)
+  }
+
+  Button --> ButtonProps
+  Button --> Slot : optional
+  Button --> buttonVariants : uses
+```
+
+## Icon primitives & IconProps
+
+`apps/kotler/src/frontend/components/ui/icons.tsx` defines icon primitives.
+
+- `IconProps`
+  - Interface/type that describes public icon props.
+  - Includes size-related, color, stroke, `className`, and ARIA attributes (per summary).
+- Icon components
+  - Stateless functional React components.
+  - Map `IconProps` onto `svg` elements.
+  - Use a className utility to merge default and incoming classes.
+  - Typically use `React.forwardRef` with `JSX.IntrinsicElements['svg']` props (per summary).
+
+```mermaid
+classDiagram
+  class IconProps
+
+  class IconComponent {
+    +render(props: IconProps)
+  }
+
+  IconComponent --> IconProps
+```
+
+## Utilities: BlurGradient, AnimatedUnderline, gradient generator, SizeOption
+
+### Utility overview
+
+| Utility | Purpose | Key inputs / outputs |
+| --- | --- | --- |
+| `generateGradientLayers` | Factory-style function that builds an array of blurred gradient layer styles. | Input: configuration implicit in function (no external config documented). Output: `CSSProperties[]` style objects for gradient layers. |
+| `BlurGradient` | Presentational React component that renders stacked blurred gradient `div` elements as a background. | Input: `div` props and optional `className`. Output: container `div` with absolutely positioned gradient layer children.
+| `AnimatedUnderlineProps` | Props DTO for `AnimatedUnderline`. | Input: props including `selected` (per summary) and children. Output: props consumed by `AnimatedUnderline` to compute conditional classes and `data-active` state. |
+| `AnimatedUnderline` | Presentational component that renders children with an animated underline driven by Tailwind classes and `::after`. | Input: `AnimatedUnderlineProps`. Output: element with conditional underline animation classes and `data-active` attribute. |
+| `SizeOption` | Value-object style type/class for responsive image variants. | Input: values required to describe an image variant (per summary). Output: computed `src`, `srcSet`, and `sizes` strings for the responsive image renderer. |
+
+## Usage patterns & brief examples
+
+High-level usage patterns from the directory descriptions:
+
+- Prefer wrappers over raw primitives
+  - Use `Dialog`, `Drawer`, `Tooltip`, `Popover`, `Accordion`, `Checkbox`, `Label`, `Input`, and `Button` instead of raw Radix primitives or native elements when you need consistent styling, `data-slot` attributes, and integrated accessibility.
+- Compose presentational primitives
+  - Wrap these primitives inside page- or view-level components that manage data, business logic, and side effects.
+  - Keep these primitives stateless and presentation-focused.
+- Use form helpers with `react-hook-form`
+  - Structure forms with `FormField` and `FormItem`.
+  - Render `FormLabel`, `FormControl`, `FormDescription`, and `FormMessage` inside each item so `useFormField` can wire ids and ARIA attributes.
+- Use `ResponsiveImage` for layout-aware images
+  - Wrap image content with `ParentSize` when you need dynamic size measurement.
+  - Configure variants through `SizeOption` values so `ResponsiveImage` can pick the best variant.
+- Use polymorphic `Button` for flexible layout
+  - Use `asChild` when wrapping a link or custom element that should receive button styles.
+  - Use variant/size props to select predefined style combinations.
+
+## Integration & architecture notes
+
+- Architectural role
+  - `apps/kotler/src/frontend/components/ui` acts as the frontend presentation/UI layer.
+  - Pages and higher-level view components depend on these primitives instead of raw Radix primitives or unstyled HTML elements.
+- Responsibilities
+  - Centralize Tailwind-style classes and layout conventions.
+  - Centralize ARIA/id management and `data-slot` attributes for theming and testing.
+  - Provide consistent composition surface around Radix overlays and form controls.
+- Extension patterns
+  - New presentational components should follow the existing thin wrapper/adapter pattern.
+  - New form-related helpers should integrate with the contexts and hooks from `form.tsx` where appropriate.
+  - New animated or visual primitives should live in the animation/loaders subdirectory and follow the composition and strategy/factory-like selection patterns described in its context.

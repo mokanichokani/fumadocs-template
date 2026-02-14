@@ -1,0 +1,194 @@
+---
+title: "CustomerService_FNA_MS – Database and Repositories"
+description: "This page documents the persistence layer for CustomerService_FNA_MS, covering EF Core DbContext implementations and repository components that handle customer and FNA data. It explains how read/write contexts are configured for PostgreSQL, how repositories encapsulate queries and transactions, and how these pieces integrate with dependency injection and supporting helpers. The scope focuses on the infrastructure data access boundary, its structure, and usage patterns within the service."
+---
+
+## Purpose & Scope
+The persistence layer documented on this page provides the database boundary for the CustomerService_FNA_MS microservice. It addresses the core problem of reliably persisting and querying customer- and prospect-related financial needs analysis (FNA) data in a PostgreSQL database while keeping infrastructure concerns isolated from higher-level business logic. The architecture uses Entity Framework Core DbContext classes for read and write operations and repository implementations to encapsulate queries, CRUD operations, and transaction coordination.
+
+This documentation explains how the `ReadDbContext` and `WriteDbContext` act as Unit of Work components and how the repository implementations (such as `CustomerRepository`, `ProspectRepository`, `CustomerFNARepository`, `ProspectFNARepository`, and `CommonRepository`) organize and execute data access. The emphasis is on the separation of read and write models, the repository pattern used across the service, and the PostgreSQL-specific configuration such as Npgsql wiring, enums, extensions, and jsonb function mapping.
+
+The scope includes the structure and roles of DbContexts and repositories, their integration with dependency injection, and the supporting infrastructure patterns (e.g., fluent model configuration and explicit transactions). It also covers the way repositories coordinate LINQ queries, DTO mapping, and auxiliary helpers such as cloud storage enrichment and messaging/exception utilities as described in the context. The documentation focuses on the infrastructure boundary and how these components are used to interact with the database.
+
+Out of scope are domain-level business rules, API endpoints, and detailed behavior of entities and DTOs not described in the provided context. This page does not document service-layer orchestration, controller logic, or validation rules beyond what is explicitly referenced in repository responsibilities. When details such as exact method signatures are not available, the documentation explicitly notes the limitation.
+
+Architecturally, this layer sits in the Infrastructure/Data Access tier. It applies patterns like Repository, Unit of Work (DbContext), EF Core Fluent API/Builder configuration, and dependency-injection-friendly construction. The composition root configures these components, but service-level behavior belongs to a separate documentation scope.
+
+## Quick Facts
+The following table summarizes high-level metadata about the persistence layer, its responsibilities, and key components.
+
+| Attribute | Value | Description | Example/Notes |
+|---|---|---|---|
+| Scope | Infrastructure persistence layer | Defines how data is read and written for CustomerService_FNA_MS | Read/write DbContexts and repositories act as the boundary |
+| Primary Responsibilities | Database access, model mapping, transaction coordination | Encapsulates PostgreSQL access and EF Core mapping | `ReadDbContext`, `WriteDbContext` map entities and functions |
+| Core Patterns | Repository, Unit of Work, Fluent API, DI | Ensures separation of concerns and testability | Repositories consume DbContexts; DbContexts manage change tracking |
+| Read/Write Separation | Separate DbContexts for query vs. persistence | Optimizes usage and enforces conceptual split | `ReadDbContext` for LINQ queries, `WriteDbContext` for SaveChanges |
+| Provider | Npgsql / PostgreSQL | EF Core provider configuration | `UseNpgsql`, Postgres enums, extensions, jsonb mappings |
+| Key Repositories | Customer, Prospect, CustomerFNA, ProspectFNA, Common | Encapsulate domain-specific data access | Repositories described in context summaries |
+| Composition Root | Service startup config | Registers DbContexts and repositories in DI | Composition root directory wires read/write contexts |
+| Supporting Helpers | Mapping utilities, cloud storage, messaging/exception helpers | Used in repository methods | Document DTO enrichment via cloud storage helpers |
+
+## Architecture/Structure
+The persistence layer is organized around two main areas: DbContext implementations under the `Services/CustomerService_FNA_MS/Database` directory and repository implementations under `Services/CustomerService_FNA_MS/Repositories/Implementations`. Repository interface contracts are defined in a separate directory for abstraction and DI registration. This separation ensures that DbContext configuration is isolated from higher-level data-access logic and allows the rest of the service to depend on interfaces rather than concrete implementations.
+
+The `ReadDbContext` and `WriteDbContext` classes provide distinct entry points into EF Core. The read context is optimized for query operations and materialization of read models, while the write context defines the model and provider configuration used for persistence and change tracking. Both contexts expose DbSet properties and use EF Core Fluent API for model configuration, with the write context additionally mapping PostgreSQL-specific functions like `jsonb_path_exists` through a partial class extension.
+
+Repositories are structured as concrete classes that encapsulate domain-specific persistence logic and use injected DbContext instances. `CommonRepository` provides generic repository resolution across read/write contexts, functioning as a service-locator style factory for `IGenericRepository<T>` instances. The repository implementations are expected to be wired through the composition root, which registers DbContexts, repositories, and supporting helpers in the DI container.
+
+### Structural Relationship Diagram
+```mermaid
+classDiagram
+    class ReadDbContext {
+      <<DbContext>>
+      +OnConfiguring()
+    }
+    class WriteDbContext {
+      <<DbContext>>
+      +OnConfiguring()
+      +OnModelCreating()
+    }
+    class CustomerRepository
+    class ProspectRepository
+    class CustomerFNARepository
+    class ProspectFNARepository
+    class CommonRepository
+    class RepositoryInterfaces {
+      <<Directory>>
+    }
+
+    ReadDbContext <.. CustomerRepository : uses
+    WriteDbContext <.. CustomerRepository : uses
+    ReadDbContext <.. ProspectRepository : uses
+    WriteDbContext <.. ProspectRepository : uses
+    ReadDbContext <.. CustomerFNARepository : uses
+    WriteDbContext <.. CustomerFNARepository : uses
+    ReadDbContext <.. ProspectFNARepository : uses
+    WriteDbContext <.. ProspectFNARepository : uses
+    CommonRepository ..> ReadDbContext : resolves
+    CommonRepository ..> WriteDbContext : resolves
+    RepositoryInterfaces <.. CustomerRepository : implements
+    RepositoryInterfaces <.. ProspectRepository : implements
+    RepositoryInterfaces <.. CustomerFNARepository : implements
+    RepositoryInterfaces <.. ProspectFNARepository : implements
+```
+
+### Directory and File Responsibilities
+| Path/Entity | Type | Primary Responsibility | Key Patterns/Notes |
+|---|---|---|---|
+| Services/CustomerService_FNA_MS/Database | Directory | Houses EF Core DbContexts and PostgreSQL mappings | Unit of Work, Fluent API, provider-specific mapping |
+| Services/CustomerService_FNA_MS/Database/ReadDbContext.cs | File | Read-side DbContext for LINQ queries | DI constructor, `UseNpgsql` configuration |
+| Services/CustomerService_FNA_MS/Database/WriteDbContext.cs | File | Write-side DbContext with model configuration | DbSet mappings, enums, extensions, defaults |
+| Services/CustomerService_FNA_MS/Database/WriteDbContext (partial) | File | Maps CLR helper to `jsonb_path_exists` | Reflection-based `HasDbFunction` mapping |
+| Services/CustomerService_FNA_MS/Repositories/Implementations | Directory | Repository implementations | Repository pattern, transactions, DTO mapping |
+| CommonRepository.cs | File | Resolves generic read/write repositories | Service-locator style factory |
+| CustomerRepository.cs | File | Customer data access, joins, transactional upserts | Explicit transactions, enrichment helpers |
+| ProspectRepository.cs | File | Prospect data access with transaction support | Includes, DTO projections |
+| CustomerFNARepository.cs | File | FNA persistence boundary for customers | CRUD and mapping (details limited) |
+| ProspectFNARepository.cs | File | FNA persistence boundary for prospects | CRUD and mapping (details limited) |
+| Services/CustomerService_FNA_MS/Repositories/Interfaces | Directory | Repository interfaces | Async CRUD contracts, DI-friendly abstractions |
+| Services/CustomerService_FNA_MS (composition root) | Directory | DI registration and service wiring | Registers DbContexts, repositories, helpers |
+
+## Key Components
+The core components of the persistence layer are the two DbContext classes and the repository implementations that consume them. Each component plays a specific role in enforcing the persistence boundary, mapping to PostgreSQL, and coordinating transactions and data transformations. The repository layer isolates EF Core usage so that higher-level services interact with a stable API rather than directly with DbContext.
+
+The `ReadDbContext` is described as a read-side EF Core context with constructors for DI and a `UseNpgsql` configuration in `OnConfiguring`. It exposes read models through DbSet properties, allowing LINQ queries and materialization of read-only entity projections. The `WriteDbContext` defines the full persistence model including DbSet properties, table and column mappings, Postgres enums and extensions, defaults, and jsonb mappings. It also includes a partial extension that maps a CLR helper method to PostgreSQL’s `jsonb_path_exists` function to enable translation of `EfCoreJsonbExtensions.JsonbPathExists` calls into SQL.
+
+Repositories encapsulate domain-specific persistence logic. `CustomerRepository` and `ProspectRepository` are more fully described, including explicit transaction usage, LINQ projections, DTO mapping, and interactions with cloud storage helpers for document enrichment. `CustomerFNARepository` and `ProspectFNARepository` act as the persistence boundary for FNA data with CRUD and query operations; however, exact method signatures are not available in the provided context. `CommonRepository` centralizes resolution of generic repositories for read or write usage using `IServiceProvider` and the injected DbContexts.
+
+### Component Reference Table
+| Component Name | Type | Purpose | Key Responsibilities | Notable Patterns/Behaviors | Dependencies/Collaborators | Example Usage |
+|---|---|---|---|---|---|---|
+| ReadDbContext | DbContext | Read-side data access | Provides DbSet read models; configures `UseNpgsql` | Unit of Work (read), Fluent API, DI constructors | `Microsoft.EntityFrameworkCore`, `Npgsql.EntityFrameworkCore.PostgreSQL`, configuration | Used by repositories to query entities and projections |
+| WriteDbContext | DbContext | Write-side data access | Maps persistence model, configures enums/extensions/jsonb, SaveChanges | Unit of Work (write), Fluent API, OnModelCreating override | EF Core, Npgsql, entity configurations | Used by repositories for insert/update/delete and transactions |
+| WriteDbContext (partial extension) | DbContext partial | Provider-specific function mapping | Maps `EfCoreJsonbExtensions.JsonbPathExists` to SQL `jsonb_path_exists` | Reflection-based `HasDbFunction` | EF Core ModelBuilder, System.Reflection | Used during model creation for JSONB queries |
+| CustomerRepository | Repository | Customer persistence boundary | Query customers, join goal plans, upsert bank details and addresses, enrich documents | Explicit transactions, DTO mapping, left joins | Read/Write DbContexts, cloud storage helper, CommonRepository | Used by services to retrieve or update customer data |
+| ProspectRepository | Repository | Prospect persistence boundary | Create/update prospect addresses, retrieve prospect with includes | Explicit transaction, projection via LINQ | Read/Write DbContexts, cloud storage helper | Used by services to manage prospect data |
+| CustomerFNARepository | Repository | Customer FNA persistence | CRUD/query for CustomerFNA data | Repository pattern, DTO mapping | Read/Write DbContexts, AutoMapper/logging (per context) | Used by services to manage customer FNA records |
+| ProspectFNARepository | Repository | Prospect FNA persistence | CRUD/query for ProspectFNA data | Repository pattern, DI | Read/Write DbContexts | Used by services to manage prospect FNA records |
+| CommonRepository | Helper repository | Generic repository resolution | Returns read/write `IGenericRepository<T>` | Factory/Service-locator style | IServiceProvider, ReadDbContext, WriteDbContext | Used by repositories to obtain generic repositories |
+
+### Code Examples
+Detailed code snippets are listed as available in the repository, but their contents are not included in the provided context. Full code examples for `WriteDbContext.cs`, `ReadDbContext.cs`, `CustomerRepository.cs`, `ProspectRepository.cs`, `CommonRepository.cs`, `CustomerFNARepository.cs`, and `ProspectFNARepository.cs` should be consulted directly in the source to review method signatures and implementation details. The documentation here reflects only the behavior described in the context summaries.
+
+## Usage/Integration
+Repositories and DbContexts are intended to be used through dependency injection configured in the composition root. This setup allows higher-level services to depend on repository interfaces defined in the interfaces directory rather than concrete classes. The composition root registers the read and write DbContexts, repository implementations, and supporting utilities such as cloud storage abstractions and message/exception helpers.
+
+The read/write separation influences how repositories are used. Query-heavy operations use `ReadDbContext` to avoid unnecessary change tracking and to align with read-side models. Write operations use `WriteDbContext` to track changes and commit them via `SaveChanges`/`SaveChangesAsync`. When explicit transactions are needed (as in address upsert or bank detail replacement), repositories use the write context’s database transaction APIs to ensure atomicity across multiple changes.
+
+### Read vs. Write Context Selection
+- Use `ReadDbContext` for LINQ queries and projections when no entity state changes are expected.
+- Use `WriteDbContext` for insert, update, and delete operations, particularly when calling `SaveChangesAsync`.
+- Repositories typically accept both contexts in their constructors, enabling them to select the appropriate context per operation.
+
+### CommonRepository Resolution Pattern
+`CommonRepository` provides `GetReadRepository<T>`, `GetWriteRepository<T>`, and a conditional `GetRepository<T>(bool isWriteRepository)` method. These methods are designed to return `IGenericRepository<T>` instances preconfigured with the correct context. This pattern allows repositories or services to retrieve generic repository instances without manually instantiating them, and it centralizes read/write resolution logic.
+
+### Integration Guidance
+- Inject repository interfaces into services and controllers rather than concrete classes.
+- Ensure the composition root registers both `ReadDbContext` and `WriteDbContext` with PostgreSQL configuration (`UseNpgsql`), as required by the contexts.
+- For operations that require document DTO enrichment, ensure that the cloud storage helper (`IGoogleCloudStorage`) is registered, since `CustomerRepository` and `ProspectRepository` reference such helpers in their context summaries.
+
+Detailed method-level usage examples are not available in the provided code excerpts, so consumers should consult the full repository implementations for method signatures and parameter requirements.
+
+## Dependencies/Relationships
+DbContexts and repositories depend on EF Core and the Npgsql provider for PostgreSQL integration. `WriteDbContext` configures Postgres enums, extensions, jsonb types, defaults, and function mappings using the Fluent API. A partial extension maps a CLR helper `EfCoreJsonbExtensions.JsonbPathExists` to the SQL function `jsonb_path_exists` using `ModelBuilder.HasDbFunction` and reflection to discover the method, enabling provider-specific SQL translation in LINQ queries.
+
+Repositories depend on both DbContexts and supporting helpers. The context indicates use of mapping utilities (such as AutoMapper for `CustomerFNARepository`), cloud storage integrations for document enrichment, and messaging/exception helpers (e.g., `MessageWrapperStatic`, `NvestExceptionManager`) within `CustomerRepository` and `ProspectRepository`. These dependencies imply that repositories do more than simple persistence—they also coordinate DTO projections and result enrichment in the data-access boundary.
+
+### Data Access Flow Diagram
+```mermaid
+flowchart TD
+    ServiceLayer[Service/Business Layer]
+    CustomerRepo[CustomerRepository]
+    ProspectRepo[ProspectRepository]
+    CustomerFNARepo[CustomerFNARepository]
+    ProspectFNARepo[ProspectFNARepository]
+    CommonRepo[CommonRepository]
+    ReadCtx[ReadDbContext]
+    WriteCtx[WriteDbContext]
+    Postgres[(PostgreSQL via Npgsql)]
+
+    ServiceLayer --> CustomerRepo
+    ServiceLayer --> ProspectRepo
+    ServiceLayer --> CustomerFNARepo
+    ServiceLayer --> ProspectFNARepo
+    CustomerRepo --> ReadCtx
+    CustomerRepo --> WriteCtx
+    ProspectRepo --> ReadCtx
+    ProspectRepo --> WriteCtx
+    CustomerFNARepo --> ReadCtx
+    CustomerFNARepo --> WriteCtx
+    ProspectFNARepo --> ReadCtx
+    ProspectFNARepo --> WriteCtx
+    CommonRepo --> ReadCtx
+    CommonRepo --> WriteCtx
+    ReadCtx --> Postgres
+    WriteCtx --> Postgres
+
+    note right of WriteCtx: Write-side model includes Postgres enums, extensions, jsonb mapping
+    note right of ReadCtx: Read-side model for query projections
+```
+
+## Error Handling/Edge Cases
+The repository context mentions several implementation caveats. `CustomerRepository` includes synchronous `ToList` calls inside async methods, unused `CancellationToken` parameters, and rethrow patterns that can lose the original stack trace (`throw ex`). `ProspectRepository` similarly includes explicit transaction usage with potentially inconsistent cancellation token propagation and rethrow patterns. These issues can affect performance, cancellation behavior, and diagnostic clarity.
+
+Explicit transactions are used for operations such as delete-and-recreate and upsert scenarios (e.g., customer bank details and addresses, prospect addresses). When these operations span multiple database changes, failure to commit or rollback properly can leave the data in a partial state. The repositories are expected to ensure atomicity via `Database.BeginTransaction`, but without code snippets, the exact transaction boundaries cannot be verified here.
+
+DTO enrichment via cloud storage helpers introduces additional failure modes. For example, generating signed URLs for document DTOs may fail due to storage configuration or missing objects. The context notes enrichment behavior but does not provide implementation details. Consumers should ensure that cloud storage dependencies are configured and that exception handling is consistent across repository methods.
+
+### Cautionary Guidance
+- Verify async methods for synchronous query calls and update them to async variants when extending the codebase.
+- Ensure cancellation tokens are forwarded to EF Core async APIs (`ToListAsync`, `FirstOrDefaultAsync`, `SaveChangesAsync`) in new or updated methods.
+- Avoid `throw ex` and prefer `throw` to preserve stack traces.
+- Review transaction scopes to ensure they cover all related operations and are properly committed or rolled back on exceptions.
+
+## Related Components
+The persistence layer is tightly connected to repository interfaces and the composition root, which are located in adjacent directories. These components are essential for understanding how DbContexts and repositories are registered and consumed within the application.
+
+| Related Entity | Type | Relationship to This Page | Reason to Consult |
+|---|---|---|---|
+| Services/CustomerService_FNA_MS/Repositories/Interfaces | Directory | Defines repository abstractions consumed by services | Required to understand DI contracts and method signatures |
+| Services/CustomerService_FNA_MS (composition root) | Directory | Registers DbContexts and repositories in DI | Shows how read/write contexts and repositories are wired |
+| Services/CustomerService_FNA_MS/Repositories | Directory | Houses implementations and interfaces | Provides the full persistence boundary for the service |
+
+Detailed context for the composition root registration code and interface method signatures is not included here, so consult those directories directly for implementation specifics.

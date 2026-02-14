@@ -1,0 +1,268 @@
+---
+title: "CoreApp Helpers: Cross‑Cutting Utilities"
+description: "This page documents the CoreApp Helpers directory as a shared utilities and adapter layer that normalizes inputs/outputs across services, controllers, and data access. It explains the directory’s role, key helper files, and the patterns used (facade/adapter, DTO factories, cache-aside, predicate builders, DI integration). The documentation emphasizes how these stateless helpers centralize cross-cutting concerns like crypto, JSON/HTTP processing, resource localization, and database helpers."
+---
+
+## Purpose & Scope
+The Helpers directory in `common/Nvest.Common.CoreApp/Helpers` is a cross-cutting utilities layer that sits between presentation/services and lower-level infrastructure. Its core purpose is to normalize inputs and outputs across services, controllers, and data access by providing stateless helper routines, small injectable services, DTO factories, and adapter/facade style wrappers. This consolidation reduces duplication and makes common behaviors consistent throughout the system.
+
+The architecture positions these helpers as reusable components that encapsulate frequently repeated operations such as parsing/formatting, JSON conversion, cryptography, HTTP API handling, document processing, and resource localization. The directory is explicitly described as a shared utility/adapter/facade layer, emphasizing its role in abstracting external dependencies and normalizing their inputs and outputs so higher layers can be simpler and more stable.
+
+This documentation covers the directory’s structure and the high-level purpose of each helper file called out in the manifest. It explains patterns such as facade/adapter, DTO/factory, cache-aside, predicate/expression builders, and dependency-injection integration via a composition root. The focus is on what is evident from the context and file-level descriptions, including general roles of cryptographic helpers, HTTP API wrappers, DB helpers, and resource helpers.
+
+Out of scope are undocumented internals or implementation details not present in the provided context or code snippet summaries. Where code is not available or detailed signatures are not provided, this page explicitly notes that detailed context is not available. It also does not attempt to infer behavior beyond the explicit list of responsibilities and dependencies in the context summary.
+
+Architecturally, these utilities form a layer that standardizes behavior across the application. They are typically stateless and are designed to be called from services, controllers, and data-access components, either directly as static helpers or through DI-integrated services wired by the composition root directory.
+
+## Quick Facts
+The Helpers directory is a cross-cutting component that provides foundational utility services for various layers. The table below summarizes the directory’s purpose, design style, and primary patterns to serve as a quick reference for architects and developers.
+
+| Attribute | Value | Description | Default/Assumed | Example/Notes |
+|---|---|---|---|---|
+| Page ID | common/Nvest.Common.CoreApp/Helpers | Unique documentation page identifier | N/A | Matches the file system path for Helpers |
+| Category | Cross‑cutting utilities | Shared utilities and adapter/facade layer | N/A | Used by services, controllers, and data access |
+| Architectural Layer | Shared/Utility layer | Sits between presentation/services and infrastructure | N/A | Normalizes inputs/outputs across layers |
+| Primary Patterns | Facade/Adapter, DTO/Factory, cache-aside, predicate builders, DI integration | Patterns called out in context | N/A | Helpers wrap external dependencies and create standardized DTOs |
+| Predominant Style | Stateless helpers and small injectable services | Emphasizes reusable stateless utilities | N/A | Helpers are called directly or via DI |
+| Main Responsibilities | Parsing/formatting, JSON/dynamic conversion, cryptography, HTTP/API wrappers, Swagger/OpenAPI conversion, document handling, message/resource wrapping, database helpers, workflow orchestration | Consolidates cross-cutting concerns | N/A | Examples include `APICallHelper.cs`, `EncryptionUtility.cs`, `SwaggerHelper.cs` |
+| Integration Points | Service locator/DI composition root, IHttpContext, IServiceProvider, caching | Integrates with DI and runtime context | N/A | Composition root directory ties helper services into DI |
+| Key Dependencies | System.Text.Json, Newtonsoft, Jint, ADO.NET providers (Npgsql/SqlClient), crypto APIs, Swashbuckle/OpenAPI | External libraries wrapped by helpers | N/A | Helpers act as adapters to these dependencies |
+
+## Architecture/Structure
+The Helpers directory is organized as a collection of thematic utility files and a composition root subdirectory. This structure reflects a division between general-purpose utilities and specialized adapters for external dependencies such as cryptography libraries, ADO.NET providers, and Swagger/OpenAPI tooling. Each helper file focuses on a specific cross-cutting concern while preserving a consistent interface for higher layers.
+
+At the top level, the directory contains helper files such as `CommonUtils.cs` (general-purpose parsing/formatting/JSON utilities), `EncryptionUtility.cs` and `RSAEncryptionUtility.cs` (cryptographic helpers), and `Formulas.cs` (numeric/financial formulas). Additional helpers like `APICallHelper.cs` standardize HTTP API calls, while `DataSourceHelper.cs` and `SwaggerHelper.cs` handle JSON/dynamic conversion and OpenAPI tooling respectively. `DocHelper.cs` and `MessageWrapper.cs` provide document processing and standardized response wrapping. `ResourceHelper.cs` and a resource accessor file support localization and resource management.
+
+A dedicated composition root directory is noted in the manifest and context summary. This subdirectory integrates helpers with the application’s dependency injection system and service-locator style usage. This indicates that while many helpers are stateless, certain utilities may be wired into DI for configuration, caching, or context-bound access to services.
+
+The following class diagram summarizes the high-level module map of helper files and their grouping as a cross-cutting utilities layer.
+
+```mermaid
+classDiagram
+  class HelpersDirectory {
+    <<Directory>>
+    Cross-cutting utilities layer
+  }
+  class CommonUtils {
+    <<File>>
+    Parsing/formatting/JSON utilities
+  }
+  class EncryptionUtility {
+    <<File>>
+    Cryptographic utilities (AES/AES-GCM)
+  }
+  class RSAEncryptionUtility {
+    <<File>>
+    RSA and hybrid encryption helpers
+  }
+  class Formulas {
+    <<File>>
+    Numeric/financial formulas
+  }
+  class APICallHelper {
+    <<File>>
+    HTTP API calling wrappers
+  }
+  class DataSourceHelper {
+    <<File>>
+    JSON-to-dynamic, template helpers
+  }
+  class SwaggerHelper {
+    <<File>>
+    OpenAPI wiring and JSON conversion
+  }
+  class DocHelper {
+    <<File>>
+    Document processing
+  }
+  class MessageWrapper {
+    <<File>>
+    Standardized response wrapper
+  }
+  class ResourceHelper {
+    <<File>>
+    Localization/resource helper
+  }
+  class ModelNamespaces {
+    <<File>>
+    Model namespace conventions
+  }
+  class DBHelper {
+    <<File>>
+    Database/ADO.NET utilities
+  }
+  class WorkflowHelper {
+    <<File>>
+    Technical workflow orchestration
+  }
+  class ResourceAccessor {
+    <<File>>
+    Auto-generated resource accessor
+  }
+  class CompositionRoot {
+    <<Directory>>
+    DI and service-locator integration
+  }
+
+  HelpersDirectory --> CommonUtils
+  HelpersDirectory --> EncryptionUtility
+  HelpersDirectory --> RSAEncryptionUtility
+  HelpersDirectory --> Formulas
+  HelpersDirectory --> APICallHelper
+  HelpersDirectory --> DataSourceHelper
+  HelpersDirectory --> SwaggerHelper
+  HelpersDirectory --> DocHelper
+  HelpersDirectory --> MessageWrapper
+  HelpersDirectory --> ResourceHelper
+  HelpersDirectory --> ModelNamespaces
+  HelpersDirectory --> DBHelper
+  HelpersDirectory --> WorkflowHelper
+  HelpersDirectory --> ResourceAccessor
+  HelpersDirectory --> CompositionRoot
+```
+
+### Structural Inventory Table
+The table below lists helper files and directories referenced in the manifest, along with their high-level roles. Because detailed implementations are not available for every item, responsibilities are described at the level indicated by the context.
+
+| Path/Name | Type | Primary Purpose | Key Responsibilities | Notable Dependencies/Patterns | Usage Notes |
+|---|---|---|---|---|---|
+| Helpers directory | Directory | Shared utilities layer | Centralizes cross-cutting concerns | Facade/adapter; DTO/factory; cache-aside; DI | Used by services, controllers, data access |
+| CommonUtils.cs | File | General-purpose utilities | Parsing/formatting/JSON helpers | System.Text.Json, Newtonsoft, Jint (context) | Stateless helper style |
+| EncryptionUtility.cs | File | Cryptographic utilities | AES/AES-GCM utilities | Crypto APIs | Cross-cutting crypto helper |
+| RSAEncryptionUtility.cs | File | RSA and hybrid crypto | RSA encryption helpers | Crypto APIs | Specialized crypto adapter |
+| Formulas.cs | File | Numeric/financial formulas | Financial and numeric calculations | Utility pattern | Used by business logic needing formulas |
+| APICallHelper.cs | File | HTTP API wrappers | Standardized HTTP calls and response DTOs | HTTP client abstractions | Wraps external APIs |
+| DataSourceHelper.cs | File | JSON/dynamic conversion | JSON-to-dynamic, template rewriting | JSON libraries | Adapter for data source formats |
+| SwaggerHelper.cs | File | OpenAPI conversion | JSON/OpenAPI conversion, Swagger wiring | Swashbuckle/OpenAPI | Bridges JSON and OpenAPI types |
+| DocHelper.cs | File | Document helpers | Document handling routines | Utility pattern | Supports document processing workflows |
+| MessageWrapper.cs | File | Standardized responses | Unified success/error response wrapper, caching behaviors | Cache-aside pattern | Normalizes API/service responses |
+| ResourceHelper.cs | File | Localization/resource helper | Resource lookup and localization | Resource framework | Normalizes localized messages |
+| ModelNamespaces | File | Namespace conventions | Model namespace mapping | Convention-based | Helps mapping/serialization |
+| DBHelper | File | DB/ADO helpers | ADO.NET utilities | Npgsql/SqlClient (context) | Adapter for DB operations |
+| Technical workflow helper | File | Workflow orchestration | Technical workflow operations | Utility pattern | Coordinates multi-step tasks |
+| Auto-generated resource accessor | File | Resource accessor | Auto-generated resource access | Resource framework | Used by ResourceHelper |
+| Composition root | Directory | DI integration | Service locator and DI wiring | DI patterns | Integrates helper services |
+
+## Key Components
+The Helpers directory includes a set of key component files, each targeting a specific cross-cutting concern. The context explicitly lists general-purpose utilities, cryptographic helpers, numeric/financial formulas, HTTP API wrappers, JSON/dynamic helpers, Swagger/OpenAPI conversion, document handling, standardized response wrapping, resource localization, model namespace conventions, database helpers, and workflow orchestration. Together these helpers make it easier for higher layers to operate without direct knowledge of underlying libraries and protocols.
+
+A distinguishing theme is the presence of adapter or facade logic. Helpers like `APICallHelper.cs`, `SwaggerHelper.cs`, and `DBHelper` sit between the application and external systems, translating data and standardizing response structures. DTO factories and standardized wrappers ensure that controllers and services receive consistent payloads regardless of origin. This is reinforced by the use of `MessageWrapper.cs` and standardized API response DTOs.
+
+Detailed implementation-level behaviors are not fully available in the provided context for every file. When code snippets exist (for example, `CommonUtils.cs`, `EncryptionUtility.cs`, `Formulas.cs`, `APICallHelper.cs`, `DataSourceHelper.cs`, `SwaggerHelper.cs`, `DocHelper.cs`, `MessageWrapper.cs`, and `ResourceHelper.cs`), this documentation references the file paths and describes the responsibilities, but does not include exact method signatures because the specific code content is not included in the provided context.
+
+### Component Reference Table
+The following table summarizes key helper components and their described responsibilities. Where signatures or method names are not present, the entry explicitly indicates that detailed context is unavailable.
+
+| Component/File | Type | Primary Responsibilities | Key Methods/Artifacts Mentioned | Inputs/Outputs | Examples/Usage Hints |
+|---|---|---|---|---|---|
+| CommonUtils.cs | File | Parsing/formatting/JSON utilities | Full signature not available | Inputs: strings/JSON; Outputs: normalized values | Use for standard conversions and parsing tasks |
+| EncryptionUtility.cs | File | AES/AES-GCM cryptographic utilities | Full signature not available | Inputs: plaintext/keys; Outputs: encrypted data | Use for symmetric encryption helpers |
+| RSAEncryptionUtility.cs | File | RSA and hybrid encryption | Full signature not available | Inputs: keys/data; Outputs: encrypted payloads | Use for asymmetric encryption helpers |
+| Formulas.cs | File | Numeric/financial formulas | Full signature not available | Inputs: numeric values; Outputs: computed values | Use for financial calculations |
+| APICallHelper.cs | File | HTTP API calling wrappers | Standardized response DTOs | Inputs: API request parameters; Outputs: standardized API responses | Wrap external API calls consistently |
+| DataSourceHelper.cs | File | JSON-to-dynamic and template rewriting | Full signature not available | Inputs: JSON and templates; Outputs: dynamic objects/rewritten data | Use for data source normalization |
+| SwaggerHelper.cs | File | Swagger/OpenAPI wiring | JSON/OpenAPI conversion utilities | Inputs: JSON/OpenAPI elements; Outputs: OpenAPI structures | Use to bridge JSON payloads to OpenAPI types |
+| DocHelper.cs | File | Document handling helpers | Full signature not available | Inputs: documents; Outputs: processed artifacts | Use in document processing workflows |
+| MessageWrapper.cs | File | Standardized message wrapping | Success/error DTO wrappers, caching behaviors | Inputs: payloads; Outputs: standardized messages | Use to normalize API/service outputs |
+| ResourceHelper.cs | File | Resource localization | Resource lookup and localization | Inputs: resource keys; Outputs: localized strings | Use for localization and message translation |
+| ModelNamespaces | File | Model namespace conventions | Full signature not available | Inputs: model names; Outputs: namespace mappings | Use for model discovery/serialization conventions |
+| DBHelper | File | Database/ADO helpers | Full signature not available | Inputs: DB commands; Outputs: results | Use for adapter-style DB calls |
+| Technical workflow helper | File | Workflow orchestration | Full signature not available | Inputs: workflow context; Outputs: orchestrated results | Use to coordinate multi-step tasks |
+| Auto-generated resource accessor | File | Resource access | Auto-generated getter properties | Inputs: resource keys; Outputs: resources | Use with ResourceHelper |
+
+### Notes on Code Examples
+Code snippets are available for multiple files in the Helpers directory; however, the specific code content is not provided in this context. Because the output must avoid speculation, detailed method listings and code examples are not included. For implementation-level details, refer to the file paths listed in the Code Snippets Available section: `CommonUtils.cs`, `EncryptionUtility.cs`, `Formulas.cs`, `APICallHelper.cs`, `DataSourceHelper.cs`, `SwaggerHelper.cs`, `DocHelper.cs`, `MessageWrapper.cs`, and `ResourceHelper.cs`.
+
+## Usage/Integration
+Helpers are designed to be consumed by services, controllers, and data-access components that need consistent formatting, standardized output DTOs, and external dependency abstraction. The overall integration pattern combines stateless helper calls with DI-aware utilities wired through the composition root. This allows an application to use a consistent access pattern whether the helper is a static utility or a service registered with DI.
+
+A common usage flow involves the HTTP API wrapper and message standardization. A service or controller uses `APICallHelper.cs` to send requests to external systems and receives a standardized response DTO. That response can then be wrapped using `MessageWrapper.cs` to enforce consistent success/error payload structure, optionally benefiting from cache-aside behaviors described in the context summary. Resource localization using `ResourceHelper.cs` can be applied to ensure error and status messages are localized consistently.
+
+When dealing with JSON and dynamic data, `DataSourceHelper.cs` provides JSON-to-dynamic conversion and template rewriting, enabling higher layers to work with normalized data structures. For API documentation or schema handling, `SwaggerHelper.cs` translates or adapts JSON/OpenAPI structures, aligning with Swashbuckle/OpenAPI dependencies mentioned in the context.
+
+### Integration Sequence Diagram
+The following sequence diagram illustrates a typical high-level usage flow. It shows how a service might call an external API, wrap the response, and apply resource localization, with DI integration in the background. The flow is described at a conceptual level to avoid introducing undocumented method names.
+
+```mermaid
+sequenceDiagram
+  participant ControllerService as Controller/Service
+  participant APICallHelper as APICallHelper.cs
+  participant MessageWrapper as MessageWrapper.cs
+  participant ResourceHelper as ResourceHelper.cs
+  participant CompositionRoot as CompositionRoot (Directory)
+
+  Note over CompositionRoot: DI/service-locator registers helper services
+  ControllerService->>APICallHelper: Send standardized API request
+  APICallHelper-->>ControllerService: Return standardized response DTO
+  ControllerService->>MessageWrapper: Wrap response (success/error)
+  MessageWrapper->>ResourceHelper: Resolve localized messages
+  ResourceHelper-->>MessageWrapper: Return localized text
+  MessageWrapper-->>ControllerService: Normalized response payload
+```
+
+### Usage Guidance
+- Use `APICallHelper.cs` to encapsulate external API interactions and produce consistent response DTOs.
+- Use `MessageWrapper.cs` to standardize success/error payloads and to align with cache-aside behaviors noted in the context summary.
+- Use `ResourceHelper.cs` alongside localized resource accessors to keep output messages consistent and localized.
+- Use `DataSourceHelper.cs` when converting JSON payloads into dynamic objects or when template-based rewriting is required.
+- Use the composition root directory to integrate helpers with DI, especially when helpers depend on runtime context or services.
+
+## Dependencies/Relationships
+The Helpers directory acts as an adapter layer for external libraries and frameworks. Context explicitly names dependencies such as System.Text.Json, Newtonsoft, and Jint for JSON and dynamic evaluation; ADO.NET providers like Npgsql and SqlClient for database access; crypto APIs for encryption; and Swashbuckle/OpenAPI for API documentation tooling. Helpers wrap these dependencies to normalize inputs and outputs for the rest of the system.
+
+`SwaggerHelper.cs` provides the adapter for OpenAPI and JSON conversion and is the primary bridge between JSON elements and OpenAPI types. `DataSourceHelper.cs` uses JSON libraries and dynamic evaluation patterns to transform data sources into runtime objects or rewritten templates. `DBHelper` abstracts ADO.NET operations, shielding higher layers from provider-specific details and returning normalized results. Cryptographic helpers like `EncryptionUtility.cs` and `RSAEncryptionUtility.cs` encapsulate encryption operations behind a stable interface.
+
+The helper files also exhibit internal relationships. `MessageWrapper.cs` standardizes response payloads and is likely used by other helpers to wrap results consistently. Resource localization, through `ResourceHelper.cs` and the auto-generated resource accessor file, provides localized text for message wrappers and other user-facing outputs. The composition root directory connects these helpers with the dependency injection container, enabling context-aware or service-locator usage.
+
+### Dependency Flow Diagram
+The following diagram visualizes the adapter relationships between helper files and external libraries. It highlights how the Helpers directory normalizes input/output while relying on underlying libraries for core functionality.
+
+```mermaid
+flowchart TD
+  Helpers[Helpers Directory] --> CommonUtils[CommonUtils.cs]
+  Helpers --> EncryptionUtility[EncryptionUtility.cs]
+  Helpers --> RSAEncryptionUtility[RSAEncryptionUtility.cs]
+  Helpers --> APICallHelper[APICallHelper.cs]
+  Helpers --> SwaggerHelper[SwaggerHelper.cs]
+  Helpers --> DBHelper[DBHelper]
+  Helpers --> DataSourceHelper[DataSourceHelper.cs]
+  Helpers --> ResourceHelper[ResourceHelper.cs]
+  Helpers --> CompositionRoot[Composition Root Directory]
+
+  CommonUtils --> JSONLibs[System.Text.Json / Newtonsoft / Jint]
+  DataSourceHelper --> JSONLibs
+  SwaggerHelper --> OpenAPILibs[Swashbuckle / OpenAPI]
+  DBHelper --> ADONET[Npgsql / SqlClient]
+  EncryptionUtility --> CryptoAPIs[Crypto APIs]
+  RSAEncryptionUtility --> CryptoAPIs
+  APICallHelper --> HTTPLibs[HTTP Client APIs]
+  ResourceHelper --> ResourceFramework[Resource Accessors]
+
+  Note right of Helpers: Helpers normalize inputs/outputs for higher layers
+```
+
+## Error Handling/Edge Cases
+Error handling is centralized through `MessageWrapper.cs`, which provides standardized response payloads for success and error conditions. The context indicates that helpers normalize inputs/outputs, and cache-aside behaviors are present, suggesting that error responses and empty-cache scenarios are handled consistently. The exact behavior and method signatures are not included in the available context, so this section focuses on the architectural intent and usage guidance.
+
+Cryptographic operations in `EncryptionUtility.cs` and `RSAEncryptionUtility.cs` are likely to raise exceptions for invalid keys, invalid payloads, or unsupported algorithms. The presence of standard wrappers implies that consumers should normalize these errors through `MessageWrapper.cs` so that calling layers receive predictable results. The documentation encourages using wrappers rather than propagating raw exceptions directly.
+
+Database operations in `DBHelper` and HTTP operations in `APICallHelper.cs` are also potential sources of exceptions. By isolating these calls inside helpers, the system can standardize both success and failure outputs. Consumers should treat these helpers as boundary points and apply message or resource wrappers to ensure consistent user-facing behavior.
+
+### Usage Guidance for Error Handling
+- Wrap helper outputs using `MessageWrapper.cs` to ensure consistent error payloads.
+- When calling cryptographic helpers, validate inputs before invoking methods and normalize any thrown errors.
+- For DB and HTTP helpers, treat failures as boundary-layer events and convert them into standardized responses rather than propagating raw exceptions.
+- Use `ResourceHelper.cs` to localize error messages so users receive consistent and translated text.
+
+## Related Components
+The Helpers directory is designed to be used alongside other shared utilities, service composition roots, and data-access layers. The manifest explicitly calls out a composition root directory, indicating that helper services are registered and managed alongside other application-wide services. This ensures consistent configuration and runtime integration.
+
+Related documentation areas would typically include shared utilities, enums, configuration adapters, repository implementations, and controllers that consume these helpers. Those areas are not included in the provided context, so this documentation does not provide direct links or details. For a full system view, consult documentation for service layers, controllers, and data-access repositories that depend on these helpers.
+
+The project does not include repository-level documentation files such as `README.md`, `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, or `CHANGELOG.md` in the provided manifest. Their absence should be noted when looking for broader project guidelines or contribution practices.
+
+### Navigation Notes
+- Refer to the composition root directory for DI integration details.
+- Look for service or controller documentation to see concrete usage patterns of these helpers.
+- Check resource and localization documentation for details on the auto-generated resource accessor file and its integration with `ResourceHelper.cs`.
+- The absence of standard repository documentation files means that usage conventions must be inferred from code and higher-level system documentation.

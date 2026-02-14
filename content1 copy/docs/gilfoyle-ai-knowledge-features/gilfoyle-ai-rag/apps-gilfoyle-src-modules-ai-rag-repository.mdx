@@ -1,0 +1,252 @@
+---
+title: "Vector Store & Persistence"
+description: "Repository and migration documentation for persisting and querying vector embeddings, document chunks, and metadata for RAG-style retrieval in the Gilfoyle app."
+---
+
+## Purpose & Scope
+
+This module in `apps/gilfoyle/src/modules/ai/rag/repository` persists, updates, deletes, and queries vector embeddings along with document chunks and metadata for RAG-style retrieval. It exposes a `VectorEmbedRepository` adapter, a `ChunkRow` entity, and mapping/serialization helpers to bridge domain DTOs with TypeORM entities and pgvector-typed embeddings.
+
+The TypeORM migrations in `apps/gilfoyle/migrations` evolve the database schema that backs these operations. They create and alter tables, indexes, enums, and extensions, including vectors and `ivfflat` indexes, and remain stateless and reversible.
+
+Scope includes repository responsibilities, mapping between domain DTOs and persistence entities, transactional behavior, and a high-level summary of related migrations. Scope excludes higher-level RAG orchestration logic, embedding model behavior, and any runtime logic outside the repository and migration layer.
+
+```mermaid
+flowchart LR
+  ragService[RAG service]
+  repo[VectorEmbedRepository]
+  typeorm[TypeORM]
+  db[(Postgres + pgvector)]
+  chunkRow[ChunkRow entity]
+  dto[Domain DTOs]
+
+  ragService --> repo
+  repo --> dto
+  repo --> typeorm
+  typeorm --> chunkRow
+  typeorm --> db
+  db --> typeorm
+  repo --> ragService
+```
+
+## Quick Facts
+
+| Item | Value | Notes |
+| --- | --- | --- |
+| Repository class | `VectorEmbedRepository` | Lives in `apps/gilfoyle/src/modules/ai/rag/repository/vector-embed.repository.ts`; acts as adapter between domain DTOs and persistence/vector store |
+| Main entity | `ChunkRow` | Models stored document chunks with content, embedding vector, and metadata; integrates with TypeORM |
+| Persistence tech | TypeORM + PostgreSQL + pgvector | Repository and migrations rely on TypeORM and PostgreSQL with pgvector for embeddings |
+| Core operations | upsert, nearest-neighbour query, delete | `VectorEmbedRepository` exposes these operations for RAG-style retrieval |
+| Transaction support | Decorator-based transactional integration | Uses `@nestjs-cls/transactional-adapter-typeorm` and `@nestjs-cls/transactional` for unit-of-work semantics |
+| Index type for vectors | `ivfflat` index | Migration `apps/gilfoyle/migrations/1756742744873-add-ivfflat-index.ts` adds and removes an `ivfflat` index for vector search performance |
+| Document-related schema | `documents`, bookmarks, job status | Multiple migrations create and evolve `documents`, document bookmarks, and `doc job status` schemas |
+| Architectural role | Infrastructure / persistence layer | Provides data-access and schema evolution for RAG features |
+
+## Architecture & Data Model
+
+### Overview
+
+The repository layer implements the Repository and Adapter/Mapper patterns to isolate vector-store persistence from higher-level RAG services. It maps domain DTOs for chunks and embeddings to TypeORM entities backed by PostgreSQL with pgvector.
+
+Key responsibilities:
+
+- Model stored document chunks (`ChunkRow`)
+- Map domain DTOs to persistence entities and back
+- Coordinate TypeORM operations and pgvector-typed embeddings
+- Expose transactional persistence operations to RAG services
+
+### Class-Level View
+
+```mermaid
+classDiagram
+  class VectorEmbedRepository {
+    +upsert(...) : Promise
+    +nearestNeighbourQuery(...) : Promise
+    +delete(...) : Promise
+  }
+
+  class ChunkRow {
+    +id
+    +content
+    +embedding
+    +metadata
+  }
+
+  class DomainDTOs
+  class MappingHelpers
+  class TypeORMEntity
+  class PgvectorEmbedding
+
+  VectorEmbedRepository --> ChunkRow
+  VectorEmbedRepository --> MappingHelpers
+  VectorEmbedRepository --> DomainDTOs
+  VectorEmbedRepository --> TypeORMEntity
+  ChunkRow --> PgvectorEmbedding
+  TypeORMEntity --> PgvectorEmbedding
+```
+
+### Type Responsibilities
+
+Context does not include full type definitions. Responsibilities below follow the summaries only.
+
+| Type / File | Responsibility | Persistence mapping note |
+| --- | --- | --- |
+| `VectorEmbedRepository` (`apps/gilfoyle/src/modules/ai/rag/repository/vector-embed.repository.ts`) | Repository adapter that handles persist, update, delete, and query for vector embeddings and chunks | Translates between domain DTOs and TypeORM/vector-store representations; coordinates pgvector embeddings and TypeORM repositories |
+| `ChunkRow` (same directory; exact file path not listed) | Entity representing a stored document chunk (id, content, embedding, metadata) | Maps to a database row through TypeORM; stores pgvector-typed embedding and related metadata |
+| Mapping/serialization helpers (same directory; names not listed) | Convert domain DTOs to `ChunkRow`/TypeORM entities and back | Handle serialization of metadata and vector fields; ensure pgvector-typed embeddings map correctly |
+| Domain DTOs (same directory; names not listed) | In-memory representations for chunks, metadata, and embeddings | Used as input/output for `VectorEmbedRepository` operations; never directly persisted |
+| TypeORM entities (including `ChunkRow`) | Database-facing models for vector chunks and related data | Define columns for vectors, text, and metadata; used by TypeORM for queries and migrations |
+| Pgvector-typed embeddings | Typed vector fields backed by pgvector | Enable nearest-neighbour and vector similarity queries via PostgreSQL and `ivfflat` indexes |
+
+## Persistence Operations
+
+`VectorEmbedRepository` in `apps/gilfoyle/src/modules/ai/rag/repository/vector-embed.repository.ts` exposes core operations for RAG-style retrieval. The code snippets only indicate the presence and role of these operations; exact signatures are not available.
+
+### Supported Operations
+
+- Upsert
+  - Upserts vector embeddings and corresponding document chunks
+  - Accepts domain DTOs for chunks, embeddings, and metadata
+  - Uses mapping helpers to create or update `ChunkRow` and related entities via TypeORM
+- Nearest-neighbour query
+  - Runs vector similarity queries over pgvector-typed embeddings
+  - Returns mapped domain DTOs representing matching chunks
+  - Relies on PostgreSQL + pgvector, and `ivfflat` indexes where defined
+- Delete
+  - Deletes stored embeddings and chunks by criteria defined in the repository interface (context does not show exact criteria)
+
+### Transactional Behavior
+
+The repository integrates with NestJS and decorator-based transaction support:
+
+- Uses `@nestjs-cls/transactional-adapter-typeorm`
+- Uses `@nestjs-cls/transactional`
+- Exposes unit-of-work semantics to higher-level services
+- Coordinates commit/rollback around TypeORM operations
+
+### Upsert Flow
+
+```mermaid
+flowchart TD
+  inputDto[Domain DTOs (chunk + embedding + metadata)]
+  mapper[Mapping / serialization helpers]
+  repo[VectorEmbedRepository]
+  orm[TypeORM]
+  db[(Postgres + pgvector)]
+  txDecorator[Transactional decorator]
+
+  inputDto --> mapper
+  mapper --> repo
+  txDecorator --> repo
+  repo --> orm
+  orm --> db
+  db --> orm
+  orm --> repo
+```
+
+### Nearest-Neighbour Query Sequence
+
+```mermaid
+sequenceDiagram
+  participant ragService as RAG service
+  participant repo as VectorEmbedRepository
+  participant orm as TypeORM
+  participant db as Postgres+pgvector
+  participant dto as Domain DTOs
+
+  ragService->>repo: nearest-neighbour query(request DTO)
+  repo->>orm: vector similarity query
+  orm->>db: execute pgvector query
+  db-->>orm: matching rows (ChunkRow)
+  orm-->>repo: ChunkRow entities
+  repo-->>dto: map to Domain DTOs
+  repo-->>ragService: result DTOs
+```
+
+## Migrations Overview
+
+The `apps/gilfoyle/migrations` directory contains versioned, reversible TypeORM migrations. Each migration implements `MigrationInterface` with `up(queryRunner: QueryRunner)` and `down(queryRunner: QueryRunner)` and executes DDL/DML against the database.
+
+Characteristics:
+
+- Stateless; no in-memory domain state
+- Run during deployment and rollback only
+- Depend on TypeORM and the PostgreSQL driver
+- Use both TypeORM helpers and raw SQL
+- Apply to auth, documents, chat, bookmarks, URL/extracted content, job statuses, embeddings, and index provisioning
+
+### Migration Actions
+
+Context does not provide full SQL bodies; table describes only documented responsibilities.
+
+| Migration shorthand | Purpose | Notes |
+| --- | --- | --- |
+| `1756742744873-add-ivfflat-index` (`apps/gilfoyle/migrations/1756742744873-add-ivfflat-index.ts`) | Add and remove an `ivfflat` index on a table | Uses raw SQL in `up` and `down` to create/drop an index that improves vector search performance; depends on pgvector / ivfflat support |
+| `1751621133842-user-waitlist` (`apps/gilfoyle/migrations/1751621133842-user-waitlist.ts`) | Create and drop user waitlist schema | Uses TypeORM `Table`/`TableColumn`/`TableForeignKey` helpers and/or raw SQL via `QueryRunner` to manage a `user_waitlist` table and related objects |
+| `1757351771754-license` (`apps/gilfoyle/migrations/1757351771754-license.ts`) | Manage `license` model schema | Class `License1757351771754` creates, alters, and drops license-related tables and constraints; no in-memory logic |
+| `1748886096614-file` (`apps/gilfoyle/migrations/1748886096614-file.ts`) | Apply and revert a specific schema/data change for files | Class `File1748886096614` executes DDL/DML in `up` and `down` using `QueryRunner`; no additional exported members |
+| `1747423276914-documents` (`apps/gilfoyle/migrations/1747423276914-documents.ts`) | Create and remove `documents` schema | Class `Documents1747423276914` manages `documents` tables, columns, indexes, and foreign keys |
+| `1749845965903-chat` (`apps/gilfoyle/migrations/1749845965903-chat.ts`) | Create and drop chat schema | Manages chat-related tables, indexes, and constraints; uses raw SQL/DDL via `QueryRunner` |
+| `1755695663954-doc-job-status` (`apps/gilfoyle/migrations/1755695663954-doc-job-status.ts`) | Evolve `doc job status` schema or enum | Adjusts schema/data for document job statuses, commonly enums/columns and associated data fixes |
+| `1756225229775-document-bookmarks` (`apps/gilfoyle/migrations/1756225229775-document-bookmarks.ts`) | Add and remove document bookmarks schema | Creates/drops bookmarks table, constraints, and indexes; no runtime return values |
+| `UserFeedback1749701687166` (file path not fully listed) | Manage user feedback schema | Creates `user_feedback` table, indices, and foreign keys; uses `Table`/`TableForeignKey` or raw SQL |
+| `Auth1747423276913` (auth migration file) | Manage authentication schema | Creates/drops auth tables and constraints using TypeORM helpers |
+| `TimestampChange1749157474809` (timestamp change file) | Alter timestamp columns/defaults | Applies timestamp-related schema changes via raw SQL/TypeORM helpers |
+| URL table migration (URL-specific file) | Create and remove URL table schema | Creates/drops URL table, columns, indexes, and foreign keys |
+| Extracted content URL migration (extracted_content.url file) | Evolve `extracted_content.url` column | Alters and reverts URL-related column details |
+
+## Operational Notes & Constraints
+
+### Migration Lifecycle
+
+Migrations follow a versioned, reversible pattern:
+
+- Each file exports one class implementing `MigrationInterface`
+- `up` applies schema/index/extension changes
+- `down` reverts those changes
+- No migration keeps runtime state
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending
+  pending --> applied: run up()
+  applied --> rolled_back: run down()
+  rolled_back --> pending: re-apply later
+```
+
+### Repository and Database Constraints
+
+- Repository and migrations rely on PostgreSQL with pgvector
+- Vector operations assume pgvector-typed embeddings and supporting extensions
+- `ivfflat` index migration improves nearest-neighbour performance; correct deployment of this migration affects query performance
+- NestJS wiring and `@nestjs-cls/transactional` decorators define transactional boundaries; higher-level services must respect these boundaries
+
+### Out-of-Scope Responsibilities
+
+- No business logic for RAG scoring, ranking, or orchestration
+- No embedding generation or model inference
+- No HTTP/API controllers or UI logic
+- No Webpack/HMR behavior (separate dev tooling directory handles that)
+
+## Troubleshooting & Extensibility (brief)
+
+### Troubleshooting Focus Areas
+
+- Mapping/serialization helpers
+  - Confirm correct mapping between domain DTOs and `ChunkRow`
+  - Verify serialization of metadata and pgvector embeddings
+- `VectorEmbedRepository`
+  - Check upsert, nearest-neighbour query, and delete wiring
+  - Inspect transactional decorators and injected TypeORM repositories
+- `ivfflat` index and migrations
+  - Ensure `1756742744873-add-ivfflat-index` ran successfully in target environments
+  - Confirm pgvector and `ivfflat` support in PostgreSQL
+- General TypeORM migrations
+  - Verify migration history when schema and queries diverge
+
+### Extensibility Pointers
+
+- Extend mapping/serialization helpers to support new metadata fields or additional domain DTO shapes, keeping pgvector types aligned
+- Add new repository methods in `VectorEmbedRepository` only when they map directly to clear persistence operations
+- Introduce new migrations rather than editing existing ones to evolve `documents`, bookmarks, job status, or embedding-related schema
+- Keep transaction boundaries defined with decorator-based support to maintain unit-of-work semantics for new operations

@@ -1,0 +1,221 @@
+---
+title: "Gilfoyle Runtime Configuration & Migrations"
+description: "Overview of the Gilfoyle runtime configuration layer and the TypeORM migration scripts: where typed environment-driven config is produced, how ConnectionOptions derive from it, and the scope and patterns of database migrations."
+---
+
+## Purpose & Scope
+
+The `apps/gilfoyle/src/config` directory centralizes runtime configuration for the Gilfoyle app. It produces a typed, environment-driven configuration object and TypeORM database connection configuration/factories, including entity and migration paths and flags derived from environment variables. This layer supplies a single source of truth for runtime settings across the codebase and isolates environment parsing and database initialization from business logic.
+
+The `apps/gilfoyle/migrations` directory contains TypeORM migration scripts that evolve the Gilfoyle database schema. Each migration defines versioned, reversible `up` and `down` operations that create, alter, or drop tables, indexes, enums, and extensions across domains such as auth, documents, chat, bookmarks, URL/extracted content, job statuses, embeddings, and index provisioning.
+
+This page covers the configuration directory, the central configuration file, the TypeORM connection configuration/factory behavior, and the migration scripts and their role in deployment and rollback. It excludes detailed NestJS module wiring, Webpack HMR tooling, and non-migration infrastructure.
+
+## Quick Facts
+
+| Item | Location (manifest entry) | Notes / Role |
+| --- | --- | --- |
+| Runtime config directory | `apps/gilfoyle/src/config` (unnamed Directory) | Centralizes typed environment-driven configuration and TypeORM connection configuration/factory. Single source of truth for app settings and DB/ORM setup. |
+| Central config file | `apps/gilfoyle/src/config/index.ts` (unnamed File) | Builds and exports a typed configuration object using `@vyaasa/env-config`. Exposes a singleton-like config instance for the app. |
+| Migrations directory | `apps/gilfoyle/migrations` (unnamed Directory) | Holds TypeORM migration scripts for versioned, reversible schema changes across auth, documents, chat, bookmarks, URL/extracted content, job statuses, embeddings, and index provisioning. |
+| Ivfflat index migration | `apps/gilfoyle/migrations/1756742744873-add-ivfflat-index.ts` | Adds and removes an ivfflat index for vector search performance via raw SQL. |
+| User waitlist migration | `apps/gilfoyle/migrations/1751621133842-user-waitlist.ts` | Creates, alters, and rolls back schema for a user waitlist table using TypeORM helpers. |
+| License migration | `apps/gilfoyle/migrations/1757351771754-license.ts` | Manages schema for the `license` model with `License1757351771754` migration class. |
+| File migration | `apps/gilfoyle/migrations/1748886096614-file.ts` | Applies and reverts a specific schema/data change via `File1748886096614` migration class. |
+| Documents migration | `apps/gilfoyle/migrations/1747423276914-documents.ts` | Creates and removes `documents` model schema via `Documents1747423276914`. |
+| Chat migration | `apps/gilfoyle/migrations/1749845965903-chat.ts` | Manages chat-related schema for the app. |
+| Doc job status migration | `apps/gilfoyle/migrations/1755695663954-doc-job-status.ts` | Adds or alters the `doc job status` model schema and related data. |
+
+## Runtime configuration: typed env -> exported config
+
+The runtime configuration layer lives in `apps/gilfoyle/src/config`.
+
+Key properties:
+
+- The directory centralizes runtime configuration for the Gilfoyle app.
+- It builds a typed environment-driven config object.
+- It provides TypeORM database connection configuration and factories that assemble entity and migration paths and flags from environment variables.
+- It acts as a configuration/utility layer adjacent to infrastructure and outside of business logic.
+
+The central file `apps/gilfoyle/src/config/index.ts`:
+
+- Builds and exports a typed configuration object using the `@vyaasa/env-config` helper.
+- Provides configuration construction and exports, likely including a default config export and related types or constants.
+- Exposes a single shared, singleton-like configuration instance that other modules read.
+- Depends primarily on the external `@vyaasa/env-config` package.
+
+### Configuration class diagram
+
+```mermaid
+classDiagram
+    class ConfigIndexTs {
+      +typed config object
+      +uses @vyaasa/env-config
+      +exports singleton-like config
+    }
+
+    class ConfigDirectory {
+      +centralizes runtime config
+      +parses env
+      +builds TypeORM connection config
+    }
+
+    ConfigDirectory ..> ConfigIndexTs : contains
+```
+
+## Connection factory & TypeORM ConnectionOptions assembly
+
+The configuration directory for Gilfoyle also owns TypeORM connection configuration and any factories that assemble `ConnectionOptions`.
+
+According to the context:
+
+- The config directory provides TypeORM database connection configuration and a factory.
+- This factory assembles entity and migration paths and flags from environment variables.
+- The directory acts as an infrastructure-adjacent configuration/utility layer that isolates database initialization from business logic.
+
+The NestJS application composition directory:
+
+- Lives separately and wires TypeORM into the NestJS application.
+- Uses the configuration and connection settings when creating the NestJS app and its modules.
+
+Because the exact `ConnectionOptions` signatures and factory function names are not available in the code snippets, detailed signatures remain unspecified.
+
+### Connection configuration flow
+
+```mermaid
+flowchart TD
+    envVars[Environment variables]
+    configFactory[Config directory\n(TypeORM connection factory)]
+    connectionOptions[TypeORM connection configuration]
+    migrationsDir[apps/gilfoyle/migrations]
+    nestApp[apps/gilfoyle NestJS app composition]
+
+    envVars --> configFactory
+    configFactory --> connectionOptions
+    connectionOptions --> nestApp
+    migrationsDir --> connectionOptions
+```
+
+## Migrations overview
+
+The `apps/gilfoyle/migrations` directory contains TypeORM migration scripts. Each script:
+
+- Implements a single exported class that implements `MigrationInterface`.
+- Provides `up(queryRunner: QueryRunner)` and `down(queryRunner: QueryRunner)` methods.
+- Executes SQL or uses TypeORM helpers to modify schema and, in some cases, data.
+- Holds no application logic or in-memory domain state.
+
+### Migration file summary
+
+| File identifier | Migration scope | Notes |
+| --- | --- | --- |
+| `apps/gilfoyle/migrations/1756742744873-add-ivfflat-index.ts` | Ivfflat vector index | Adds an ivfflat index on a database table for vector search performance in `up` and removes it in `down` using raw SQL via `QueryRunner`. |
+| `apps/gilfoyle/migrations/1751621133842-user-waitlist.ts` | User waitlist schema | Creates, alters, and rolls back schema for a user waitlist table, including columns, indexes, and foreign keys using TypeORM table/constraint helpers. |
+| `apps/gilfoyle/migrations/1757351771754-license.ts` | License model schema | Defines `License1757351771754` migration class to create, alter, and drop database objects for the `license` model in `up` and `down`. |
+| `apps/gilfoyle/migrations/1748886096614-file.ts` | File-related schema/data change | Defines `File1748886096614` migration class to apply and revert a specific database schema/data change using DDL/DML. |
+| `apps/gilfoyle/migrations/1747423276914-documents.ts` | Documents model schema | Defines `Documents1747423276914` migration class to create and remove the `documents` model schema (tables, columns, indexes, foreign keys). |
+| `apps/gilfoyle/migrations/1749845965903-chat.ts` | Chat feature schema | Manages chat-related schema, creating and dropping chat tables, indexes, and constraints in `up` and `down`. |
+| `apps/gilfoyle/migrations/1755695663954-doc-job-status.ts` | Doc job status model | Adds or alters the `doc job status` model in the database, often enum/column changes and associated data fixes. |
+| unnamed auth migration file | Auth schema | Applies and reverts authentication-related schema (auth tables, indexes, foreign keys) via `Auth1747423276913`. Context line only; path not provided. |
+| unnamed extracted_content.url migration file | Extracted content URL column | Evolves the `extracted_content.url` column schema with reversible `up` and `down` methods. Context line only; path not provided. |
+| unnamed user feedback migration file | User feedback feature | Creates the `user_feedback` table, its columns, indices, and foreign keys via `UserFeedback1749701687166`. Context line only; path not provided. |
+| unnamed timestamp change migration file | Timestamp schema change | Applies and reverts a timestamp-related schema change via `TimestampChange1749157474809`. Context line only; path not provided. |
+| unnamed bookmarks migration file | Document bookmarks schema | Creates and drops the document bookmarks schema. Context line only; path not provided. |
+
+The migration set as a whole:
+
+- Covers auth, documents, chat, bookmarks, URL/extracted content, job statuses, embeddings, index provisioning, license, user waitlist, user feedback, and timestamp adjustments.
+- Uses TypeORM and, where relevant, raw SQL to control schema evolution.
+
+## Migration execution & rollback (brief)
+
+The migrations directory contains stateless TypeORM migration classes that deployment tooling executes.
+
+Characteristics:
+
+- Each migration implements `MigrationInterface` with `up` and `down` methods.
+- `up` applies schema (and sometimes data) changes.
+- `down` reverts those changes.
+- Migrations run as part of controlled database migrations and rollbacks and rely on TypeORM `QueryRunner` and the underlying RDBMS (commonly PostgreSQL).
+
+### Execution and rollback sequence
+
+```mermaid
+sequenceDiagram
+    participant Deploy as DeploymentTool
+    participant TypeORM as TypeORM Migrator
+    participant Migrations as MigrationClasses
+    participant DB as Database
+
+    Deploy->>TypeORM: invoke migrations (up or down)
+    TypeORM->>Migrations: load migration classes from apps/gilfoyle/migrations
+    Migrations->>DB: execute SQL via QueryRunner
+    DB-->>Migrations: schema updated or reverted
+    Migrations-->>TypeORM: migration completed
+    TypeORM-->>Deploy: report success/failure
+```
+
+## Patterns & architecture
+
+Configuration directory patterns and role:
+
+- Factory pattern for constructing config objects from environment variables.
+- Factory pattern for constructing TypeORM `ConnectionOptions` (connection configuration and factory behavior).
+- Singleton-like exported config instance from `apps/gilfoyle/src/config/index.ts`.
+- Clear configuration/factory separation of concerns.
+- Architectural role: configuration/utility layer in the infrastructure-adjacent tier, isolating environment parsing and database initialization from business logic.
+
+Migrations directory patterns and role:
+
+- Migration/Command pattern: each migration class represents a command-like unit of work for schema or data changes.
+- Versioned, reversible schema migrations with `up` and `down` methods.
+- Use of TypeORM schema helpers and raw DDL where needed.
+- Architectural role: infrastructure layer for database migration and persistence; no higher-level runtime patterns appear beyond migration scripting.
+
+## Reference: Entity Manifest
+
+The following table summarizes the manifest entries relevant to configuration and migrations.
+
+| Entity | Kind | Manifest description (raw) |
+| --- | --- | --- |
+| `apps/gilfoyle/src/config` | Directory | This directory centralizes runtime configuration for the gilfoyle app, providing a typed environment-driven config object and the TypeORM database connection configuration/factory which assemble entity and migration paths and flags from environment variables. Its dominant domains are configuration management and infrastructure (database/ORM) setup, supplying a single source of truth for app settings consumed across the codebase. Architectural role: configuration/utility layer (infrastructure-adjacent) that isolates environment parsing and DB initialization from business logic. Design patterns: Factory pattern for constructing config and ConnectionOptions, a Singleton-like exported config instance (and likely a singleton DB connection helper), and a clear Configuration/Factory separation of concerns. |
+| `apps/gilfoyle/migrations` | Directory | This directory contains TypeORM migration scripts that evolve the Gilfoyle app’s database schema—each file is a versioned, reversible migration implementing up/down methods to create, alter or drop tables, indexes, enums and extensions (e.g., vectors, trigram, ivfflat). The migrations cover persistence concerns across features such as auth, documents, chat, bookmarks, URL/extracted content, job statuses, embeddings and index provisioning. These files are stateless, executed during deployment/rollback, and rely on TypeORM and the underlying RDBMS (commonly PostgreSQL). Architectural role: infrastructure layer (database migration/persistence). Design patterns: Migration/Command pattern (versioned, reversible schema migrations); use of TypeORM schema helpers and raw DDL, no higher-level domain or runtime patterns present. |
+| `apps/gilfoyle/src/config/index.ts` | File | This file centralizes application configuration for the gilfoyle app by building and exporting a typed configuration object using the @vyaasa/env-config helper. It contains the configuration construction and exports (likely a default config export plus any related constants or type aliases) so other modules can read environment-driven settings. Architecturally it belongs to the configuration/utility layer of the application rather than business logic, acting as a single source of truth for runtime settings. Its primary dependency is the external @vyaasa/env-config package and it effectively exposes a single shared (singleton-like) configuration instance for the app. |
+| `apps/gilfoyle/src/main` | Directory | This directory contains the NestJS application composition and entrypoint for the Gilfoyle service — including AppModule, the bootstrap that creates/configures the Nest app, the top‑level HTTP controller and GraphQL resolver, and an application service that exposes simple orchestration endpoints. It wires middleware, global pipes/interceptors/filters, TypeORM and transactional CLS adapters, GraphQL tooling and feature modules, and delegates request handling to injected collaborators. Architecturally this is the application presentation and bootstrap layer (root module/composition and HTTP/GraphQL API boundary) responsible for wiring cross‑cutting concerns and exposing the API surface. Evident design patterns include the NestJS Module pattern with Dependency Injection, Controller/Resolver (MVC/Facade) and Service/Facade layers, Middleware/Interceptor chains (Chain of Responsibility), global pipes/filters, and factory usage via NestFactory. |
+| `apps/gilfoyle/webpack/hmr` | Directory | This directory contains the Webpack Hot Module Replacement (HMR) configuration and utilities used by the gilfoyle application to enable development hot-reloading, composing HMR entries and middleware into the app’s Webpack/Express setup. Its dominant domains are build/configuration and developer tooling, focusing on middleware integration and entrypoint wiring rather than application business logic. Architecturally it sits in the infrastructure/dev tooling layer, providing configuration and runtime glue between Webpack, HMR middleware, and the application during development. The code follows module/factory and composition patterns (exporting factory functions and configurable middleware hooks) and acts as a configuration/utility component rather than an MVC or domain-layer artifact. |
+| `apps/gilfoyle/migrations/1756742744873-add-ivfflat-index.ts` | File | This file defines a TypeORM migration that adds (in up) and removes (in down) an ivfflat index on a database table to improve vector search performance. The migration executes raw SQL via the provided QueryRunner and performs schema changes only; it does not transform in-memory data. It is intended to be run as part of controlled database migrations and rollbacks.
+
+Components inside: a single exported class implementing TypeORM's MigrationInterface with two methods: up(queryRunner: QueryRunner) and down(queryRunner: QueryRunner) that execute SQL to create and drop the ivfflat index.
+
+Architectural layer: database schema migration / infrastructure layer (persistent storage / migrations).
+
+Key dependencies: typeorm (MigrationInterface, QueryRunner), the database driver (e.g., Postgres), and the vector/index extension (pgvector / ivfflat) for ivfflat index support.
+
+Design patterns: Migration pattern (command-style migration); no other complex patterns are used. |
+| `apps/gilfoyle/migrations/1751621133842-user-waitlist.ts` | File | This TypeORM migration file is responsible for creating, altering, and rolling back the database schema for a User waitlist (typically a user_waitlist table with its columns, indexes and foreign keys). It contains a single migration class that implements MigrationInterface and exposes up and down methods which use QueryRunner and TypeORM table/constraint helpers to emit the necessary SQL. The file belongs to the database/migrations layer of the application. Key dependencies are the TypeORM library (MigrationInterface, QueryRunner, Table/TableColumn/TableForeignKey helpers) and the target database (and any DB extensions such as uuid-ossp); it follows the Migration (a form of Command) pattern for versioned schema changes. |
+| `apps/gilfoyle/migrations/1757351771754-license.ts` | File | This file defines a TypeORM database migration that creates, alters and drops the database objects for the "license" model; its up and down methods execute DDL via a QueryRunner to apply or revert those schema changes. It contains a single exported class, License1757351771754, which implements the MigrationInterface and provides the up(queryRunner) and down(queryRunner) operations (no additional functions, constants, or interfaces are declared). The file belongs to the persistence/database migrations layer of the application and depends primarily on the typeorm library and the app's database connection/dialect for SQL execution. It follows the conventional schema-migration pattern (migration/command-style operations) and deliberately holds no in-memory domain state — it is intended for schema evolution and should be modified only by creating compensating migrations when deployed. |
+| `apps/gilfoyle/migrations/1748886096614-file.ts` | File | This file defines a TypeORM migration class that applies and reverts a specific database schema/data change as part of the app's migration history. It provides an implementation of MigrationInterface with up(queryRunner) and down(queryRunner) methods which execute DDL/DML through the provided QueryRunner. No internal state is kept; the migration reads input only from the QueryRunner and uses TypeORM APIs or raw SQL to make changes. Components: a single exported class File1748886096614 implementing MigrationInterface with up and down methods (no other functions, interfaces, or constants). Architectural layer: database migrations / data-access infrastructure (migration layer). Key dependencies: typeorm (MigrationInterface, QueryRunner and optional Table/TableColumn or raw SQL via QueryRunner). Design patterns: Migration pattern (procedural migration commands; conceptually a Command-like unit of work for applying reversible schema/data changes). |
+| `apps/gilfoyle/migrations/1747423276914-documents.ts` | File | This file is a TypeORM migration that creates and removes the database schema for the "documents" model by executing DDL against the database via a QueryRunner. It defines a single migration class, Documents1747423276914, implementing MigrationInterface with up and down methods that issue CREATE/ALTER/DROP statements (tables, columns, indexes, foreign keys). The script contains no application logic or DTOs and exists solely to evolve the database schema as part of the app's migration history. 
+
+Components: one exported class (Documents1747423276914) implementing TypeORM's MigrationInterface with up and down methods; no additional functions, interfaces, or constants. 
+
+Architectural layer: infrastructure/database migration layer (schema migration). 
+
+Key dependencies: typeorm (MigrationInterface, QueryRunner) and the target relational database engine the QueryRunner talks to. 
+
+Design patterns: Migration/Command pattern (database migration script); no domain patterns, singletons, or factories are used. |
+| `apps/gilfoyle/migrations/1749845965903-chat.ts` | File | This file defines a TypeORM migration that applies and reverts the database schema for the app's "chat" feature by executing DDL via a QueryRunner. The migration's up and down methods create or drop chat-related table(s), indexes and constraints and persist those changes to the underlying database; no domain objects are returned in memory. It is part of the project's migration set and should only be edited when the chat schema or its deployment behavior needs to change.
+
+Components: a single exported class implementing TypeORM's MigrationInterface with up(queryRunner) and down(queryRunner) methods that run raw SQL/DDL.
+
+Architectural layer: database migration / infrastructure (persistence) layer.
+
+Key dependencies: typeorm (MigrationInterface, QueryRunner) and the underlying database driver; the migration executes raw SQL against the DB.
+
+Design patterns: Migration pattern (database migration script); no other higher-level patterns are used. |
+| `apps/gilfoyle/migrations/1755695663954-doc-job-status.ts` | File | This file is a TypeORM migration that adds or alters the "doc job status" model in the database, implementing up and down methods to apply and revert the schema/data changes (typically an enum/column change and any associated data fixes). It contains a single exported migration class that implements MigrationInterface with up and down methods; there are no other functions, interfaces or constants defined in the file. The file belongs to the database migration / persistence (infrastructure) layer and depends on TypeORM (MigrationInterface, QueryRunner and related table/column utilities) and the underlying RDBMS (commonly PostgreSQL for enum operations). The migration follows the versioned migration pattern used for schema evolution; no other architectural patterns (e.g., Singleton or Factory) are used. |
+| unnamed bookmarks migration file | File | This file defines a TypeORM migration that adds (and can remove) the document bookmarks schema for the gilfoyle app by creating/dropping the bookmarks table, constraints, and indexes. It implements MigrationInterface and provides up and down methods that accept a QueryRunner and execute the necessary DDL statements against the database; the migration itself has no runtime return values and only affects schema state. Components: a single exported migration class implementing MigrationInterface with up and down methods; no other functions, interfaces, or constants. Architectural layer: database migrations / persistence (infrastructure) layer. Key dependencies: typeorm (MigrationInterface, QueryRunner) and the underlying SQL database driver; no internal module imports. Design patterns: uses the schema migration pattern (migration/versioning), akin to a Command-style operation for applying/reverting schema changes. |
+| unnamed user feedback migration file | File | This file is a TypeORM migration that defines and applies schema changes for a user feedback feature (creating the user_feedback table, its columns, indices and foreign key constraints) and provides an atomic up/down migration. It contains a single migration class, UserFeedback1749701687166, which implements MigrationInterface and implements up and down methods that execute schema operations via QueryRunner (using Table/TableForeignKey definitions or raw SQL). The file belongs to the database migration / persistence infrastructure layer and is intended to be run as part of deployment or schema evolution. Key dependencies are the typeorm package (MigrationInterface, QueryRunner, Table, TableForeignKey) and the existing database schema (referenced tables such as users); the file implements the standard migration pattern (schema migration scripts) and follows a command-like migration object pattern with transactional/atomic up and down operations. |
+| unnamed extracted_content.url migration file | File | This file defines a TypeORM migration whose responsibility is to evolve the database schema for the extracted_content.url column and to provide reversible changes via up and down methods that execute SQL through a QueryRunner. It contains a single migration class implementing TypeORM's MigrationInterface with up and down methods; there are no additional functions, constants, or interfaces in the file. Architecturally it belongs to the database/migrations (infrastructure) layer of the application. Key dependencies are the typeorm package (MigrationInterface, QueryRunner) and the underlying database driver; the file follows the migration/command pattern by encapsulating schema changes in a migration class that can be applied or rolled back. |
+| unnamed auth migration file | File | This file defines a TypeORM migration that applies and reverts authentication-related database schema changes (creating and dropping auth tables, indexes, and foreign-key constraints). It contains a single migration class, Auth1747423276913, implementing MigrationInterface with up and down methods that build and execute DDL via a QueryRunner (using TypeORM Table/TableForeignKey helpers). The file belongs to the database/migrations layer and produces side effects on the database rather than in-memory business data. Key dependencies are TypeORM (MigrationInterface, QueryRunner, Table/TableForeignKey helpers) and any existing database tables referenced by the migration; the primary design pattern is the Migration/Command pattern used for orderly schema evolution. |
+| unnamed timestamp change migration file | File | This file defines a TypeORM migration that applies and reverts a timestamp-related schema change (altering timestamp columns or defaults) via its up and down methods. It contains a single exported class, TimestampChange1749157474809, which implements MigrationInterface and uses a QueryRunner to execute the schema-altering SQL/commands. Architecturally it belongs to the database migration / infrastructure (persistence) layer. Key dependencies are the typeorm package (specifically MigrationInterface and QueryRunner) and the underlying database driver; no internal modules are referenced. The file follows the migration/command pattern used by TypeORM for versioned, reversible schema changes and does not introduce other design patterns or runtime logic beyond the migration operations. |

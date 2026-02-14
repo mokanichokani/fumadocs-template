@@ -1,0 +1,197 @@
+---
+title: "PASTransaction_MS – Overview, Startup & Structure"
+description: "This page documents the PASTransaction_MS microservice startup/composition root, controller surface, and layered architecture from API to persistence. It outlines how hosting and dependency injection are wired, how controllers expose transaction-related endpoints, and how services, repositories, and EF Core contexts collaborate to implement domain workflows. The plan emphasizes concrete files and directories available in the codebase and highlights where evidence is limited."
+---
+
+## Purpose & Scope
+PASTransaction_MS is a microservice focused on transaction-related workflows such as receipts, payouts, endorsements, cash deposits, stamp duty, bank guarantees, credit lines, and policy-related operations. The available context indicates a layered architecture with a startup/composition root, ASP.NET Core Web API controllers, a service/application layer, a repository layer, and EF Core persistence artifacts. The purpose of this documentation is to explain how these layers fit together and how requests are orchestrated from API surface to persistence, using the concrete files and directories that are explicitly present.
+
+This service plays an integration role in a larger system by providing HTTP endpoints and coordinating domain workflows through services like `ReceiptService` and `PolicyService`. Those services wrap business logic, validation, and persistence interactions in `GenericAPIResponse` results and are likely consumed by external clients or other internal services via controllers. The scope of the documentation includes configuration and composition responsibilities, controller categories, service and repository structures, and EF Core contexts such as `WriteDbContext`.
+
+The documentation covers startup/composition wiring at a conceptual level, the controller surface area and its categories, the service layer and its implementations, repository interfaces and implementations, and EF Core persistence patterns like JSONB function mapping for PostgreSQL. It also references model/DTO directories, including receipt-related DTOs and policy data objects such as `polmodaldetail` and `polpremium`.
+
+Out of scope items include any implementation details not present in the provided code snippets. While the plan mentions services like `BankGuaranteeService` and `EndorsementService`, their code is not included in the available snippets, so only their declared responsibilities are described. Standard project files (README.md, CONTRIBUTING.md, LICENSE, CODE_OF_CONDUCT.md, CHANGELOG.md) are missing from the context and cannot be documented.
+
+Architecturally, the system follows a common layered structure: controllers expose endpoints, services encapsulate business orchestration, repositories abstract persistence operations, and EF Core DbContexts handle database access. The available evidence does not include exact middleware or controller routes, so those are discussed at a conceptual level aligned with the directory and class descriptions.
+
+## Quick Facts
+The table below summarizes core metadata and constraints visible in the provided context. It focuses on the named layers and the concrete files that are actually available.
+
+| Attribute | Value | Description | Evidence | Notes/Examples |
+|---|---|---|---|---|
+| Page Title | PASTransaction_MS – Overview, Startup & Structure | Documentation page title | Page plan | Emphasizes startup, controllers, and structure |
+| Page ID | Services/PASTransaction_MS | Documentation identifier | Page plan | Mirrors directory name |
+| Primary Responsibilities | Transaction orchestration (receipts, policies, payouts, endorsements, cash deposits, stamp duty, guarantees, credit lines) | Domain workflows coordinated by service layer | Service layer directory; controller directory | Implementation details limited to available snippets |
+| Key Layers | Startup/composition root, controllers, services, repositories, EF Core contexts | Standard layered architecture | Directory descriptions | Layer separation inferred from directory roles |
+| Persistence | EF Core Write/Read DbContexts with JSONB mapping | WriteDbContext explicitly present | `Services/PASTransaction_MS/Database/WriteDbContext.cs` | ReadDbContext mentioned in directory description but not in snippets |
+| Notable Services | ReceiptService, PolicyService, CashDepositService | Concrete service implementations with code snippets | Services/Implementations | Other services listed but not shown in snippets |
+| Missing Standard Files | README.md, CONTRIBUTING.md, LICENSE, CODE_OF_CONDUCT.md, CHANGELOG.md | Documentation gaps | Context | Should be added for repo-level documentation |
+| Evidence Limits | No controller code; no DI/Program code | Configuration and routes cannot be detailed | Context | Documentation stays conceptual where required |
+
+## Architecture/Structure
+The architecture described in the available context is explicitly layered. At the top, a startup/composition root registers hosting, middleware, Swagger/OpenAPI, security, connection strings, dependency injection, JSON options, and controller registrations. Controllers serve as the API surface and delegate to the service layer, which encapsulates domain logic and orchestration across receipts, policies, cash deposits, and related workflows.
+
+Services depend on repository interfaces to retrieve and persist data. The repository layer has interface contracts and concrete implementations that use EF Core and a combination of predicate-based filtering, JSON containment checks, and paging. The EF Core persistence artifacts include `WriteDbContext` and a `ReadDbContext` (mentioned in the directory summary), along with mappings, migrations metadata, and JSONB function mappings for PostgreSQL.
+
+The model and DTO directories provide data shapes for domain workflows. The models directory contains POCO/DTO entity classes for policies, receipts, cash deposits, financial accounts, credit lines, logging, caching, and rollback/backup data. The receipt DTOs directory contains request/response contracts for receipts, cheque slips, premium breakdowns, acknowledgements, and suspense or policy amount histories. Services map these DTOs to repository calls and wrap responses in `GenericAPIResponse` objects.
+
+### Layered Flow Diagram
+```mermaid
+flowchart TD
+  A[Startup/Composition Root\n(Program + DI Extensions)] --> B[Controllers\nReceipt, Payout, Endorsement, Cache, Accounting, Cash Deposit, Stamp Duty, Bank Guarantee, Credit Line, Policy]
+  B --> C[Service Layer\nReceiptService, PolicyService, CashDepositService, etc.]
+  C --> D[Service Interfaces\nContracts for transaction domains]
+  C --> E[Repository Interfaces\nAsync persistence contracts]
+  E --> F[Repository Implementations\nEF Core + predicates + JSON containment + paging]
+  F --> G[EF Core Persistence\nWriteDbContext/ReadDbContext + mappings]
+  G --> H[Models/DTOs\nPolicy, Receipt, Financial, Cache]
+  H --> C
+```
+
+### Directory-to-Layer Mapping Table
+| Component | Layer | Responsibility | Key Files/Types | Notes |
+|---|---|---|---|---|
+| Startup/composition root directory | Hosting/Composition | Registers hosting, middleware, DI, Swagger/OpenAPI, security, JSON options | Program, DI extensions (names not provided) | Details not available in snippets |
+| Controllers directory | API | Exposes HTTP endpoints for transaction domains | Controller classes (names not provided) | Routes and methods not provided |
+| Services directory | Application/Service | Orchestrates domain workflows and response wrapping | `ReceiptService`, `PolicyService`, `CashDepositService` | Concrete code shown for these three services |
+| Service interfaces directory | Contracts | Defines interfaces for domain services | Interface types for receipt, policy, etc. | Names not provided in snippets |
+| Repository directory | Data Access | Provides persistence abstraction | Repository interfaces and implementations | Described as using EF Core and predicates |
+| EF Core persistence directory | Persistence | DbContexts, mappings, migrations, JSONB functions | `WriteDbContext` | ReadDbContext mentioned but not shown |
+| Models directory | Data Models | POCO/DTO entity classes | `receipt`, `polmodaldetail`, `polpremium` | Actual model code not shown |
+| Receipt DTOs directory | DTOs | Request/response contracts for receipts | receipt and related DTOs | Exact DTO files not shown |
+
+## Key Components
+The primary service components with concrete code snippets are `ReceiptService`, `PolicyService`, and `CashDepositService`. These classes reside in `Services/PASTransaction_MS/Services/Implementations` and orchestrate business logic, persistence calls, and result wrapping. Each service description indicates that the class returns `GenericAPIResponse` objects, performs validation, and interacts with repositories. The concrete service implementations demonstrate that the application layer is the main orchestration point between controllers and data access.
+
+Additional services are listed in the plan and directory descriptions: `BankGuaranteeService`, `EndorsementService`, `StampDutyService`, `FinancialAccountLimitService`, `CreditLineService`, `ReceiptValidationService`, and `PASTransactionCommonService`. Their files are not included in the code snippets, so detailed method-level behavior cannot be documented. The plan explicitly indicates their high-level responsibilities, such as rollback coordination, validation, and shared transaction logic.
+
+The model and DTO components are critical to the service layer. The context references a receipt DTO model, `polmodaldetail`, and `polpremium`. These classes are expected to define the data shapes passed between controllers, services, and repositories. Without file content, this documentation limits itself to their existence and the role they play in the data flow.
+
+### Component Reference Table
+| Name | Type | Layer | Responsibility | Key Inputs/Outputs | Related Components |
+|---|---|---|---|---|---|
+| ReceiptService | Class | Service | Orchestrates receipt creation, retrieval, updates, transactions, and rollbacks | Receipt DTOs, persistence entities, `GenericAPIResponse` | Repositories, `ReceiptValidationService`, controllers |
+| PolicyService | Class | Service | Coordinates policy logic, repository calls, DTO mapping | Policy DTOs, `GenericAPIResponse` | Repositories, controllers |
+| CashDepositService | Class | Service | Handles cash-deposit operations, balance/limit updates | Cash deposit DTOs, `GenericAPIResponse` | Repositories, controllers |
+| PASTransactionCommonService | Class | Service | Centralizes shared transaction logic, configuration lookup, bulk copy, rollback | Shared DTOs, `GenericAPIResponse` | Services, repositories |
+| ReceiptValidationService | Class | Service | Validates receipt workflows and maps outcomes | Receipt DTOs, validation results | ReceiptService |
+| receipt | Model/DTO | Model | Receipt data representation | Receipt request/response | ReceiptService, repositories |
+| polmodaldetail | Model/DTO | Model | Policy modal detail representation | Policy-related data | PolicyService, repositories |
+| polpremium | Model/DTO | Model | Policy premium representation | Policy-related data | PolicyService, repositories |
+
+### Code Snippet Availability
+Code snippets for `ReceiptService`, `PolicyService`, `CashDepositService`, and `WriteDbContext` are listed as available, but the actual code content is not included in the provided context. Detailed, line-by-line walkthroughs are therefore not possible here. When those files are accessible, add annotated code excerpts showing method parameters, return types, and specific control flow.
+
+## Startup, Configuration & Composition Root
+The startup/composition root is responsible for application hosting and configuring the ASP.NET Core pipeline. The directory description indicates that it includes `Program` and dependency injection (DI) extension methods, as well as wiring for middleware, Swagger/OpenAPI, security settings, connection strings, JSON options, and controller registration. This is the area where service classes, repository implementations, and DbContexts are registered for DI.
+
+Because no `Program` or DI extension code is included in the snippets, exact configuration calls cannot be documented. The evidence only indicates that such configuration exists and is part of the startup root. The detailed wiring for JSON serialization, security schemes, and OpenAPI metadata should be located in this directory when the code is available.
+
+This section outlines the expected responsibilities without inventing specifics. It also identifies where to look for actual code: the startup/composition root directory, service registration methods, and configuration sections tied to EF Core and connection strings.
+
+### Configuration Areas Table
+| Configuration Area | Description | Typical Location | Related Components | Notes |
+|---|---|---|---|---|
+| Hosting & Middleware | App startup, middleware pipeline, exception handling | Program / DI extensions | Controllers, services | Exact middleware not shown |
+| Swagger/OpenAPI | API documentation generation | Program / DI extensions | Controllers | Evidence indicates presence only |
+| Security | Authentication/authorization and security policies | Program / DI extensions | Controllers, services | Specific schemes not provided |
+| Connection Strings | Database connectivity setup | Program / configuration files | WriteDbContext, ReadDbContext | Code not shown |
+| JSON Options | Serialization behavior and conventions | Program / DI extensions | Controllers, DTOs | No settings provided |
+| Service Registration | DI registrations for services and repositories | DI extensions | ReceiptService, PolicyService, repositories | Must be confirmed in code |
+
+## API Surface & Usage/Integration
+The controllers directory is described as containing ASP.NET Core Web API controllers for receipts, payouts, endorsements, cache, accounting, cash deposits, stamp duty, bank guarantees, credit lines, policies, and common operations. These controllers form the entry points for external clients and map incoming requests to the service layer. The service implementations indicated in the context suggest that endpoints return `GenericAPIResponse` results and use DTOs as request and response shapes.
+
+Because controller code and route attributes are not available in the snippets, the documentation cannot list exact HTTP methods or paths. The conceptual mapping is still clear: each domain has a controller category, and each category delegates to a corresponding service (e.g., receipts -> `ReceiptService`, policies -> `PolicyService`, cash deposits -> `CashDepositService`). The receipt DTOs directory provides a strong hint about request/response contracts for receipt workflows.
+
+Usage guidance should focus on the expected flow: clients send DTO-based requests to the appropriate controller category, the controller invokes the corresponding service, and the service returns a `GenericAPIResponse` that wraps domain data or errors. When controller details are added, this table can be updated with concrete routes and DTO types.
+
+### API Endpoint Categories Table
+| Endpoint Category | HTTP Method | Path | Request DTO | Response DTO/Wrapper | Service Handler | Notes |
+|---|---|---|---|---|---|---|
+| Receipts | Not available | Not available | Receipt DTOs | `GenericAPIResponse` | ReceiptService | Controller details not provided |
+| Policies | Not available | Not available | Policy DTOs | `GenericAPIResponse` | PolicyService | Controller details not provided |
+| Cash Deposits | Not available | Not available | Cash deposit DTOs | `GenericAPIResponse` | CashDepositService | Controller details not provided |
+| Endorsements | Not available | Not available | Endorsement DTOs | `GenericAPIResponse` | EndorsementService | Service file not provided |
+| Stamp Duty | Not available | Not available | Stamp duty DTOs | `GenericAPIResponse` | StampDutyService | Service file not provided |
+| Bank Guarantees | Not available | Not available | Bank guarantee DTOs | `GenericAPIResponse` | BankGuaranteeService | Service file not provided |
+| Credit Lines | Not available | Not available | Credit line DTOs | `GenericAPIResponse` | CreditLineService | Service file not provided |
+| Accounting/Cache | Not available | Not available | Accounting/Cache DTOs | `GenericAPIResponse` | PASTransactionCommonService | Controller details not provided |
+
+## Persistence Layer & Data Access Patterns
+The persistence layer uses EF Core with separate contexts for write and read operations, as indicated by the EF Core persistence directory. The `WriteDbContext` file is explicitly present and represents the write-side persistence model. The context description mentions JSONB function mapping for PostgreSQL, mappings, migrations metadata, and JSON containment checks. These details indicate that repositories are configured to handle JSON data types and advanced querying patterns.
+
+The repository layer is divided into interface contracts and concrete implementations. Repository interfaces define async persistence operations for domains like receipts, policies, and stamp duty. Implementations use EF Core, dynamic predicate building, JSON containment filters, paging, and DTO mapping. This suggests a design where repositories provide high-level query capabilities while hiding EF Core specifics from service consumers.
+
+Service implementations in the application layer call repository interfaces, which are resolved to concrete repository implementations through DI. DbContexts are injected into repositories, enabling access to EF Core mappings and database configurations. The evidence points to a Unit of Work–style pattern because multiple repository calls and rollback flows are referenced in service descriptions, but the actual Unit of Work code is not included.
+
+### Persistence Interaction Diagram
+```mermaid
+sequenceDiagram
+  participant S as Service Implementations
+  participant RI as Repository Interfaces
+  participant R as Repository Implementations
+  participant W as WriteDbContext
+  S->>RI: Call async persistence contract
+  RI->>R: Resolve implementation via DI
+  R->>W: Query/Save using EF Core
+  Note over R,W: JSONB mappings, predicate filters, paging
+  W-->>R: Return entities/DTO projections
+  R-->>S: Return domain data
+```
+
+### Repository Summary Table
+| Repository Interface | Implementation | Domain/Entity Focus | Key Patterns (predicate, JSON containment, paging) | Related DbContext |
+|---|---|---|---|---|
+| Receipt repository interface | Receipt repository implementation | Receipts, receipt histories | Predicate filters, JSON containment | WriteDbContext / ReadDbContext |
+| Policy repository interface | Policy repository implementation | Policies, premiums, modal details | Predicate filters, paging | WriteDbContext / ReadDbContext |
+| Cash deposit repository interface | Cash deposit implementation | Cash deposits, balances | Predicate filters, paging | WriteDbContext |
+| Stamp duty repository interface | Stamp duty implementation | Stamp duty allocations | JSON containment, paging | WriteDbContext |
+| Bank guarantee repository interface | Bank guarantee implementation | Bank guarantee records | Predicate filters | WriteDbContext |
+| Credit line repository interface | Credit line implementation | Credit lines, limits | Predicate filters | WriteDbContext |
+
+## Dependencies/Relationships
+The dependency structure is defined by the layered architecture. Controllers depend on services to implement domain workflows, services depend on repository interfaces to perform persistence operations, and repositories depend on EF Core DbContexts and model/DTO classes to access the database. These relationships are implied by the directory structure and service descriptions in the plan.
+
+The services listed (e.g., `ReceiptService`, `PolicyService`, `CashDepositService`) explicitly orchestrate operations like validation, transactions, and rollbacks. This implies that they coordinate multiple repository calls and return results using `GenericAPIResponse`. Because controller code is not available, the documentation does not describe specific controller-to-service method mappings.
+
+The model and DTO directories bridge the service and persistence layers. DTOs define the shape of requests and responses, while models represent persistence entities. Services map DTOs to repository calls, and repositories map persistence entities back to DTOs or projections. This layered mapping is a core dependency pattern across the microservice.
+
+### Dependency Flow Diagram
+```mermaid
+flowchart LR
+  C[Controllers\nReceipt/Policy/Cash Deposit/etc.] --> RS[ReceiptService]
+  C --> PS[PolicyService]
+  C --> CDS[CashDepositService]
+  RS --> RI[Repository Interfaces]
+  PS --> RI
+  CDS --> RI
+  RI --> R[Repository Implementations]
+  R --> W[WriteDbContext]
+  W --> M[Models/DTOs\nreceipt, polmodaldetail, polpremium]
+```
+
+## Error Handling/Edge Cases
+Error handling is primarily indicated through `GenericAPIResponse` usage in services and the presence of validation-oriented classes such as `ReceiptValidationService`. `ReceiptService` is described as handling transactions, blocking/unblocking funds, accounting, and rollbacks, which implies that it must handle validation failures and persistence errors gracefully. `StampDutyService` also explicitly mentions validation, allocation, persistence, rollback, and query operations, which suggests similar error handling patterns.
+
+The `PASTransactionCommonService` façade centralizes shared transaction logic, configuration lookups, bulk copy, rollback, and message handling. This centralization likely supports consistent error handling and rollback logic across multiple services. The available context does not include implementation detail, so the specific error response formats and exception handling mechanisms are not documented here.
+
+When controller details are available, error handling should be documented in terms of HTTP status codes, validation error payloads, and `GenericAPIResponse` error structures. For now, the key conclusion is that validation and rollback are explicit responsibilities of the service layer, and error responses are wrapped in consistent service outputs.
+
+## Related Components
+This section identifies directories and files that should be cross-referenced from other documentation pages. The most important related components are the startup/composition root, controllers, services, repositories, and EF Core persistence artifacts. These are the main anchors for deeper documentation once more code is available.
+
+Missing standard project files (README.md, CONTRIBUTING.md, LICENSE, CODE_OF_CONDUCT.md, CHANGELOG.md) are significant gaps for onboarding and governance. Their absence means there is no repository-level guidance on building, running, or contributing to the service. Adding these files would improve documentation completeness.
+
+### Related Components Table
+| Component | Type | Why Related | Location/Path | Notes |
+|---|---|---|---|---|
+| Startup/composition root | Directory | Hosting, DI, middleware, Swagger/OpenAPI | Path not provided | Configuration details missing |
+| Controllers | Directory | API entry points | Path not provided | Routes and actions not available |
+| Services | Directory | Business orchestration | `Services/PASTransaction_MS/Services/Implementations` | ReceiptService, PolicyService, CashDepositService present |
+| Repository interfaces | Directory | Persistence abstraction | Path not provided | Async contracts for domain entities |
+| Repository implementations | Directory | EF Core-based data access | Path not provided | JSON containment and predicate patterns |
+| EF Core persistence | Directory | DbContexts and mappings | `Services/PASTransaction_MS/Database/WriteDbContext.cs` | ReadDbContext mentioned but not shown |
+| Models | Directory | Entity and DTO definitions | Path not provided | receipt, polmodaldetail, polpremium referenced |
+| Receipt DTOs | Directory | Request/response contracts | Path not provided | Receipt-specific DTOs for API workflows |
+

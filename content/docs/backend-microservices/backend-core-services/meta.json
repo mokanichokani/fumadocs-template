@@ -1,0 +1,11 @@
+{
+  "title": "Core Customer and Transaction Services",
+  "pages": [
+    "services-customerservice-fna-ms",
+    "services-pastransaction-ms",
+    "services-buyselltransaction-ms-services-implementations",
+    "services-commontransaction-ms-commontransaction-services-implementation",
+    "services-common-ms-services-implementation",
+    "services-usermanagement-ms"
+  ]
+}

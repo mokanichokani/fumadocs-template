@@ -1,0 +1,292 @@
+---
+title: "Documents & Knowledge Overview"
+description: "High-level overview of the document feature module: responsibilities, architecture, and main code artifacts for document lifecycle, storage, and eventing."
+---
+
+## Purpose & Scope
+
+The document feature module handles the document domain end-to-end. It wires a NestJS feature module, GraphQL resolver/controller, `DocumentService`, TypeORM repositories, DTOs, and the `Document` entity.
+
+The module covers document lifecycle management, editor JSON → persistent DTO/HTML adaptation, file/storage handling, permission enforcement, and event/subscription publishing. It sits at the boundary between presentation (GraphQL/controllers) and domain/services, and between services and persistence, storage adapters, and indexing/event infrastructure.
+
+This page summarizes responsibilities, architecture, and main components. It focuses on module wiring, service responsibilities, data-access boundaries, DTOs, entities, and event/subscription patterns. Internal algorithmic details that do not appear in the context stay out of scope.
+
+## Quick Facts
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Feature module | `DocumentModule` (NestJS feature module) | `apps/gilfoyle/src/modules/document/document.module.ts` and module context description |
+| Primary service | `DocumentService` (document lifecycle and Tiptap adapter logic) | `apps/gilfoyle/src/modules/document/document.service.ts` and service context description |
+| Primary API entry point | `DocumentResolver` (GraphQL queries, mutations, subscriptions) | `apps/gilfoyle/src/modules/document/document.resolver.ts` and resolver context description |
+| Persistence model | `Document` TypeORM entity | Document entity directory context description |
+| Data access pattern | Repository pattern for `Document` persistence and retrieval | Document repository directory context description |
+| Transport contracts | Document DTOs for create, update, and output | Document DTOs directory context description |
+| Editor integration | `TiptapDocument` adapter for Tiptap editor JSON → DTO/HTML | `DocumentService` context description |
+| Transaction handling | `@nestjs-cls/transactional` decorators and ORM transactions | `DocumentService` and repository directory context description |
+| Eventing pattern | Observer/EventEmitter for document-related events and subscriptions | Document module and `DocumentService` context descriptions |
+| Architectural layer | Application/service and presentation boundary, bridging to persistence and infrastructure | Feature modules and document-module directory context descriptions |
+
+## Architecture Overview
+
+### High-level module boundary
+
+The document feature module belongs to the application layer and bridges presentation components (GraphQL resolver/controller) with domain services, repositories, storage, and indexing/event infrastructure.
+
+Key responsibilities:
+
+- Wire `DocumentModule` with controllers/resolvers, providers, and TypeORM integration
+- Expose `DocumentService` as the core application service for document lifecycle
+- Connect repositories and the `Document` entity for persistence
+- Integrate storage adapters and optional file/upload providers
+- Integrate event/subscription publishing for document events
+
+### Control and data flow
+
+The main flow runs from GraphQL requests through the resolver into the service and then into data-access and infrastructure components.
+
+```mermaid
+flowchart LR
+  client[GraphQL Client]
+  resolver[DocumentResolver]
+  service[DocumentService]
+  repository[Document Repository]
+  entity[Document Entity]
+  storage[File/Storage Adapters]
+  events[EventEmitter / Indexing]
+
+  client --> resolver
+  resolver --> service
+  service --> repository
+  repository --> entity
+  service --> storage
+  service --> events
+```
+
+The `DocumentModule` wires these components so NestJS dependency injection can inject them into each other.
+
+### Request handling and persistence flow
+
+```mermaid
+flowchart TD
+  gqlReq[GraphQL Request]
+  docResolver[DocumentResolver]
+  docService[DocumentService]
+  docRepo[Document Repository]
+  docEntity[Document Entity]
+
+  gqlReq --> docResolver
+  docResolver --> docService
+  docService --> docRepo
+  docRepo --> docEntity
+```
+
+- `DocumentResolver` maps GraphQL operations to service calls
+- `DocumentService` coordinates repositories, storage, authorization, and events
+- The repository maps DTOs and query parameters to TypeORM operations on the `Document` entity
+
+### Mutation and subscription sequence
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant Resolver as DocumentResolver
+  participant Service as DocumentService
+  participant Repo as Document Repository
+  participant Events as EventEmitter / Subscriptions
+
+  Client->>Resolver: GraphQL mutation
+  Resolver->>Service: Invoke document operation
+  Service->>Repo: Persist document changes
+  Repo-->>Service: Persisted entity/DTO
+  Service->>Events: Emit document event / publish subscription
+  Resolver-->>Client: Mutation result
+```
+
+## Component Reference
+
+### Main components and roles
+
+| Component | Role | Source (file or directory) |
+| --- | --- | --- |
+| `DocumentModule` | NestJS feature module wiring controllers/resolvers, `DocumentService`, TypeORM integration, and optional storage providers | `apps/gilfoyle/src/modules/document/document.module.ts` |
+| `DocumentService` | Application service for document lifecycle, metadata persistence, content storage, permission enforcement, and event emission | `apps/gilfoyle/src/modules/document/document.service.ts` |
+| `DocumentResolver` | GraphQL resolver layer mapping queries, mutations, and subscriptions to service calls and handling auth/validation | `apps/gilfoyle/src/modules/document/document.resolver.ts` |
+| Document DTOs directory | DTOs for create, update, and read models, including validation and mapping helpers | Document DTOs directory context description |
+| Document repository directory | Repository implementation for `Document` persistence, retrieval, filtering, pagination, and transactional operations | Document repository directory context description |
+| Document entity directory | TypeORM `Document` entity definition for persisted document records and relations | Document entity directory context description |
+
+### `DocumentModule`
+
+From the context and `document.module.ts`:
+
+- Declares a single Nest `@Module` class: `DocumentModule`
+- Imports `TypeOrmModule.forFeature(...)` for the `Document` entity
+- Registers controllers/resolvers and providers, including `DocumentService` and repositories
+- Exports providers to other modules
+
+### `DocumentService`
+
+From the context and `document.service.ts`:
+
+- Manages document lifecycle operations (create, read, update, delete)
+- Handles metadata persistence and content storage
+- Enforces permissions
+- Emits document-related events for observers and subscriptions
+- Uses a `TiptapDocument` helper/type for:
+  - Tiptap editor JSON validation
+  - Serialization
+  - HTML rendering
+  - Patching
+- Uses transactional decorators (`@nestjs-cls/transactional`) for unit-of-work style transaction management
+- Uses DTO/entity mapping utilities (`class-transformer` and related helpers)
+- Coordinates with repositories, storage adapters, auth/user services, logger, and event/search index components
+
+### `DocumentResolver`
+
+From the context and `document.resolver.ts`:
+
+- Implements the GraphQL resolver layer for the document domain
+- Exposes GraphQL queries, mutations, and subscriptions
+- Enforces authorization and validation concerns via guards/decorators
+- Handles file streams and storage interactions when relevant
+- Returns Document DTOs or scalar results
+- Emits subscription events through PubSub/EventEmitter style utilities
+
+## Data Model & DTOs (brief)
+
+### Entity and DTO relationship
+
+The document feature uses a `Document` TypeORM entity and a set of DTOs in the DTO directory.
+
+- The `Document` entity models persisted document records and relations
+- DTOs define transport shapes for:
+  - Creating documents
+  - Updating documents
+  - Returning document data to clients
+- DTOs centralize GraphQL and NestJS decorator metadata and validation rules
+- DTOs include mapping helpers for entity ↔ DTO conversion
+
+```mermaid
+classDiagram
+  class DocumentEntity {
+    <<Entity>>
+    +columns
+    +relations
+  }
+
+  class CreateDocumentDto {
+    <<DTO>>
+    +validation decorators
+  }
+
+  class UpdateDocumentDto {
+    <<DTO>>
+    +validation decorators
+  }
+
+  class DocumentDto {
+    <<DTO>>
+    +mapping helpers
+  }
+
+  DocumentEntity <--> DocumentDto
+  CreateDocumentDto --> DocumentEntity
+  UpdateDocumentDto --> DocumentEntity
+```
+
+Names of individual DTO classes follow the context description (create, update, and output DTOs); exact signatures are not available.
+
+## Persistence, Adapters & Storage Flow
+
+### Responsibilities
+
+From the context:
+
+- The service and adapter handle editor JSON → persistent DTO/HTML adaptation
+- Repositories handle persistence and retrieval with TypeORM
+- Storage adapters handle file/storage concerns
+- Transactional/unit-of-work decorators wrap operations
+
+### Adapter and persistence flow
+
+```mermaid
+flowchart TD
+  editorJson[Editor JSON]
+  tiptapAdapter[TiptapDocument helper]
+  dto[Document DTO / HTML]
+  service[DocumentService]
+  repository[Document Repository]
+  entity[Document Entity]
+  storage[File/Storage Adapters]
+
+  editorJson --> tiptapAdapter
+  tiptapAdapter --> dto
+  dto --> service
+  service --> repository
+  repository --> entity
+  service --> storage
+```
+
+Key points:
+
+- `TiptapDocument` validates and sanitizes editor JSON
+- `TiptapDocument` serializes to DTOs and HTML representations
+- `DocumentService` receives DTOs and orchestrates repository and storage operations
+- Repositories translate DTOs and parameters into TypeORM calls over the `Document` entity
+- Transactional decorators enclose repository operations to manage unit-of-work boundaries
+
+## Events, Subscriptions & Side-effects
+
+### Event and observer usage
+
+From the context:
+
+- The module uses Observer/EventEmitter patterns for side-effects and subscriptions
+- `DocumentService` emits document-related events
+- GraphQL subscriptions publish these events to clients
+
+```mermaid
+sequenceDiagram
+  participant Service as DocumentService
+  participant EventBus as EventEmitter / PubSub
+  participant Subscriber as Subscription Handler / Indexer
+
+  Service->>EventBus: Emit document lifecycle event
+  EventBus->>Subscriber: Notify subscribers
+  Subscriber-->>EventBus: Handle side-effect (e.g. indexing, logging)
+```
+
+`DocumentModule` wires the necessary providers so that `DocumentService` and GraphQL subscription infrastructure share the same event source.
+
+## APIs, Resolvers & Entry Points
+
+### Public entry points
+
+The document feature exposes APIs primarily through `DocumentResolver`.
+
+- `DocumentResolver` handles GraphQL queries, mutations, and subscriptions
+- Methods accept GraphQL input types and request context
+- Resolver methods call `DocumentService` to perform operations
+- Resolver methods return Document DTOs or scalar results
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant Resolver as DocumentResolver
+  participant Service as DocumentService
+
+  Client->>Resolver: GraphQL query/mutation/subscription
+  Resolver->>Service: Invoke domain operation
+  Service-->>Resolver: DTO / result
+  Resolver-->>Client: GraphQL response
+```
+
+`DocumentModule` registers `DocumentResolver` so the GraphQL layer can route operations into the document domain.
+
+## Gaps & Unknowns (brief)
+
+- Context missing for this section regarding exact method signatures in `DocumentService`
+- Context missing for this section regarding specific GraphQL schema definitions and resolver method names in `DocumentResolver`
+- Context missing for this section regarding exact structure of the `Document` entity (columns, relations, and decorators)
+- Context missing for this section regarding DTO class names and fields beyond the high-level create/update/output roles
+- Context missing for this section regarding concrete event names, payload structures, and indexing subscriber implementations
